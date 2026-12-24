@@ -1,17 +1,16 @@
 package net.bteearth.testworld;
 
-import java.io.ByteArrayOutputStream;
+import net.bteearth.sync.Nbt;
+import net.bteearth.sync.RegionFile;
+
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.zip.DeflaterOutputStream;
 
 /** Block storage for one 512x512 region, written as an Anvil file in the 1.18+ chunk format. */
 public final class RegionWriter {
     private static final int DATA_VERSION = 4556; // 1.21.10
-    private static final int SECTOR = 4096;
 
     private final int regionX, regionZ, minY, sections;
     private final List<String> palette = new ArrayList<>(List.of("minecraft:air"));
@@ -48,26 +47,12 @@ public final class RegionWriter {
 
     public Path write(Path regionFolder) throws IOException {
         Files.createDirectories(regionFolder);
-        ByteBuffer header = ByteBuffer.allocate(2 * SECTOR);
-        ByteArrayOutputStream body = new ByteArrayOutputStream();
-        int now = (int) (System.currentTimeMillis() / 1000);
-        for (int c = 0; c < 1024; c++) {
-            ByteArrayOutputStream compressed = new ByteArrayOutputStream();
-            try (var out = new DeflaterOutputStream(compressed)) {
-                Nbt.write(out, chunk(c));
-            }
-            int length = compressed.size() + 5, count = (length + SECTOR - 1) / SECTOR;
-            header.putInt(c * 4, (2 + body.size() / SECTOR) << 8 | count);
-            header.putInt(SECTOR + c * 4, now);
-            body.write(ByteBuffer.allocate(5).putInt(compressed.size() + 1).put((byte) 2).array());
-            compressed.writeTo(body);
-            body.write(new byte[count * SECTOR - length]);
-        }
+        byte[][] packed = new byte[1024][];
+        int[] timestamps = new int[1024];
+        Arrays.fill(timestamps, (int) (System.currentTimeMillis() / 1000));
+        for (int c = 0; c < 1024; c++) packed[c] = RegionFile.pack(Nbt.write(chunk(c)));
         Path file = regionFolder.resolve("r." + regionX + "." + regionZ + ".mca");
-        try (var out = Files.newOutputStream(file)) {
-            out.write(header.array());
-            body.writeTo(out);
-        }
+        RegionFile.write(file, packed, timestamps);
         return file;
     }
 
