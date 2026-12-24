@@ -78,7 +78,7 @@ function finish(code) {
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => finish(0));
 
-const web = {TILES_DIR: at('data/tiles'), CACHE_DIR: at('data/cache'), ROADS_DIR: at('data/fixtures'), AREAS_FILE: at('data/areas.geojson'), WEB_DIR: at('web/dist'), PORT: '5173', HOST: 'localhost', PROCESSES: '1'};
+const web = {TILES_DIR: at('data/tiles'), CACHE_DIR: at('data/cache'), AREAS_FILE: at('data/areas.geojson'), WEB_DIR: at('web/dist'), PORT: '5173', HOST: 'localhost', PROCESSES: '1'};
 if (live) {
   const env = {DATABASE_URL: database, ARCHIVE_DIR: at('data/try/archive'), TILES_DIR: at('data/try/tiles'), WORK_DIR: at('data/try/work'), HOST: '127.0.0.1', PORT: '8090'};
   for (const name of ['ARCHIVE_DIR', 'TILES_DIR', 'WORK_DIR']) fs.mkdirSync(env[name], {recursive: true});

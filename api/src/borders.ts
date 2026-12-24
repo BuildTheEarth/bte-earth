@@ -6,7 +6,7 @@ export const MAX_BORDER_LEVEL = 12;
 /** What a line separates: countries, their regions, provinces or counties, municipalities. */
 export const COUNTRY = 0, REGION = 1, PROVINCE = 2, TOWN = 3;
 
-type Point = [number, number];
+export type Point = [number, number];
 
 /** Parts of a line inside the square from 0 to size, so that neighbouring squares meet but never overlap. */
 export function clip(line: Point[], size: number): Point[][] {

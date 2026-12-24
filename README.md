@@ -219,8 +219,8 @@ testworld/build/install/testworld/bin/testworld load data/testworld/world http:/
 
 ## Data credits
 
-Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL; the borders layer comes through [OpenMapTiles](https://openmaptiles.org) and [OpenFreeMap](https://openfreemap.org). Block textures belong to Mojang.
+Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders, roads and street names: © OpenStreetMap contributors, ODbL, through [OpenMapTiles](https://openmaptiles.org) and [OpenFreeMap](https://openfreemap.org). Block textures belong to Mojang.
 
 ## Hosting tiles
 
-`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/claims/` and `/api/roads/` as well, and to follow the `Cache-Control` headers.
+`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/roads/`, `/api/names/` and `/api/claims/` as well, and to follow the `Cache-Control` headers.

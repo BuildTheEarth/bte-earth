@@ -1,0 +1,50 @@
+import {VectorTile} from '@mapbox/vector-tile';
+import {PbfReader} from 'pbf';
+import {clip, simplify, type Point} from './borders.ts';
+
+/** Deepest map tiles with roads. */
+export const MAX_ROAD_LEVEL = 14;
+/** Kinds of roads, the most important first. The page has a look for each, in this order. */
+const KINDS: Record<string, number> = {motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4, minor: 5, busway: 5, raceway: 5, service: 6, path: 7, track: 7, rail: 8, transit: 8};
+/** Added to the kind. */
+export const TUNNEL = 16, RAMP = 32;
+
+/** Whole numbers, each point as the step from the one before. */
+function steps(line: Point[]): number[] {
+  let x = 0, y = 0;
+  return line.flatMap(p => {
+    const [a, b] = [Math.round(p[0]), Math.round(p[1])], step = [a - x, b - y];
+    [x, y] = [a, b];
+    return step;
+  });
+}
+
+/** Lines of a map tile that is 4096 wide, as JSON: [kind, x, y, step x, step y, ...] for each. They reach a little into the neighbours, so that wide roads have no gaps. */
+export function packRoads(tile: Uint8Array): Uint8Array {
+  const layer = new VectorTile(new PbfReader(tile)).layers.transportation, out: number[][] = [];
+  for (let i = 0; layer && i < layer.length; i++) {
+    const feature = layer.feature(i), p = feature.properties, kind = KINDS[String(p.class)], tunnel = p.brunnel === 'tunnel';
+    if (kind === undefined || feature.type !== 2 || tunnel && kind > 5 || p.indoor) continue;
+    for (const line of feature.loadGeometry()) {
+      const points = simplify(line.map((q): Point => [q.x * 4096 / feature.extent, q.y * 4096 / feature.extent]), 1.5);
+      if (points.length > 1) out.push([kind + (tunnel ? TUNNEL : 0) + (p.ramp ? RAMP : 0), ...steps(points)]);
+    }
+  }
+  return Buffer.from(JSON.stringify(out));
+}
+
+/** Street names and road numbers of a map tile, as JSON: [text, kind, 1 for a number, x, y, step x, step y, ...]. */
+export function packNames(tile: Uint8Array): Uint8Array {
+  const layer = new VectorTile(new PbfReader(tile)).layers.transportation_name, out: (string | number)[][] = [];
+  for (let i = 0; layer && i < layer.length; i++) {
+    const feature = layer.feature(i), p = feature.properties, kind = KINDS[String(p.class)], name = String(p.name ?? '').trim(), number = String(p.ref ?? '').trim();
+    if (kind === undefined || feature.type !== 2 || kind === 8 || p.indoor || Number(p.layer) < 0 && kind > 5) continue;
+    for (const line of feature.loadGeometry()) for (const part of clip(line.map((q): Point => [q.x * 4096 / feature.extent, q.y * 4096 / feature.extent]), 4096)) {
+      const points = steps(simplify(part, 3));
+      if (name && name.length <= 60) out.push([name, kind, 0, ...points]);
+      // several numbers on one road come as "E40;E314"
+      if (number && kind <= 3) out.push([number.split(';')[0].slice(0, 8), kind, 1, ...points]);
+    }
+  }
+  return Buffer.from(JSON.stringify(out));
+}

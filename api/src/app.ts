@@ -10,6 +10,7 @@ import {MAX_BORDER_LEVEL, packBorders} from './borders.ts';
 import {download, FileCache} from './files.ts';
 import {Land, landName} from './land.ts';
 import {MAX_LEVEL} from './landcover.ts';
+import {MAX_ROAD_LEVEL, packNames, packRoads} from './roads.ts';
 import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
 import {boxOfSquare, type Box} from './squares.ts';
 
@@ -106,7 +107,7 @@ function fail(res: ServerResponse, status: number, text = '') {
   res.end(text);
 }
 
-/** Size of the squares in which claims and roads are sent, as a level of map tiles: about 25 km. The page asks for the same. */
+/** Size of the squares in which claims are sent, as a level of map tiles: about 25 km. The page asks for the same. */
 const FEATURE_LEVEL = 10;
 
 interface Feature {
@@ -136,8 +137,6 @@ export interface Folders {
   cache: string;
   /** Most bytes that may be kept of what visitors looked at; optional. */
   cacheLimit?: number;
-  /** Road files; optional. */
-  roads?: string;
   /** Address of the upload service's player list, such as http://127.0.0.1:8080/v1/players; optional. */
   players?: string;
   /** Team areas made by tools/build-areas.mjs; optional. */
@@ -151,15 +150,30 @@ export function createApp(folders: Folders) {
   if (folders.cacheLimit) files.keepBelow(folders.cacheLimit);
   const collections = new Map<string, {time: number; features: Indexed[]}>();
 
-  /** Administrative borders in one map tile, from the free OpenStreetMap tiles of OpenFreeMap. */
-  function borders(z: number, x: number, y: number): Promise<string> {
-    return cached(`borders-1/${z}/${x}_${y}.json`, 24 * 60, async () => {
-      // the address of the tiles changes with every weekly version
-      const source = await cached('openfreemap.json', 24, () => download('https://tiles.openfreemap.org/planet'));
-      const {tiles: [address]} = JSON.parse(await fsp.readFile(path.join(folders.cache, source), 'utf8'));
-      return packBorders(z, x, y, await download(address.replace('{z}', z).replace('{x}', x).replace('{y}', y)));
-    });
+  const mapTiles = new Map<string, Promise<Uint8Array>>();
+  /** A map tile with OpenStreetMap data, from the free service of OpenFreeMap. The last few are remembered, because several files are made from one. */
+  function mapTile(z: number, x: number, y: number): Promise<Uint8Array> {
+    const key = `${z}/${x}/${y}`;
+    let tile = mapTiles.get(key);
+    if (!tile) {
+      mapTiles.set(key, tile = (async () => {
+        // the address changes with every weekly version
+        const source = await cached('openfreemap.json', 24, () => download('https://tiles.openfreemap.org/planet'));
+        const {tiles: [address]} = JSON.parse(await fsp.readFile(path.join(folders.cache, source), 'utf8'));
+        return download(address.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      })());
+      tile.catch(() => mapTiles.delete(key));
+      if (mapTiles.size > 30) mapTiles.delete(mapTiles.keys().next().value!);
+    }
+    return tile;
   }
+
+  /** What is sent of those map tiles. The number goes up when the form changes. */
+  const MAPS: Record<string, {folder: string; deepest: number; pack: (tile: Uint8Array, z: number, x: number, y: number) => Uint8Array}> = {
+    borders: {folder: 'borders-1', deepest: MAX_BORDER_LEVEL, pack: (tile, z, x, y) => packBorders(z, x, y, tile)},
+    roads: {folder: 'roads-1', deepest: MAX_ROAD_LEVEL, pack: packRoads},
+    names: {folder: 'names-1', deepest: MAX_ROAD_LEVEL, pack: packNames},
+  };
 
   /** Squares that a visitor will ask for when zooming in, the newest last. */
   const ahead: [number, number, number][] = [];
@@ -258,8 +272,8 @@ export function createApp(folders: Folders) {
   }
 
   /** Sends the features that overlap a box as GeoJSON. */
-  function sendFeatures(req: IncomingMessage, res: ServerResponse, [w, s, e, n]: Box, names: string[], filter: (f: Feature) => boolean = () => true) {
-    const features = names.flatMap(readFeatures).filter(({feature, box}) => box[2] >= w && box[0] <= e && box[3] >= s && box[1] <= n && filter(feature)).map(i => i.feature);
+  function sendFeatures(req: IncomingMessage, res: ServerResponse, [w, s, e, n]: Box, file: string) {
+    const features = readFeatures(file).filter(({box}) => box[2] >= w && box[0] <= e && box[3] >= s && box[1] <= n).map(i => i.feature);
     return sendJson(req, res, JSON.stringify({type: 'FeatureCollection', features}), 'public, max-age=1800');
   }
 
@@ -281,20 +295,21 @@ export function createApp(folders: Folders) {
       await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': MONTH});
       return true;
     }
-    const square = /^\/api\/borders\/(\d{1,2})\/(\d{1,4})\/(\d{1,4})$/.exec(p);
+    const square = /^\/api\/(borders|roads|names)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/.exec(p);
     if (square) {
-      const [z, x, y] = square.slice(1).map(Number);
-      if (z > MAX_BORDER_LEVEL || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
-      await sendFile(req, res, folders.cache, `/${await borders(z, x, y)}`, {'Cache-Control': MONTH});
+      const {folder, deepest, pack} = MAPS[square[1]], [z, x, y] = square.slice(2).map(Number);
+      if (z > deepest || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
+      const name = await cached(`${folder}/${z}/${x}_${y}.json`, 24 * 60, async () => pack(await mapTile(z, x, y), z, x, y));
+      await sendFile(req, res, folders.cache, `/${name}`, {'Cache-Control': MONTH});
       return true;
     }
     // always the same squares, so that browsers and a CDN can keep them
-    const area = new RegExp(`^/api/(claims|roads)/${FEATURE_LEVEL}/(\\d{1,4})/(\\d{1,4})$`).exec(p);
-    if (area && (Number(area[2]) >= 2 ** FEATURE_LEVEL || Number(area[3]) >= 2 ** FEATURE_LEVEL)) return fail(res, 404), true;
-    const box = area && boxOfSquare(FEATURE_LEVEL, Number(area[2]), Number(area[3]));
-    if (box && area[1] === 'claims') {
+    const area = new RegExp(`^/api/claims/${FEATURE_LEVEL}/(\\d{1,4})/(\\d{1,4})$`).exec(p);
+    if (area && (Number(area[1]) >= 2 ** FEATURE_LEVEL || Number(area[2]) >= 2 ** FEATURE_LEVEL)) return fail(res, 404), true;
+    const box = area && boxOfSquare(FEATURE_LEVEL, Number(area[1]), Number(area[2]));
+    if (box) {
       const name = await cached('claims.geojson', 1, () => download(`${BTE}claims/geojson`));
-      await sendFeatures(req, res, box, [path.join(folders.cache, name)]);
+      await sendFeatures(req, res, box, path.join(folders.cache, name));
       return true;
     }
     if (p === '/api/health') {
@@ -327,11 +342,6 @@ export function createApp(folders: Folders) {
       // only skins in use, so that nobody can fill the disk with others
       if (!(await online()).skins.has(skin)) return fail(res, 404), true;
       await sendFile(req, res, folders.cache, `/${await cached(`skins/${skin}.png`, 1e6, () => downloadSkin(skin))}`, {'Cache-Control': MONTH});
-      return true;
-    }
-    if (box) {
-      const roads = folders.roads && fs.existsSync(folders.roads) ? fs.readdirSync(folders.roads).filter(f => f.endsWith('.geojson')).map(f => path.join(folders.roads!, f)) : [];
-      await sendFeatures(req, res, box, roads, f => f.properties.layer === 'roads' && !f.properties.is_tunnel);
       return true;
     }
     return false;

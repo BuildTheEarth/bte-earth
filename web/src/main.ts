@@ -10,6 +10,7 @@ import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {PlayersLayer} from './players';
 import {PHONE, Quality} from './quality';
+import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
 import {Ground, groundHeight} from './terrain';
 import {MinecraftWorld} from './world';
@@ -55,11 +56,12 @@ function goTo(v: number[], duration: number) {
 }
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
+const world = new MinecraftWorld(scene);
+const roads = new RoadsLayer(viewer, world, () => ground.soft, activeLayers?.has('roads') ?? false);
 const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? false);
-layers.push(borders);
+layers.push(roads, borders);
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 layers.push(players);
-const world = new MinecraftWorld(scene);
 const card = new PlaceCard(scene, world, saveView);
 
 function saveView() {
@@ -159,20 +161,23 @@ camera.moveEnd.addEventListener(() => {
   seeHeight();
   layers.forEach(l => l.update());
 });
+const ground = new Ground(viewer);
 layers.forEach(l => l.update());
 
 // --- world ---
-const ground = new Ground(viewer);
 let groundTime = 0;
 const quality = new Quality(viewer, world);
-setUpLoadingBar(() => world.waiting() + borders.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
+setUpLoadingBar(() => world.waiting() + borders.waiting() + roads.names.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
 async function refresh() {
   try {
     const manifest = await world.refresh();
     // redrawing the planet is heavier than swapping a changed cell, and only matters from far away
     if (Date.now() - groundTime > GROUND_REFRESH_MINUTES * 60_000) {
       // the picture reaches much farther than the builds; changes beyond that are seen after flying there
-      if (ground.update(manifest, g => world.distance(g.center) < 300_000 + g.radius * 1000)) groundTime = Date.now();
+      if (ground.update(manifest, g => world.distance(g.center) < 300_000 + g.radius * 1000)) {
+        groundTime = Date.now();
+        roads.update();
+      }
     }
     messages.setProblem('');
   } catch (error) {
@@ -200,4 +205,4 @@ if (shared) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, borders, players, card, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, roads, borders, players, card, quality, goTo}});
