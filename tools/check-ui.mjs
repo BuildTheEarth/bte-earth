@@ -1,0 +1,128 @@
+// Uses the dev server's page with fingers on a phone, and with a mouse and keyboard on a computer.
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const {chromium, devices} = createRequire(import.meta.url)('playwright');
+const base = process.env.URL ?? 'http://localhost:5173/';
+const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
+const {defaultBrowserType, ...phone} = devices['iPhone 14'];
+const open = async (options, hash, builds = false, lookup = 0) => {
+  const context = await browser.newContext(options);
+  if (!builds) await context.route('**/tiles/manifest.json', r => r.fulfill({status: 404}));
+  await context.route('**/api/players', r => r.fulfill({json: {players: [{name: 'Kaat', skin: '', lon: 4.3528, lat: 50.8485, height: 60}]}}));
+  if (lookup) await context.route('**/api/place*', async r => { await new Promise(resolve => setTimeout(resolve, lookup)); await r.continue(); });
+  const page = await context.newPage();
+  page.on('pageerror', e => { throw e; });
+  await page.goto(base + hash);
+  await page.waitForFunction(() => window.bteEarth, null, {timeout: 30_000});
+  return page;
+};
+const until = async (page, what, test, seconds = 20) => {
+  for (const end = Date.now() + seconds * 1000; ;) {
+    if (await test()) return console.log('ok:', what);
+    if (Date.now() > end) throw new Error(`Not true in time: ${what}`);
+    await page.waitForTimeout(150);
+  }
+};
+const camera = page => page.evaluate(() => {
+  const {camera: c} = window.bteEarth.viewer, p = c.positionCartographic;
+  return {lon: p.longitude * 57.29578, lat: p.latitude * 57.29578, height: p.height, heading: c.heading * 57.29578, pitch: c.pitch * 57.29578};
+});
+const marker = page => page.evaluate(() => {
+  const {card, viewer} = window.bteEarth, at = viewer.scene.cartesianToCanvasCoordinates(card.position);
+  return at && {x: at.x, y: at.y, top: card.coversFrom};
+});
+/** Buttons that a finger would miss, and anything wider than the screen. */
+const cramped = page => page.evaluate(() => [...document.querySelectorAll('button, input')].filter(b => b.checkVisibility()).map(b => [b, b.getBoundingClientRect()])
+  .filter(([, r]) => r.height < 42 || r.width < 42).map(([b]) => b.ariaLabel || b.textContent).concat(document.documentElement.scrollWidth > innerWidth ? ['page too wide'] : []));
+
+const fingers = async () => {
+  const page = await open(phone, '#4.3528,50.8435,500,0,-38/players'), card = page.locator('#place'), hud = page.locator('#hud');
+  await page.waitForTimeout(1000);
+  await page.touchscreen.tap(70, 260);
+  await until(page, 'phone: a tap opens the sheet', () => card.isVisible());
+  assert.deepEqual(await cramped(page), []);
+  assert.equal(await hud.evaluate(e => getComputedStyle(e).visibility), 'hidden');
+  const swipe = async distance => {
+    const box = await card.boundingBox(), touch = (type, y) => card.locator('.handle').dispatchEvent(type, {pointerId: 1, pointerType: 'touch', isPrimary: true, bubbles: true, clientX: 200, clientY: y});
+    await card.evaluate(e => e.setPointerCapture = () => {}); // made-up touches cannot be captured
+    await touch('pointerdown', box.y + 10);
+    await touch('pointermove', box.y + 10 + distance);
+    await touch('pointerup', box.y + 10 + distance);
+  };
+  await swipe(30);
+  assert.equal(await card.isVisible(), true);
+  await swipe(160);
+  assert.equal(await card.isVisible(), false);
+  console.log('ok: phone: swiping the sheet down closes it, a small move does not');
+  assert.deepEqual(await cramped(page), []);
+  await page.waitForTimeout(1000);
+  await page.touchscreen.tap(80, 440);
+  await until(page, 'phone: a tapped place low on the screen moves above the sheet', async () => { const m = await marker(page); return await card.isVisible() && m.y < m.top - 15; });
+  await card.getByRole('button', {name: 'Close'}).tap();
+  await page.getByRole('combobox').tap();
+  await page.getByRole('combobox').fill('gent');
+  await page.locator('#results li').first().tap();
+  await until(page, 'phone: search flies to the place and shows it above the sheet', async () => { const m = await marker(page), c = await camera(page); return Math.abs(c.lon - 3.72) < 0.05 && m && m.y < m.top; });
+  await page.setViewportSize({width: 320, height: 568});
+  assert.deepEqual(await cramped(page), []);
+  await card.getByRole('button', {name: 'Close'}).tap();
+  assert.deepEqual(await cramped(page), []);
+  console.log('ok: phone: everything fits a small phone and is large enough for fingers');
+};
+
+const mouse = async () => {
+  const page = await open({viewport: {width: 1000, height: 640}}, ''), status = page.locator('#status'), layer = name => page.locator('#layers button', {hasText: name});
+  await until(page, 'computer: opens on the whole planet with places to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
+  await page.keyboard.press('2');
+  assert.equal(await layer('Roads').getAttribute('aria-pressed'), 'true');
+  assert.match(await status.textContent(), /Zoom in to see roads/);
+  assert.match(page.url(), /roads/);
+  await page.keyboard.press('2');
+  assert.match(await status.textContent(), /Roads off/);
+  await page.keyboard.press('/');
+  await page.keyboard.type('22');
+  assert.equal(await page.getByRole('combobox').inputValue(), '22');
+  assert.equal(await layer('Roads').getAttribute('aria-pressed'), 'false');
+  console.log('ok: computer: number keys switch layers, but not while typing');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name: 'Uccle'}).click();
+  await until(page, 'computer: a place to explore opens, and the list goes away', async () => (await camera(page)).height < 400 && !await page.locator('#places').isVisible());
+  const button = name => page.locator('#controls').getByRole('button', {name});
+  const before = await camera(page);
+  await button('Zoom in').click();
+  await until(page, 'computer: zooms in', async () => (await camera(page)).height < before.height - 30);
+  await page.waitForTimeout(600);
+  await button('Look straight down').click();
+  await until(page, 'computer: looks straight down', async () => (await camera(page)).pitch < -85);
+  await page.waitForTimeout(600);
+  await button('Look from the side').click();
+  await until(page, 'computer: looks from the side', async () => Math.abs((await camera(page)).pitch + 35) < 3);
+  await page.evaluate(() => { const {camera: c} = window.bteEarth.viewer; c.setView({orientation: {heading: 1.5, pitch: c.pitch, roll: 0}}); });
+  await button('Turn north up').click();
+  await until(page, 'computer: turns north up', async () => { const h = (await camera(page)).heading; return h < 1 || h > 359; });
+  await page.getByRole('button', {name: 'show the whole planet'}).click();
+  await until(page, 'computer: goes back to the planet', async () => (await camera(page)).height > 1e7);
+};
+
+const shared = async () => {
+  const page = await open(phone, '#4.3525,50.8435,330,0,-32/players/50.8474,4.3528', true, 4000), join = page.locator('#place h3', {hasText: 'Join'});
+  await until(page, 'phone: the team is found', () => join.isVisible(), 40);
+  await until(page, 'phone: a shared place ends up above the sheet, also when the sheet grows late', async () => { const m = await marker(page); return m && m.y > 70 && m.y < m.top - 15; });
+  await page.waitForTimeout(1500);
+  const {height} = await camera(page);
+  assert.ok(height > 250 && height < 450, `height ${height}`);
+};
+
+const loading = async () => {
+  const page = await open({viewport: {width: 500, height: 400}}, '#4.3375,50.7865,320,0,-35/', true), bar = page.locator('#loading');
+  await until(page, 'the bar shows loading', () => bar.isVisible());
+  await until(page, 'the bar goes away when everything is loaded', async () => !await bar.isVisible() && await page.evaluate(() => window.bteEarth.world.waiting() === 0), 60);
+};
+
+const jobs = {fingers, shared, mouse, loading}, chosen = process.argv.slice(2);
+try {
+  await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
+} finally {
+  await browser.close();
+}

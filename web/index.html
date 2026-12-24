@@ -2,26 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="Everything BuildTheEarth teams have built in Minecraft, at its real place on a 3D globe.">
   <title>BTE Earth</title>
 </head>
 <body>
   <div id="globe"></div>
-  <aside id="panel">
-    <h1>BTE Earth</h1>
-    <p class="note">Prototype with a generated test world</p>
-    <div id="search">
-      <input type="text" role="combobox" aria-label="Search" aria-controls="results" aria-expanded="false" aria-autocomplete="list" placeholder="Town, claim or coordinates" autocomplete="off" spellcheck="false" maxlength="100">
+  <div id="top">
+    <div id="search" class="sheet" role="search">
+      <div class="bar">
+        <button id="home" type="button" aria-label="BTE Earth, show the whole planet"></button>
+        <input type="text" role="combobox" aria-label="Search" aria-controls="results" aria-expanded="false" aria-autocomplete="list" placeholder="Search BTE Earth" autocomplete="off" spellcheck="false" enterkeyhint="search" maxlength="100">
+        <button id="clear" type="button" aria-label="Clear search" hidden></button>
+        <span id="magnifier" aria-hidden="true"></span>
+      </div>
       <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
       <p id="search-note" role="status" hidden></p>
     </div>
-    <h2>Go to</h2>
-    <div id="places"></div>
-    <h2>Layers</h2>
-    <div id="layers"></div>
-  </aside>
-  <aside id="place" aria-label="Selected place" hidden></aside>
-  <output id="status"></output>
+    <nav id="places" aria-label="Places to explore"></nav>
+    <aside id="place" class="sheet" aria-label="Selected place" hidden></aside>
+  </div>
+  <div id="hud">
+    <output id="status"></output>
+    <div id="loading" role="progressbar" aria-label="Loading the map" hidden><i></i></div>
+    <div id="layers" role="group" aria-label="Layers"></div>
+  </div>
+  <div id="controls" role="group" aria-label="View"></div>
   <div id="credits"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

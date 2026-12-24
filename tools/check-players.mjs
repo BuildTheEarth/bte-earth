@@ -10,7 +10,7 @@ try {
   await page.route('**/tiles/manifest.json', r => r.fulfill({status: 404})); // players must work without the world
   await page.route('**/api/players', r => broken ? r.fulfill({status: 502}) : r.fulfill({json: {players}}));
   await page.goto(`${process.env.URL ?? 'http://localhost:5173/'}#4.35,50.847,500,0,-50/players`);
-  const layer = page.locator('#layers label', {hasText: 'Players'});
+  const layer = page.locator('#layers button', {hasText: 'Players'});
   const state = () => page.evaluate(() => Object.fromEntries([...window.bteEarth.players.markers].map(([n, m]) => [n, {shown: m.face.show, lon: m.to && m.lon, screen: m.face.computeScreenSpacePosition(window.bteEarth.viewer.scene)}])));
   const until = async (what, test, seconds = 15) => {
     for (const end = Date.now() + seconds * 1000; ;) {
@@ -24,7 +24,7 @@ try {
     const s = await state();
     return s[near.name]?.shown === true && s.Far?.shown === false;
   });
-  assert.match(await layer.textContent(), /2 online/);
+  assert.equal(await layer.getAttribute('aria-label'), 'Players, 2 online');
   players = [{...near, lon: 4.3505}];
   await until('a move arrives and the other player is gone', async () => {
     const s = await state();
@@ -34,10 +34,10 @@ try {
   const {screen} = (await state())[near.name], height = () => page.evaluate(() => window.bteEarth.viewer.camera.positionCartographic.height);
   await page.mouse.click(screen.x, screen.y - 15);
   await until('a click flies to the player', async () => Math.abs(await height() - 151.6) < 1);
-  await layer.locator('input').uncheck();
+  await layer.click();
   assert.deepEqual(await state(), {});
-  assert.doesNotMatch(await layer.textContent(), /online/);
-  await layer.locator('input').check();
+  assert.equal(await layer.getAttribute('aria-pressed'), 'false');
+  await layer.click();
   await until('switching the layer off and on works', async () => (await state())[near.name]);
   broken = true;
   await until('players disappear when their positions are outdated', async () => Object.keys(await state()).length === 0, 32);
