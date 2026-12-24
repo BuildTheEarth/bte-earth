@@ -1,9 +1,14 @@
-import {Cartesian2, Cartesian3, Cartographic, Color, Credit, Math as CesiumMath, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer} from 'cesium';
+import {Cartesian2, Cartesian3, Cartographic, Color, Credit, IntersectionTests, Math as CesiumMath, Plane, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer} from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
+import '@fontsource-variable/rubik';
 import './style.css';
+import {seconds, setUpControls} from './controls';
+import {Hotbar, setUpLoadingBar} from './hotbar';
+import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
 import {PlaceCard} from './place';
 import {PlayersLayer} from './players';
+import {PHONE, Quality} from './quality';
 import {setUpSearch} from './search';
 import {Ground, groundHeight} from './terrain';
 import {MinecraftWorld} from './world';
@@ -14,13 +19,14 @@ const PLACES = [
   {name: 'Sonian Forest', view: [4.4195, 50.7722, 330, 0, -32]},
   {name: 'Coastal polder', view: [2.93, 51.1665, 260, 0, -32]},
 ];
+const FAR = 1_000_000; // from here on the planet is seen as a whole
 const REFRESH_SECONDS = 15, GROUND_REFRESH_MINUTES = 5;
 
 const viewer = new Viewer('globe', {
   baseLayer: false,
   animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
   navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false,
-  creditContainer: 'credits', msaaSamples: 4,
+  creditContainer: 'credits', msaaSamples: PHONE ? 1 : 4,
 });
 const {scene, camera} = viewer;
 scene.globe.baseColor = Color.fromCssColorString('#2f4f9e'); // while the first pictures load
@@ -33,12 +39,15 @@ const [viewPart, layerPart, placePart] = location.hash.slice(1).split('/');
 const saved = viewPart.split(',').map(Number);
 const activeLayers = layerPart === undefined ? undefined : new Set(layerPart.split('+'));
 
-function goTo(v: number[], seconds: number) {
+/** The whole planet; on narrow screens from further away. */
+const planet = () => [10, 38, 13_000_000 * Math.max(1, 0.75 * innerHeight / innerWidth), 0, -90];
+
+function goTo(v: number[], duration: number) {
   const options = {
     destination: Cartesian3.fromDegrees(v[0], v[1], v[2]),
     orientation: {heading: CesiumMath.toRadians(v[3]), pitch: CesiumMath.toRadians(v[4]), roll: 0},
   };
-  if (seconds > 0) camera.flyTo({...options, duration: seconds});
+  if (seconds(duration) > 0) camera.flyTo({...options, duration});
   else camera.setView(options);
 }
 
@@ -54,12 +63,13 @@ function saveView() {
   history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}` : ''}`);
 }
 
-goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : PLACES[0].view, 0);
+goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : planet(), 0);
 
 // a link pasted into the address bar of an open map
 addEventListener('hashchange', () => location.reload());
 
 // --- search and places ---
+viewer.creditDisplay.addStaticCredit(new Credit('Generated test world', true));
 viewer.creditDisplay.addStaticCredit(new Credit('Towns: GeoNames', true));
 let flight = 0;
 /** Flies to where a place of this many metres across fills the view, above the ground there. */
@@ -68,25 +78,52 @@ async function flyAbove(lon: number, lat: number, size: number) {
   const timeout = new Promise<number>(resolve => setTimeout(resolve, 5000, 0));
   const height = await Promise.race([groundHeight(lon, lat).catch(() => 0), timeout]);
   if (mine !== flight) return; // another place was chosen meanwhile
-  goTo([lon, lat - away * Math.cos(CesiumMath.toRadians(pitch)) / 111_320, height + away * -Math.sin(CesiumMath.toRadians(pitch)), 0, pitch], 2.5);
+  // a sheet over the lower half of a phone's screen moves the middle of what is left up
+  const down = CesiumMath.toRadians(card.coversFrom === undefined ? -pitch : -pitch - 11);
+  goTo([lon, lat - away * Math.cos(down) / 111_320, height + away * Math.sin(down), 0, pitch], 2.5);
+}
+/** Moves the map up if the sheet that just opened covers this point. */
+function keepVisible(point: Cartesian3) {
+  const top = card.coversFrom, at = scene.cartesianToCanvasCoordinates(point);
+  if (top === undefined || !at || at.y < top - 30 || Cartesian3.distance(point, camera.positionWC) > 100_000) return;
+  // where that spot of the screen meets the ground, taken as flat around the point: the real ground may still be loading
+  const ray = camera.getPickRay(new Cartesian2(at.x, top / 2 + 30)), flat = Plane.fromPointNormal(point, scene.globe.ellipsoid.geodeticSurfaceNormal(point));
+  const there = ray && IntersectionTests.rayPlane(ray, flat);
+  if (!there || Cartesian3.distance(there, point) > 3 * Cartesian3.distance(point, camera.positionWC)) return;
+  const shift = Cartesian3.subtract(point, there, new Cartesian3());
+  camera.flyTo({destination: Cartesian3.add(camera.positionWC, shift, shift), orientation: {heading: camera.heading, pitch: camera.pitch, roll: 0}, duration: seconds(0.5)});
 }
 setUpSearch(result => {
   card.show(result);
   flyAbove(result.lon, result.lat, result.size);
 });
 new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cartesian2}) => {
-  if (players.visit(scene.pick(click.position)?.id)) return;
+  if (players.visit(scene.pick(click.position, PHONE ? 25 : 5, PHONE ? 25 : 5)?.id)) return;
   const hit = scene.pickPosition(click.position) ?? camera.pickEllipsoid(click.position);
   if (!hit) return card.close();
   const at = Cartographic.fromCartesian(hit);
-  card.show({lon: CesiumMath.toDegrees(at.longitude), lat: CesiumMath.toDegrees(at.latitude), height: at.height});
+  const place = {lon: CesiumMath.toDegrees(at.longitude), lat: CesiumMath.toDegrees(at.latitude), height: at.height};
+  card.show(place).then(() => card.place === place && keepVisible(hit)); // the sheet grows when the team is known
+  keepVisible(hit);
 }, ScreenSpaceEventType.LEFT_CLICK);
 const [placeLat, placeLon] = (placePart ?? '').split(',').map(Number);
-if (Math.abs(placeLat) <= 90 && Math.abs(placeLon) <= 180) card.show({lon: placeLon, lat: placeLat});
+const shared = Math.abs(placeLat) <= 90 && Math.abs(placeLon) <= 180 ? {lon: placeLon, lat: placeLat} : undefined;
+const sharedShown = shared && card.show(shared);
 
-// --- panel ---
+// --- around the map ---
+const home = document.querySelector<HTMLButtonElement>('#home')!;
+home.append(icon('globe'));
+home.onclick = () => {
+  flight++;
+  card.close();
+  goTo(planet(), 2);
+};
+document.querySelector('#clear')!.append(icon('close'));
+document.querySelector('#magnifier')!.append(icon('search'));
+document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent(iconSvg('globe'))}`}));
 for (const place of PLACES) {
   const button = document.createElement('button');
+  button.type = 'button';
   button.textContent = place.name;
   button.onclick = () => {
     flight++;
@@ -94,30 +131,25 @@ for (const place of PLACES) {
   };
   document.querySelector('#places')!.append(button);
 }
-const addLayer = (name: string, checked: boolean, onChange?: (on: boolean) => void) => {
-  const label = document.createElement('label'), box = document.createElement('input');
-  box.type = 'checkbox';
-  box.checked = checked;
-  box.disabled = !onChange;
-  label.classList.toggle('locked', !onChange);
-  box.onchange = () => onChange?.(box.checked);
-  const count = document.createElement('span');
-  label.append(box, name, count);
-  document.querySelector('#layers')!.append(label);
-  return count;
+const hotbar = new Hotbar(layers, () => camera.positionCartographic.height, saveView);
+players.onCount = count => hotbar.setCount(players, count);
+setUpControls(viewer, text => hotbar.say(text), (lon, lat) => {
+  card.close();
+  flyAbove(lon, lat, 600);
+});
+const seeHeight = () => {
+  const far = camera.positionCartographic.height > FAR;
+  document.body.toggleAttribute('data-far', far);
+  scene.globe.maximumScreenSpaceError = far && !PHONE ? 1 : 2; // the whole planet is only a few tiles, so it can be sharp
+  hotbar.refresh();
 };
-addLayer('Minecraft world', true);
-for (const layer of layers) {
-  const count = addLayer(layer.definition.name, layer.enabled, on => {
-    layer.enabled = on;
-    layer.update();
-    saveView();
-  });
-  if (layer === players) players.onCount = n => count.textContent = n === undefined ? '' : `${n} online`;
-}
+seeHeight();
+camera.percentageChanged = 0.1;
+camera.changed.addEventListener(seeHeight);
 
 camera.moveEnd.addEventListener(() => {
   saveView();
+  seeHeight();
   layers.forEach(l => l.update());
 });
 layers.forEach(l => l.update());
@@ -125,8 +157,8 @@ layers.forEach(l => l.update());
 // --- world ---
 const world = new MinecraftWorld(scene), ground = new Ground(viewer);
 let groundTime = 0;
-const status = document.querySelector<HTMLOutputElement>('#status')!;
-let failed = false;
+const quality = new Quality(viewer, world);
+setUpLoadingBar(() => world.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
 async function refresh() {
   try {
     const manifest = await world.refresh();
@@ -135,21 +167,26 @@ async function refresh() {
       await ground.update(manifest);
       groundTime = Date.now();
     }
-    failed = false;
+    hotbar.setProblem('');
   } catch (error) {
     console.error(error);
-    failed = true;
+    hotbar.setProblem('The builds cannot be loaded. Trying again.');
   }
 }
 await refresh();
+if (shared) {
+  const untouched = camera.positionWC.clone();
+  // once the sheet has its size and the ground has settled, unless the visitor already moved on
+  sharedShown!.then(async () => {
+    let last = new Cartesian3(), still = 0;
+    for (let i = 0; i < 40 && still < 3; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      still = scene.globe.tilesLoaded && Cartesian3.distance(last, card.position) < 1 ? still + 1 : 0;
+      last = card.position.clone();
+    }
+    if (card.place === shared && Cartesian3.distance(untouched, camera.positionWC) < 5) keepVisible(card.position);
+  });
+}
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
-let frames = 0;
-scene.postRender.addEventListener(() => frames++);
-setInterval(() => {
-  const loading = [...world.cells.values()].some(c => c.tileset.show && !c.tileset.tilesLoaded);
-  status.textContent = failed ? 'World tiles unavailable, retrying' : `${loading ? 'Loading, ' : ''}${frames} fps`;
-  frames = 0;
-}, 1000);
-
-if (import.meta.env.DEV) Object.assign(window, {bteEarth: {viewer, world, layers, players, card, goTo}});
+if (import.meta.env.DEV) Object.assign(window, {bteEarth: {viewer, world, layers, players, card, quality, goTo}});

@@ -8,6 +8,7 @@ page.on('console', m => ['error', 'warning'].includes(m.type()) && console.log(m
 page.on('pageerror', e => console.log('page error', e.message));
 await page.goto(`${process.env.URL ?? 'http://localhost:5173/'}${hash}`);
 await page.waitForFunction(() => window.bteEarth, null, {timeout: 30_000});
+await page.evaluate(() => window.bteEarth.quality.adapt = false); // software rendering is slow, but should show full detail
 const start = Date.now();
 await page.waitForFunction(() => {
   const {viewer, world} = window.bteEarth;
