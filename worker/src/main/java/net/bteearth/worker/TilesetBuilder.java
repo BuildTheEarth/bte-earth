@@ -47,7 +47,7 @@ final class TilesetBuilder {
         List<Cell> index = new ArrayList<>();
         for (var e : cells.entrySet()) {
             String[] position = e.getKey().split("_");
-            index.add(files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), Offset.NONE));
+            index.add(files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), grids::get, Offset.NONE));
         }
         files.writeManifest(index);
     }

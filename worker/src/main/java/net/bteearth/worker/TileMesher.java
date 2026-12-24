@@ -66,7 +66,7 @@ final class TileMesher {
                     template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
                 }
                 place(type, template, x, y, z, i, merger, out);
-                if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.cellColor();
+                if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.look();
             }
         }
         merger.emit(out);

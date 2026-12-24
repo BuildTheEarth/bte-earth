@@ -11,9 +11,13 @@ import java.util.Locale;
 /** Writes a mesh as binary glTF, placed on the globe. */
 final class GlbWriter {
     /** Vertex positions are stored as whole steps of 1/32 cell. */
-    private static final int STEPS = 32;
+    private static final int STEPS = 256;
+    /** Merged faces overlap by one step on every side, which hides the hairline gaps between faces of different sizes. */
+    static final float OVERLAP = 1f / STEPS;
     private static final int STRIDE = 20;
     private static final int UV_STEPS = 256;
+    /** Faces of coarse tiles repeat a texture up to 1024 times, which needs larger steps. Marked by a vertex alpha of 128. */
+    private static final int COARSE_UV_STEPS = 32;
     private static final String[] ALPHA = {"\"OPAQUE\"", "\"MASK\",\"alphaCutoff\":0.5", "\"BLEND\""};
 
     private GlbWriter() {}
@@ -73,7 +77,9 @@ final class GlbWriter {
         Frame frame = Frame.of(place);
         double center = place.size / 2.0;
         // The frame is exact to under a millimetre almost everywhere. Near projection seams each vertex is moved.
-        boolean bend = flatError(place, frame) > 1.0 / STEPS;
+        boolean bend = flatError(place, frame) > 1.0 / 32;
+
+        int uvSteps = place.cellBlocks == 1 ? UV_STEPS : COARSE_UV_STEPS;
 
         int[] count = new int[3];
         for (int q = 0; q < mesh.quads; q++) count[mesh.kind[q]]++;
@@ -83,9 +89,13 @@ final class GlbWriter {
         ByteArrayOutputStream packed = new ByteArrayOutputStream(mesh.quads * 8);
         int rawSize = 0;
         StringBuilder views = new StringBuilder(), accessors = new StringBuilder(), primitives = new StringBuilder(), materials = new StringBuilder();
-        double minY = Double.MAX_VALUE;
-        for (int i = 0; i < mesh.quads * 4; i++) minY = Math.min(minY, mesh.position[i * 3 + 1]);
-        int floorY = (int) Math.floor(minY) - 1;
+        double minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+        for (int i = 0; i < mesh.quads * 4; i++) {
+            minY = Math.min(minY, mesh.position[i * 3 + 1]);
+            maxY = Math.max(maxY, mesh.position[i * 3 + 1]);
+        }
+        int floorY = (int) Math.floor(minY) - 1, stepsY = STEPS;
+        while (stepsY > 16 && (maxY - floorY + 1) * stepsY > 65535) stepsY /= 2;
 
         int part = 0;
         for (int kind = 0; kind < 3; kind++) {
@@ -104,16 +114,16 @@ final class GlbWriter {
                         y = l[1];
                         z = l[2] + center;
                     }
-                    int[] s = {step(x + 1), step(y - floorY), step(z + 1)};
+                    int[] s = {step(x + 1, STEPS), step(y - floorY, stepsY), step(z + 1, STEPS)};
                     for (int i = 0; i < 3; i++) {
                         lo[i] = Math.min(lo[i], s[i]);
                         hi[i] = Math.max(hi[i], s[i]);
                         bin.putShort((short) s[i]);
                     }
                     bin.putShort((short) 0);
-                    bin.putShort((short) Math.round(mesh.uv[v * 2] * UV_STEPS)).putShort((short) Math.round(mesh.uv[v * 2 + 1] * UV_STEPS));
+                    bin.putShort((short) Math.round(mesh.uv[v * 2] * uvSteps)).putShort((short) Math.round(mesh.uv[v * 2 + 1] * uvSteps));
                     int c = mesh.color[q];
-                    bin.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 255);
+                    bin.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) (uvSteps == UV_STEPS ? 255 : 128));
                     bin.putShort((short) mesh.texture[q]).putShort((short) 0);
                 }
             }
@@ -140,7 +150,7 @@ final class GlbWriter {
         StringBuilder matrix = new StringBuilder();
         double[][] columns = {frame.ex, frame.up, frame.ez, o};
         for (int c = 0; c < 4; c++) {
-            double f = c < 3 ? 1.0 / STEPS : 1;
+            double f = c == 3 ? 1 : 1.0 / (c == 1 ? stepsY : STEPS);
             matrix.append(String.format(Locale.ROOT, "%s%.12g,%.12g,%.12g,%d", c == 0 ? "" : ",", columns[c][0] * f, columns[c][2] * f, -columns[c][1] * f, c == 3 ? 1 : 0));
         }
         String json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"bte-earth\"},\"extensionsUsed\":[\"KHR_materials_unlit\",\"KHR_mesh_quantization\",\"EXT_meshopt_compression\"],\"extensionsRequired\":[\"KHR_mesh_quantization\",\"EXT_meshopt_compression\"],"
@@ -166,8 +176,8 @@ final class GlbWriter {
         return count * stride;
     }
 
-    private static int step(double v) {
-        return Math.clamp(Math.round(v * STEPS), 0, 65535);
+    private static int step(double v, int steps) {
+        return Math.clamp(Math.round(v * steps), 0, 65535);
     }
 
     /** Lowest and highest vertex position of a mesh, in cells. */
