@@ -29,7 +29,7 @@ function drawFace(skin?: HTMLImageElement): HTMLCanvasElement {
 
 /** Shows everyone who is online, anywhere on the planet, and moves them smoothly between updates. */
 export class PlayersLayer implements Layer {
-  readonly definition = {id: 'players', name: 'Players', defaultOn: true};
+  readonly definition = {id: 'players', name: 'Players', icon: 'players', defaultOn: true} as const;
   /** Called with the number of players, or undefined while that is unknown. */
   onCount: (count: number | undefined) => void = () => {};
   readonly markers = new Map<string, Marker>();
@@ -95,8 +95,8 @@ export class PlayersLayer implements Layer {
         m = {
           face: this.faces.add({...common, image: this.plain, scaleByDistance: new NearFarScalar(300, 1, 20_000, 0.55)}),
           label: this.labels.add({
-            ...common, text: p.name, font: '600 13px system-ui, sans-serif', style: LabelStyle.FILL, fillColor: Color.WHITE,
-            showBackground: true, backgroundColor: Color.fromCssColorString('#11161d').withAlpha(0.8), backgroundPadding: new Cartesian2(6, 4),
+            ...common, text: p.name, font: "500 14px 'Rubik Variable', sans-serif", style: LabelStyle.FILL, fillColor: Color.WHITE,
+            showBackground: true, backgroundColor: Color.fromCssColorString('#111a30').withAlpha(0.88), backgroundPadding: new Cartesian2(7, 5),
             horizontalOrigin: HorizontalOrigin.CENTER, pixelOffset: new Cartesian2(0, -(FACE_PIXELS + 2 * BORDER + 4)), distanceDisplayCondition: new DistanceDisplayCondition(0, 1500),
           }),
           skin: '', from: to, to, start: now, lon: 0, lat: 0, height: 0,

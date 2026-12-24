@@ -9,6 +9,7 @@ export function parseCoordinates(text: string): Found | undefined {
 }
 
 export function setUpSearch(choose: (found: Found) => void) {
+  const clear = document.querySelector<HTMLButtonElement>('#clear')!;
   const input = document.querySelector<HTMLInputElement>('#search input')!;
   const list = document.querySelector<HTMLUListElement>('#results')!, note = document.querySelector<HTMLElement>('#search-note')!;
   let results: Found[] = [], active = -1, timer = 0, request: AbortController | undefined;
@@ -33,6 +34,7 @@ export function setUpSearch(choose: (found: Found) => void) {
     open(false);
     say('');
     if (found.name) input.value = found.name;
+    clear.hidden = !input.value;
     input.blur(); // also puts away the keyboard on phones
     choose(found);
   };
@@ -94,9 +96,26 @@ export function setUpSearch(choose: (found: Found) => void) {
     return current;
   };
   input.oninput = () => {
+    clear.hidden = !input.value;
     stop();
     timer = window.setTimeout(run, 200);
   };
+  const empty = () => {
+    input.value = '';
+    clear.hidden = true;
+    stop();
+    show([]);
+    say('');
+  };
+  clear.onclick = () => {
+    empty();
+    input.focus();
+  };
+  addEventListener('keydown', event => {
+    if (event.key !== '/' || event.target instanceof HTMLInputElement) return;
+    event.preventDefault();
+    input.focus();
+  });
   input.onfocus = () => {
     input.select();
     if (results.length && input.value === shownFor) open(true);
@@ -114,9 +133,8 @@ export function setUpSearch(choose: (found: Found) => void) {
       if (input.value !== shownFor && !await run()) return;
       if (results[active]) pick(results[active]);
     } else if (event.key === 'Escape') {
-      if (list.hidden) input.value = '';
+      if (list.hidden) empty();
       open(false);
-      say('');
     }
   };
 }

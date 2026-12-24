@@ -1,3 +1,4 @@
+import {PHONE} from './quality';
 import {
   Cesium3DTileset, CustomShader, LightingModel, TextureMagnificationFilter, TextureMinificationFilter, TextureUniform,
   UniformType, type Scene,
@@ -50,7 +51,25 @@ export class MinecraftWorld {
   private shader?: CustomShader;
   private texturesUri = '';
 
+  /** Allowed error in pixels: higher is coarser and faster. */
+  detail = 6;
+
   constructor(private readonly scene: Scene) {}
+
+  setDetail(pixels: number) {
+    this.detail = pixels;
+    for (const {tileset} of this.cells.values()) tileset.maximumScreenSpaceError = pixels;
+  }
+
+  /** How many tiles are still being loaded for the current view. */
+  waiting(): number {
+    let n = 0;
+    for (const {tileset} of this.cells.values()) if (tileset.show) {
+      const {numberOfPendingRequests, numberOfTilesProcessing} = (tileset as unknown as {statistics: {numberOfPendingRequests: number; numberOfTilesProcessing: number}}).statistics;
+      n += numberOfPendingRequests + numberOfTilesProcessing;
+    }
+    return n;
+  }
 
   /** Loads the world, or swaps only the cells that changed since the last call. */
   async refresh(): Promise<Manifest> {
@@ -70,7 +89,8 @@ export class MinecraftWorld {
     const changed = manifest.cells.filter(c => this.cells.get(c.id)?.uri !== c.uri);
     await Promise.all(changed.map(async c => {
       const tileset = await Cesium3DTileset.fromUrl(`/tiles/${c.uri}`, {
-        maximumScreenSpaceError: 6, enableCollision: true, cacheBytes: 384 * 1024 * 1024,
+        maximumScreenSpaceError: this.detail, enableCollision: true,
+        cacheBytes: (PHONE ? 64 : 384) * 1024 * 1024, maximumCacheOverflowBytes: (PHONE ? 64 : 512) * 1024 * 1024,
       });
       tileset.customShader = this.shader;
       const old = this.cells.get(c.id);

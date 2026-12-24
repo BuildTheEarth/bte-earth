@@ -57,6 +57,13 @@ Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgi
 
 Not tried: real players online, other plugins such as WorldEdit or Multiverse, a height datapack, Folia, worlds of realistic size.
 
+## Interface
+
+- White sheets are for reading (search, place card); the dark hotbar and view buttons act on the map. Layers are hotbar slots with keys 1 to 3, the number of players online is their stack count, and the experience bar shows loading. Icons are our own pixel drawings in `web/src/icons.ts`, not Mojang's.
+- On phones the place card is a sheet that can be swiped down, and the map moves so the place stays visible above it.
+- Phones load coarser builds, keep less in memory and skip edge smoothing. On any device, detail drops while the map runs below 24 fps and comes back above 45 fps.
+- Tested with emulated phones only (390 and 320 pixels wide, and on its side). Not tried: real phones, Safari, battery use, screen readers.
+
 ## Search and place links
 
 - Search covers 162,648 towns in many languages and about 28,000 claims. Each search took 6 to 74 ms on this machine.
@@ -64,7 +71,6 @@ Not tried: real players online, other plugins such as WorldEdit or Multiverse, a
 - The BTE API's 553 showcases have no coordinates, so notable builds cannot be searched yet. Claims with photos come first instead.
 - There is no street address search.
 - The address belongs to the team that owns the land. Where another team's chunks fill a gap, it is not the server the chunks came from.
-- On phones the card and the panel overlap. That belongs to mobile support.
 
 ## Players layer
 
