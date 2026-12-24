@@ -6,6 +6,7 @@ import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
 import {gunzipSync, gzip} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
+import {MAX_BORDER_LEVEL, packBorders} from './borders.ts';
 import {packGround} from './ground.ts';
 import {LandCover, MAX_LEVEL} from './landcover.ts';
 import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
@@ -181,6 +182,16 @@ export function createApp(folders: Folders) {
     });
   }
 
+  /** Administrative borders in one map tile, from the free OpenStreetMap tiles of OpenFreeMap. */
+  function borders(z: number, x: number, y: number): Promise<string> {
+    return cached(`borders-1/${z}/${x}_${y}.json`, 24 * 60, async () => {
+      // the address of the tiles changes with every weekly version
+      const source = await cached('openfreemap.json', 24, () => download('https://tiles.openfreemap.org/planet'));
+      const {tiles: [address]} = JSON.parse(await fsp.readFile(path.join(folders.cache, source), 'utf8'));
+      return packBorders(z, x, y, await download(address.replace('{z}', z).replace('{x}', x).replace('{y}', y)));
+    });
+  }
+
   /** Squares that a visitor will ask for when zooming in, the newest last. */
   const ahead: [number, number, number][] = [];
   let preparing = 0;
@@ -301,6 +312,13 @@ export function createApp(folders: Folders) {
       const name = await land(z, x, y).finally(() => visitors--);
       if (z < MAX_LEVEL) prepare(z + 1, x * 2, y * 2);
       await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': DAY});
+      return true;
+    }
+    const square = /^\/api\/borders\/(\d{1,2})\/(\d{1,4})\/(\d{1,4})$/.exec(p);
+    if (square) {
+      const [z, x, y] = square.slice(1).map(Number);
+      if (z > MAX_BORDER_LEVEL || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
+      await sendFile(req, res, folders.cache, `/${await borders(z, x, y)}`, {'Cache-Control': DAY});
       return true;
     }
     if (p === '/api/claims') {

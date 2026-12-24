@@ -213,7 +213,7 @@ testworld/build/install/testworld/bin/testworld load data/testworld/world http:/
 
 ## Data credits
 
-Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL. Block textures belong to Mojang.
+Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL; the borders layer comes through [OpenMapTiles](https://openmaptiles.org) and [OpenFreeMap](https://openfreemap.org). Block textures belong to Mojang.
 
 ## Hosting tiles
 
