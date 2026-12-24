@@ -1,5 +1,8 @@
 package net.bteearth.worker;
 
+import net.bteearth.projection.BteProjection;
+import net.bteearth.projection.OutOfBoundsException;
+
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -104,7 +107,13 @@ final class TileFiles {
 
     private Tile save(Key k, MeshBuffer mesh, int baseY, Offset offset, long start) throws IOException {
         if (mesh.quads == 0) return null;
-        byte[] glb = GlbWriter.write(mesh, placement(k, baseY, offset));
+        byte[] glb;
+        try {
+            glb = GlbWriter.write(mesh, placement(k, baseY, offset));
+            GlbWriter.boundingBox(new double[3], new double[3], placement(k, baseY, offset));
+        } catch (OutOfBoundsException e) {
+            return null; // such as a lobby at block 0, 0, which has no place on Earth
+        }
         byte[] packed = gzip(glb);
         String uri = "tiles/" + hash(glb) + ".glb";
         write(uri, packed);
@@ -158,15 +167,21 @@ final class TileFiles {
             }
         }
         var place = new GlbWriter.Placement(cx * CELL + o.x, o.y, cz * CELL + o.z, CELL / scale, scale);
+        double[] m, box;
+        try {
+            m = BteProjection.toGeo((cx + 0.5) * CELL + o.x, (cz + 0.5) * CELL + o.z);
+            box = GlbWriter.boundingBox(lo, hi, place);
+        } catch (OutOfBoundsException e) {
+            return null;
+        }
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(view, "png", png);
         String map = "maps/" + hash(png.toByteArray()) + ".png";
         write(map, png.toByteArray());
-        byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"extras\":{\"map\":\"" + map + "\",\"origin\":[" + (cx * CELL + o.x) + "," + (cz * CELL + o.z) + "],\"footprint\":\"" + HexFormat.of().formatHex(footprint) + "\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(lo, hi, place))
+        byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"extras\":{\"map\":\"" + map + "\",\"origin\":[" + (cx * CELL + o.x) + "," + (cz * CELL + o.z) + "],\"footprint\":\"" + HexFormat.of().formatHex(footprint) + "\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(box)
                 + "},\"geometricError\":2048,\"refine\":\"REPLACE\",\"children\":[" + children + "]}}").getBytes(StandardCharsets.UTF_8);
         String uri = "cells/" + id + "." + hash(json) + ".json";
         write(uri, json);
-        double[] m = net.bteearth.projection.BteProjection.toGeo((cx + 0.5) * CELL + o.x, (cz + 0.5) * CELL + o.z);
         return new Cell(id, uri, map, m[0], m[1]);
     }
 
