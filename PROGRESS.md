@@ -134,13 +134,23 @@ Not tried: a real graphics card or phone. The software renderer needs about as l
 
 ## Caching
 
-- Builds: names contain the content's hash, so browsers keep them for a year. Ground, borders and skins: a month. Claims and roads: half an hour, in fixed squares of about 25 km.
-- The address of ground and borders must change when their format does, because browsers keep the old files.
+- Builds: names contain the content's hash, so browsers keep them for a year. Ground, borders, roads, street names and skins: a month. Claims: half an hour, in fixed squares of about 25 km.
+- The address of ground, borders, roads and street names must change when their format does, because browsers keep the old files.
 - `npm run prepare-ground` makes the ground around about 28,000 claims and all builds: some 32,000 squares, of which 1,800 took a minute. A complete run was not done yet.
 
 ## Borders layer
 
 Countries, regions, provinces and municipalities, off by default. From space only countries show; towns appear from about 15 km. The server takes them from OpenFreeMap's tiles when somebody looks, keeps them for 60 days and sends only the lines (`api/src/borders.ts`). Borders at sea are left out. The source's "disputed" mark is not used, because it also covers undisputed borders such as Belgium and the Netherlands.
+
+## Roads layer
+
+Roads of the whole world with street names and road numbers, in the style of Google Maps, off by default.
+
+- The server takes them from OpenFreeMap's tiles when somebody looks and keeps them for 60 days: `/api/roads/` has the lines and `/api/names/` the names (`api/src/roads.ts`).
+- The page draws them into a picture for each square of blocks and each map tile of the globe, in the background threads (`roadpaint.ts`), and the block shader paints that on the ground. So they follow every step, and stay in place while the detail changes. Roofs are left out: what stands clearly higher than the lowest block within 4 m counts as one.
+- Yellow for motorways and trunk roads, pale yellow for primary roads, white for the rest; smaller roads appear when coming closer. Widths are typical for the kind of road, because the source has no real ones, so they do not match every built street exactly.
+- Names are written over the map (`names.ts`), along the street, always upright and never over each other. They are not hidden behind buildings. "Rue Neuve - Nieuwstraat" becomes one of the two where both do not fit.
+- With roads on, each square takes up to 1.4 MB more graphics memory (0.35 MB on phones).
 
 ## Phase 3: whole planet, every team
 
@@ -153,7 +163,7 @@ Done: real Minecraft textures at every zoom level, the planet's ground, team are
 - A change showed in an open browser after 14.7 s with all of this running.
 
 Not done:
-- The unbuilt ground has no houses or roads: towns are grass with patches of stone.
+- The unbuilt ground has no houses, and roads only as a layer: towns are grass with patches of stone.
 - Overlap was tested with two generated worlds, not two real ones.
 - Worlds shifted by part of a chunk are split at the nearest chunk, which can leave a gap or overlap narrower than a chunk at the border.
 
@@ -167,7 +177,6 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 ## Known limits
 
 - `/bteearth hide` applies per server, so someone who plays on several has to use it on each.
-- Roads come from the downloaded test data and only exist in the test areas.
 - Open maps redraw the planet's ground at most every 5 minutes after a change; the builds themselves update within 15 s.
 
 ## Next

@@ -2,6 +2,7 @@
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
 import {readTile, type Mesh} from './mesh';
+import {roadImage, roadSquare} from './roadpaint';
 import {buildGround, CELLS, makeLook, noise, smooth, type GroundTile, type Look} from './voxels';
 
 export interface Setup {
@@ -18,9 +19,13 @@ export type Job = {kind: 'setup'; setup: Setup}
   | {kind: 'height'; lon: number; lat: number}
   /** Blocks of a square of ground; x and z are block positions. */
   | {kind: 'ground'; x: number; z: number; level: number}
+  /** Roads for a map tile of the globe. */
+  | {kind: 'roadImage'; x: number; y: number; z: number; size: number}
+  /** Roads for a square of blocks; see roadSquare. */
+  | {kind: 'roads'; x: number; z: number; level: number; size: number; tops?: ArrayBuffer; unit: number}
   /** A converted tile. */
   | {kind: 'tile'; url: string};
-export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; tile: Mesh}
+export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh}
 export type Reply = {id: number; result?: Results[Job['kind']]; error?: string};
 
 const SIZE = 256;
@@ -548,6 +553,14 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
       await prepared;
       const result = await ground(job.x, job.z, job.level);
       return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []];
+    }
+    case 'roadImage': {
+      const picture = await roadImage(job.z, job.x, job.y, job.size);
+      return [picture, [picture]];
+    }
+    case 'roads': {
+      const picture = await roadSquare(job.x, job.z, job.level, job.size, job.tops, job.unit);
+      return [picture, picture ? [picture] : []];
     }
     case 'tile': {
       const mesh = readTile(await (await get(job.url)).arrayBuffer());
