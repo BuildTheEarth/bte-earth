@@ -86,7 +86,7 @@ final class SyncThread extends Thread {
         uploader.close();
     }
 
-    private static String reason(Exception e) {
+    static String reason(Exception e) {
         if (e instanceof ConnectException) return "the map cannot be reached";
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }

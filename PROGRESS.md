@@ -57,6 +57,14 @@ Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgi
 
 Not tried: real players online, other plugins such as WorldEdit or Multiverse, a height datapack, Folia, worlds of realistic size.
 
+## Players layer
+
+Faces and names of everyone online, toggleable, seen through buildings but not through the planet. Clicking one flies there.
+
+Tested with a real game client on Paper 1.21.8 (plugin 0.3.0): a move shows on the server's list after 12 s, hiding and spectating take 3 s, and hidden players stay hidden. Browsers ask every 3 s on top. Automated tests cover vanished, invisible and lobby players, world offsets, bad lists and wrong tokens; `tools/check-players.mjs` covers the page.
+
+Not tried: Folia, Minecraft 26.3 with a player online, real vanish plugins, Bedrock players through Geyser, many players at once.
+
 ## Phase 3: whole planet, every team
 
 Done: real Minecraft textures at every zoom level, the planet's ground, team areas, a production web server.
@@ -81,11 +89,11 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 
 ## Known limits
 
-- The players layer is not built yet; the plugin does not send players.
+- `/bteearth hide` applies per server, so someone who plays on several has to use it on each.
 - Every browser downloads the whole manifest and the index of every cell; with many thousands of cells both need splitting.
 - Roads come from the downloaded test data and only exist in the test areas.
 - Open maps redraw the planet's ground at most every 5 minutes after a change; the builds themselves update within 15 s.
 
 ## Next
 
-Try the plugin on one real team server, then the players layer and splitting the manifest.
+Try the plugin on one real team server, then split the manifest.

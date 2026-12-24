@@ -61,6 +61,8 @@ export interface Folders {
   cache: string;
   /** Road files; optional. */
   roads?: string;
+  /** Address of the upload service's player list, such as http://127.0.0.1:8080/v1/players; optional. */
+  players?: string;
 }
 
 /** Everything the map page asks for, apart from the page itself. Calls next() for other addresses. */
@@ -89,6 +91,27 @@ export function createApp(folders: Folders) {
     const r = await fetch(url, {signal: AbortSignal.timeout(30_000)});
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
     return new Uint8Array(await r.arrayBuffer());
+  }
+
+  let players = {time: 0, text: '{"players":[]}', skins: new Set<string>()};
+  let asking: Promise<void> | undefined;
+
+  /** The players online now. However many visitors ask, the upload service is asked at most once per second. */
+  async function online() {
+    if (folders.players && Date.now() - players.time > 1000) {
+      asking ??= download(folders.players).then(data => {
+        const text = Buffer.from(data).toString();
+        players = {time: Date.now(), text, skins: new Set(JSON.parse(text).players.map((p: {skin: string}) => p.skin))};
+      }).finally(() => asking = undefined);
+      await asking;
+    }
+    return players;
+  }
+
+  async function downloadSkin(hash: string): Promise<Uint8Array> {
+    const data = await download(`https://textures.minecraft.net/texture/${hash}`);
+    if (data.length > 200_000 || Buffer.from(data.subarray(1, 4)).toString() !== 'PNG') throw new Error(`Skin ${hash} is not a small PNG`);
+    return data;
   }
 
   function readFeatures(file: string): Indexed[] {
@@ -134,6 +157,19 @@ export function createApp(folders: Folders) {
     if (p === '/api/claims') {
       const name = await cached('claims.geojson', 1, () => download('https://api.buildtheearth.net/api/v1/claims/geojson'));
       sendFeatures(res, url, [path.join(folders.cache, name)]);
+      return true;
+    }
+    if (p === '/api/players') {
+      const {text} = await online();
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1'});
+      res.end(text);
+      return true;
+    }
+    const skin = /^\/api\/skin\/([0-9a-f]{1,64})$/.exec(p)?.[1];
+    if (skin) {
+      // only skins in use, so that nobody can fill the disk with others
+      if (!(await online()).skins.has(skin)) return fail(res, 404), true;
+      sendFile(res, folders.cache, `/${await cached(`skins/${skin}.png`, 1e6, () => downloadSkin(skin))}`, {'Cache-Control': DAY});
       return true;
     }
     if (p === '/api/roads') {

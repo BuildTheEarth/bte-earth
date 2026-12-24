@@ -19,14 +19,16 @@ import java.util.regex.*;
 /**
  * Receives chunks from the plugins.
  * PUT /v1/worlds/NAME?x=&y=&z= announces a world, POST /v1/worlds/NAME/chunks?live= adds a ChunkBatch.
+ * POST /v1/players replaces the players of a server, GET /v1/players lists everyone for the web server.
  * A 2xx answer means the chunks are stored and queued. Run it behind a proxy that adds HTTPS.
  */
 public final class IngestServer implements AutoCloseable {
     private static final Pattern PATH = Pattern.compile("/v1/worlds/([^/]{1,300})(/chunks)?");
-    private static final int MAX_BODY = 64 << 20, MAX_OFFSET = 60_000_000;
+    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_OFFSET = 60_000_000;
 
     private final Database database;
     private final Archive archive;
+    private final Players players = new Players();
     private final HttpServer http;
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     /** Unpacked batches are large, so only a few are handled at once. */
@@ -60,7 +62,11 @@ public final class IngestServer implements AutoCloseable {
         String answer = "";
         try {
             if (e.getRequestURI().getPath().equals("/health")) status = 200;
-            else route(e);
+            else if (e.getRequestURI().getPath().equals("/v1/players") && e.getRequestMethod().equals("GET")) {
+                status = 200;
+                answer = players.list(System.currentTimeMillis());
+                e.getResponseHeaders().set("Content-Type", "application/json");
+            } else route(e);
         } catch (Refused r) {
             status = r.status;
             answer = r.getMessage();
@@ -78,11 +84,23 @@ public final class IngestServer implements AutoCloseable {
     }
 
     private void route(HttpExchange e) throws Exception {
+        boolean forPlayers = e.getRequestURI().getRawPath().equals("/v1/players");
         Matcher m = PATH.matcher(e.getRequestURI().getRawPath());
-        if (!m.matches()) throw new Refused(404, "Not found");
+        if (!forPlayers && !m.matches()) throw new Refused(404, "Not found");
         String authorization = Objects.requireNonNullElse(e.getRequestHeaders().getFirst("Authorization"), "");
         Integer server = authorization.startsWith("Bearer ") ? database.findServer(authorization.substring(7)) : null;
         if (server == null) throw new Refused(401, "Unknown token");
+        if (forPlayers) {
+            if (!e.getRequestMethod().equals("POST")) throw new Refused(405, "Not allowed");
+            byte[] body = e.getRequestBody().readNBytes(MAX_PLAYERS_BODY + 1);
+            if (body.length > MAX_PLAYERS_BODY) throw new Refused(413, "Too many players");
+            try {
+                players.replace(server, new String(body, StandardCharsets.UTF_8), world -> database.findWorld(server, world), System.currentTimeMillis());
+            } catch (IOException x) {
+                throw new Refused(400, x.getMessage());
+            }
+            return;
+        }
 
         String name;
         Map<String, String> query = new HashMap<>();

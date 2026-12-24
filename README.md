@@ -109,6 +109,16 @@ TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=web/dist node api/src/server.t
 
 It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`, and put a proxy with HTTPS in front. `CACHE_DIR` must contain the overview made above and grows as visitors look around.
 
+### Players
+
+Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v1/players`, for the web server or `npm run dev` to show who is online. Give the web server its own `PORT`, because both services use 8080 by default.
+
+- Positions are shown 10 seconds late by default. The plugin holds newer ones back.
+- `/bteearth hide` and `/bteearth show` are for everyone and apply to that server only. Players are told about this once.
+- Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams can turn the layer off with `players.show` in `config.yml`.
+- Positions are only kept in memory and are forgotten 20 seconds after a server goes silent. Names, skins and positions are public while shown; player ids are never sent.
+- The web server downloads skins from Mojang and keeps them in `CACHE_DIR`.
+
 ## Check it
 
 ```bash
@@ -120,7 +130,7 @@ It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`, and put a pr
 
 The pipeline test only runs when `TEST_DATABASE_URL` points at an empty throwaway database, because it deletes the tables in it.
 
-`check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
+`check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
 
 ## Data credits
 

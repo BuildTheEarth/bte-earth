@@ -6,5 +6,7 @@ application {
 }
 
 dependencies {
+    implementation(project(":projection"))
     implementation(project(":store"))
+    implementation("com.google.code.gson:gson:2.13.1")
 }

@@ -1,7 +1,8 @@
 import {Cartesian3, Color, Math as CesiumMath, Viewer} from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './style.css';
-import {LayerController, LAYERS} from './layers';
+import {LayerController, LAYERS, type Layer} from './layers';
+import {PlayersLayer} from './players';
 import {Ground} from './terrain';
 import {MinecraftWorld} from './world';
 
@@ -39,7 +40,9 @@ function goTo(v: number[], seconds: number) {
   else camera.setView(options);
 }
 
-const layers = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
+const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
+const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
+layers.push(players);
 
 function saveView() {
   const p = camera.positionCartographic;
@@ -64,15 +67,20 @@ const addLayer = (name: string, checked: boolean, onChange?: (on: boolean) => vo
   box.disabled = !onChange;
   label.classList.toggle('locked', !onChange);
   box.onchange = () => onChange?.(box.checked);
-  label.append(box, name);
+  const count = document.createElement('span');
+  label.append(box, name, count);
   document.querySelector('#layers')!.append(label);
+  return count;
 };
 addLayer('Minecraft world', true);
-for (const layer of layers) addLayer(layer.definition.name, layer.enabled, on => {
-  layer.enabled = on;
-  layer.update();
-  saveView();
-});
+for (const layer of layers) {
+  const count = addLayer(layer.definition.name, layer.enabled, on => {
+    layer.enabled = on;
+    layer.update();
+    saveView();
+  });
+  if (layer === players) players.onCount = n => count.textContent = n === undefined ? '' : `${n} online`;
+}
 
 camera.moveEnd.addEventListener(() => {
   saveView();
@@ -110,4 +118,4 @@ setInterval(() => {
   frames = 0;
 }, 1000);
 
-if (import.meta.env.DEV) Object.assign(window, {bteEarth: {viewer, world, layers, goTo}});
+if (import.meta.env.DEV) Object.assign(window, {bteEarth: {viewer, world, layers, players, goTo}});
