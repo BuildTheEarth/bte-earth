@@ -4,6 +4,24 @@ html, body, #globe { margin: 0; height: 100%; overflow: hidden; background: #0b0
 #panel h1 { margin: 0; font-size: 18px; }
 #panel h2 { margin: 14px 0 6px; font-size: 13px; color: #9fb0c0; }
 #panel .note { margin: 2px 0 0; font-size: 12px; color: #9fb0c0; }
+#search { position: relative; margin-top: 12px; }
+#search input { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid #45566a; border-radius: 5px; background: #0b0f14; color: inherit; font: inherit; }
+#search input::placeholder { color: #9fb0c0; }
+#results { position: absolute; z-index: 1; top: 100%; left: 0; width: 320px; max-width: calc(100vw - 56px); max-height: 60vh; overflow: auto; margin: 4px 0 0; padding: 4px; border-radius: 6px; background: #1b2430; box-shadow: 0 6px 20px #0009; list-style: none; }
+#results li { padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+#results li[aria-selected=true], #results li:hover { background: #34424f; }
+#results small { display: block; color: #b3c1ce; font-size: 12px; }
+#search-note { margin: 6px 0 0; color: #b3c1ce; font-size: 12px; }
+#place { position: absolute; top: 12px; right: 12px; box-sizing: border-box; width: 320px; max-height: calc(100% - 90px); overflow: auto; padding: 14px 16px; border-radius: 8px; background: #11161df2; color: #e8edf2; }
+#place h2 { margin: 0 30px 0 0; font-size: 16px; overflow-wrap: anywhere; }
+#place p { margin: 4px 0 0; color: #b3c1ce; }
+#place h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: #9fb0c0; }
+#place .copy { display: flex; gap: 6px; }
+#place code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 5px; background: #0b0f14; font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+#place button { padding: 6px 10px; border: 0; border-radius: 5px; background: #26313d; color: inherit; font: inherit; cursor: pointer; }
+#place button:hover { background: #34424f; }
+#place .close { position: absolute; top: 8px; right: 8px; }
+#place .share { width: 100%; margin-top: 14px; }
 #places { display: grid; gap: 4px; }
 #places button { padding: 6px 10px; border: 0; border-radius: 5px; background: #26313d; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 #places button:hover { background: #34424f; }
@@ -14,3 +32,4 @@ html, body, #globe { margin: 0; height: 100%; overflow: hidden; background: #0b0
 #status { position: absolute; right: 12px; bottom: 34px; padding: 4px 10px; border-radius: 5px; background: #11161de6; color: #e8edf2; font-variant-numeric: tabular-nums; }
 #credits { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 12px; background: #11161db0; color: #c5d0da; font-size: 11px; }
 #credits a { color: inherit; }
+@media (max-width: 620px) { #place { top: auto; bottom: 66px; right: 12px; left: 12px; width: auto; max-height: 45%; } }
