@@ -32,11 +32,30 @@ Done: plugin, upload service, chunk archive, job queue, incremental conversion, 
 - Seven regions synced and converted from scratch in under a minute.
 
 Not done:
-- The plugin has only run against a mock server. It has never been loaded by a real Paper server, because that needs someone to accept Minecraft's EULA. The effect on tick time is therefore not measured.
-- World folder detection for Minecraft 26.1 and newer is written from the known layout, not tried.
 - Chunks from before Minecraft 1.18 are passed on with less stripping; this path has no test.
 
 Choice: browsers check the small manifest every 15 s instead of holding a connection open. It works through any CDN and needs no extra service.
+
+### On real Paper servers
+
+Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgian world and terrain made by the server.
+
+- Both world folder layouts are found.
+- Minecraft 26.3 stores block names in a new way, which made every chunk it saved unreadable for the plugin. Fixed; chunks are archived in the older form. Versions between 1.21.8 and 26.3 were not run.
+- Tick times with 400 mobs, idle against re-sending about 4,100 chunks without speed limits (median of five 5 s samples):
+
+| Server | P50 idle / sync | P95 idle / sync | P99 idle / sync |
+| --- | --- | --- | --- |
+| 1.21.8 | 1.3 / 1.3 ms | 1.9 / 2.0 ms | 2.3 / 4.1 ms |
+| 26.3 | 1.2 / 1.2 ms | 1.8 / 1.9 ms | 2.6 / 5.6 ms |
+
+- Text in chests, signs, command blocks and entity names was in the server's files and not in the archive.
+- Edits made while the map was down arrive once it is back. An edit saved just before a killed server arrives after its restart.
+- With the default settings and only Paper's own autosave, one edit took 182 s to reach the archive. Paper saves chunks about every 5 minutes, so expect up to roughly 6 minutes.
+- `/bteearth` and the log now say when chunks cannot be read. Before, they were skipped silently.
+- Chunks that have no place on Earth, such as a lobby at block 0, 0, are left out instead of failing.
+
+Not tried: real players online, other plugins such as WorldEdit or Multiverse, a height datapack, Folia, worlds of realistic size.
 
 ## Phase 3: whole planet, every team
 
@@ -69,4 +88,4 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 
 ## Next
 
-Try the plugin on a real test server, then the players layer and splitting the manifest.
+Try the plugin on one real team server, then the players layer and splitting the manifest.

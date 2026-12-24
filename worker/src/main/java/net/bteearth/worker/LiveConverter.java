@@ -1,6 +1,7 @@
 package net.bteearth.worker;
 
 import net.bteearth.projection.BteProjection;
+import net.bteearth.projection.OutOfBoundsException;
 import net.bteearth.store.Archive;
 import net.bteearth.store.Areas;
 import net.bteearth.store.Database;
@@ -168,7 +169,11 @@ final class LiveConverter implements AutoCloseable {
             for (Database.World other : others) {
                 if (!presence.has(other.id(), Math.floorDiv(x - other.offsetX(), 16), Math.floorDiv(z - other.offsetZ(), 16))) continue;
                 if (place == null) {
-                    place = BteProjection.toGeo(x, z);
+                    try {
+                        place = BteProjection.toGeo(x, z);
+                    } catch (OutOfBoundsException e) {
+                        return false; // not on Earth, so it is not drawn anyway
+                    }
                     own = known.rank(self.team(), place[0], place[1]);
                 }
                 int rank = known.rank(other.team(), place[0], place[1]);

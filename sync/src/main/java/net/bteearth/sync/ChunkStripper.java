@@ -78,7 +78,8 @@ public final class ChunkStripper {
             Section s = new Section();
             s.y = (Byte) source.get("Y");
             s.biomes = source.get("biomes");
-            s.palette = list(states.get("palette"));
+            s.palette = new ArrayList<>();
+            for (Object state : list(states.get("palette"))) s.palette.add(canonical(state));
             if (s.palette.isEmpty()) throw new IOException("Empty block palette");
             if (s.palette.size() > 1) s.blocks = unpack((long[]) states.get("data"), s.palette.size());
             s.opaque = new boolean[s.palette.size()];
@@ -123,7 +124,7 @@ public final class ChunkStripper {
         for (int i = 0; i < 4096; i++) {
             int old = s.blocks == null ? 0 : s.blocks[i], id = buried[i] ? filler : byOld[old];
             if (id < 0) {
-                Object state = buried[i] ? Map.of("Name", FILLER) : canonical(map(s.palette.get(old)));
+                Object state = buried[i] ? Map.of("Name", FILLER) : s.palette.get(old);
                 id = ids.computeIfAbsent(state, k -> {
                     palette.add(k);
                     return palette.size() - 1;
@@ -144,10 +145,17 @@ public final class ChunkStripper {
         return out;
     }
 
-    private static Map<String, Object> canonical(Map<String, Object> state) {
-        Map<String, Object> out = new TreeMap<>();
-        out.put("Name", state.get("Name"));
-        if (state.get("Properties") instanceof Map<?, ?> p && !p.isEmpty()) out.put("Properties", new TreeMap<>(map(p)));
+    /**
+     * Gives a block state one fixed form: {Name, Properties}. Newer Minecraft versions, seen in 26.3, write
+     * {id, properties} instead, or only the name if there are no properties. In a list that also has other states,
+     * such a name is wrapped as {"": name}.
+     */
+    private static Map<String, Object> canonical(Object stored) throws IOException {
+        Map<String, Object> state = stored instanceof String ? Map.of("", stored) : map(stored), out = new TreeMap<>();
+        Object name = state.containsKey("Name") ? state.get("Name") : state.containsKey("id") ? state.get("id") : state.get("");
+        if (!(name instanceof String)) throw new IOException("Block without a name");
+        out.put("Name", name);
+        if (state.get(state.containsKey("Name") ? "Properties" : "properties") instanceof Map<?, ?> p && !p.isEmpty()) out.put("Properties", new TreeMap<>(map(p)));
         return out;
     }
 

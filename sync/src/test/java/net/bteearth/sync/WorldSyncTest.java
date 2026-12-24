@@ -37,7 +37,7 @@ class WorldSyncTest {
 
     @Test
     void uploadsOnceThenOnlyRealChanges() throws Exception {
-        assertEquals(new WorldSync.Progress(4, 0), pass());
+        assertEquals(new WorldSync.Progress(4, 0, 0), pass());
         assertEquals(0, pass().uploaded());
 
         world.put(1, TestWorld.chunk(1, 0, "minecraft:gold_block", 15 << 8), 2000); // saved again, nothing changed

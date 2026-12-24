@@ -66,6 +66,20 @@ class ChunkStripperTest {
     }
 
     @Test
+    void readsBothWaysOfStoringBlockNames() throws IOException {
+        long[] data = new long[256];
+        for (int i = 0; i < 4096; i++) data[i / 16] |= (long) (i % 3) << i % 16 * 4;
+        Map<String, Object> lit = Map.of("lit", "true"), before = TestWorld.chunk(2, 3, "minecraft:stone", 0), after = TestWorld.chunk(2, 3, "minecraft:stone", 0);
+        before.put("sections", List.of(TestWorld.section(0, List.of(Map.of("Name", "minecraft:air"), Map.of("Name", "minecraft:furnace", "Properties", lit), Map.of("Name", "minecraft:stone")), data),
+                TestWorld.section(1, List.of(Map.of("Name", "minecraft:stone")), null)));
+        // as written by Minecraft 26.3
+        after.put("sections", List.of(TestWorld.section(0, List.of(Map.of("", "minecraft:air"), Map.of("id", "minecraft:furnace", "properties", lit), Map.of("", "minecraft:stone")), data),
+                TestWorld.section(1, List.of("minecraft:stone"), null)));
+        assertArrayEquals(stripper.strip(Nbt.write(before), 2, 3), stripper.strip(Nbt.write(after), 2, 3));
+        assertTrue(mentions(stripper.strip(Nbt.write(after), 2, 3), "furnace"));
+    }
+
+    @Test
     void skipsUnfinishedAndRejectsBrokenChunks() throws IOException {
         var chunk = TestWorld.chunk(2, 3, "minecraft:stone", 0);
         chunk.put("Status", "minecraft:noise");
