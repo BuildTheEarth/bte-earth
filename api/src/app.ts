@@ -1,7 +1,10 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type {IncomingMessage, ServerResponse} from 'node:http';
-import {gzipSync} from 'node:zlib';
+import {pipeline} from 'node:stream/promises';
+import {promisify} from 'node:util';
+import {gzip, gzipSync} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
 import {LandCover, MAX_LEVEL} from './landcover.ts';
 import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
@@ -9,7 +12,36 @@ import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchInde
 const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'application/json', '.geojson': 'application/json', '.png': 'image/png', '.glb': 'model/gltf-binary', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.xml': 'text/xml', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
 const FOREVER = 'public, max-age=31536000, immutable', DAY = 'public, max-age=86400';
 
-function sendFile(res: ServerResponse, base: string, url: string, headers: Record<string, string> = {}) {
+const SMALLER = new Set(['.html', '.json', '.js', '.css', '.svg', '.xml', '.bin', '.wasm']), MAX_PACKED_FILE = 20 << 20, MAX_PACKED = 200 << 20;
+const pack = promisify(gzip);
+
+/** Compressed copies of files that are asked for often, the most recently used last. */
+const packed = new Map<string, {etag: string; data: Promise<Buffer>; size: number}>();
+let packedSize = 0;
+
+function packFile(file: string, etag: string, size: number): Promise<Buffer> {
+  let entry = packed.get(file);
+  if (entry) packed.delete(file);
+  if (entry?.etag !== etag) {
+    if (entry) packedSize -= entry.size;
+    const made = entry = {etag, size: 0, data: fsp.readFile(file).then(data => pack(data, {level: size > 1 << 20 ? 6 : 9}))};
+    made.data.then(data => {
+      if (packed.get(file) === made) packedSize += made.size = data.length;
+      for (const [name, old] of packed) {
+        if (packedSize <= MAX_PACKED) break;
+        packed.delete(name);
+        packedSize -= old.size;
+      }
+    }, () => packed.get(file) === made && packed.delete(file));
+  }
+  packed.set(file, entry);
+  return entry.data;
+}
+
+const accepts = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+
+/** Answers with a file. Browsers that already have this version only hear that. */
+async function sendFile(req: IncomingMessage, res: ServerResponse, base: string, url: string, headers: Record<string, string> = {}) {
   let name: string;
   try {
     name = decodeURIComponent(url.split('?')[0]);
@@ -18,9 +50,49 @@ function sendFile(res: ServerResponse, base: string, url: string, headers: Recor
   }
   if (name.includes('\0')) return fail(res, 400);
   const file = path.normalize(path.join(base, name));
-  if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return fail(res, 404);
-  res.writeHead(200, {'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', ...headers});
-  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  if (!file.startsWith(base + path.sep)) return fail(res, 404);
+  const handle = await fsp.open(file).catch(error => {
+    if (['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG'].includes(error.code)) return undefined;
+    throw error;
+  });
+  if (!handle) return fail(res, 404);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) return fail(res, 404);
+    const type = path.extname(file), smaller = !headers['Content-Encoding'] && SMALLER.has(type) && info.size > 1000 && info.size < MAX_PACKED_FILE;
+    const etag = `W/"${info.mtimeMs.toString(36)}-${info.size.toString(36)}"`;
+    const all: Record<string, string | number> = {'Content-Type': TYPES[type] ?? 'application/octet-stream', ETag: etag, ...smaller && {Vary: 'Accept-Encoding'}, ...headers};
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, all);
+      return void res.end();
+    }
+    if (smaller && accepts(req)) {
+      const data = await packFile(file, etag, info.size);
+      res.writeHead(200, {...all, 'Content-Encoding': 'gzip', 'Content-Length': data.length});
+      return void res.end(data);
+    }
+    res.writeHead(200, {...all, 'Content-Length': info.size});
+    if (req.method === 'HEAD' || !info.size) return void res.end();
+    if (info.size < 1 << 20) return void res.end(await handle.readFile()); // much less work than a stream
+    // also closes the file when the visitor leaves halfway
+    await pipeline(handle.createReadStream({autoClose: false, end: info.size - 1}), res).catch(error => {
+      if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
+    });
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Answers with text made for this visitor. */
+async function sendJson(req: IncomingMessage, res: ServerResponse, text: string, cache = 'no-cache') {
+  const headers = {'Content-Type': 'application/json', 'Cache-Control': cache, Vary: 'Accept-Encoding'};
+  if (text.length < 1000 || !accepts(req)) {
+    res.writeHead(200, headers);
+    return void res.end(text);
+  }
+  const data = await pack(text, {level: 5});
+  res.writeHead(200, {...headers, 'Content-Encoding': 'gzip', 'Content-Length': data.length});
+  res.end(data);
 }
 
 function fail(res: ServerResponse, status: number, text = '') {
@@ -141,7 +213,7 @@ export function createApp(folders: Folders) {
     return {team: team ?? null, claim: claim ? {name: details?.byId.get(String(claim.properties.id))?.name ?? '', finished: !!claim.properties.finished} : null};
   }
 
-  let players = {time: 0, text: '{"players":[]}', skins: new Set<string>()};
+  let players = {time: 0, text: '{"players":[]}', packed: undefined as Promise<Buffer> | undefined, skins: new Set<string>()};
   let asking: Promise<void> | undefined;
 
   /** The players online now. However many visitors ask, the upload service is asked at most once per second. */
@@ -149,7 +221,7 @@ export function createApp(folders: Folders) {
     if (folders.players && Date.now() - players.time > 1000) {
       asking ??= download(folders.players).then(data => {
         const text = Buffer.from(data).toString();
-        players = {time: Date.now(), text, skins: new Set(JSON.parse(text).players.map((p: {skin: string}) => p.skin))};
+        players = {time: Date.now(), text, packed: undefined, skins: new Set(JSON.parse(text).players.map((p: {skin: string}) => p.skin))};
       }).finally(() => asking = undefined);
       await asking;
     }
@@ -173,12 +245,11 @@ export function createApp(folders: Folders) {
   }
 
   /** Sends the features that overlap ?bbox=west,south,east,north as GeoJSON. */
-  function sendFeatures(res: ServerResponse, url: URL, files: string[], filter: (f: Feature) => boolean = () => true) {
+  function sendFeatures(req: IncomingMessage, res: ServerResponse, url: URL, files: string[], filter: (f: Feature) => boolean = () => true) {
     const [w, s, e, n] = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
     if (![w, s, e, n].every(Number.isFinite)) return fail(res, 400, 'bbox required');
     const features = files.flatMap(readFeatures).filter(({feature, box}) => box[2] >= w && box[0] <= e && box[3] >= s && box[1] <= n && filter(feature)).map(i => i.feature);
-    res.writeHead(200, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify({type: 'FeatureCollection', features}));
+    return sendJson(req, res, JSON.stringify({type: 'FeatureCollection', features}));
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -186,7 +257,7 @@ export function createApp(folders: Folders) {
     const url = new URL(`http://x${req.url!.startsWith('/') ? req.url : '/'}`), p = url.pathname;
     if (p.startsWith('/tiles/')) {
       // everything except the manifest has its content hash in the name
-      sendFile(res, folders.tiles, p.slice(6), {'Cache-Control': p === '/tiles/manifest.json' ? 'no-cache' : FOREVER, ...p.endsWith('.glb') && {'Content-Encoding': 'gzip'}});
+      await sendFile(req, res, folders.tiles, p.slice(6), {'Cache-Control': p === '/tiles/manifest.json' ? 'no-cache' : FOREVER, ...p.endsWith('.glb') && {'Content-Encoding': 'gzip'}});
       return true;
     }
     const tile = /^\/(elevation|ground)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})$/.exec(p);
@@ -195,55 +266,53 @@ export function createApp(folders: Folders) {
       if (z > (ground ? MAX_LEVEL : 15) || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
       if (ground) {
         const name = await cached(`ground/${z}/${x}_${y}.gz`, 1e6, async () => gzipSync(await cover.tile(z, x, y)));
-        sendFile(res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': DAY});
+        await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': DAY});
       } else {
         const name = await cached(`elevation/${z}_${x}_${y}.png`, 1e6, () => download(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`));
-        sendFile(res, folders.cache, `/${name}`, {'Cache-Control': DAY});
+        await sendFile(req, res, folders.cache, `/${name}`, {'Cache-Control': DAY});
       }
       return true;
     }
     if (p === '/api/claims') {
       const name = await cached('claims.geojson', 1, () => download(`${BTE}claims/geojson`));
-      sendFeatures(res, url, [path.join(folders.cache, name)]);
+      await sendFeatures(req, res, url, [path.join(folders.cache, name)]);
       return true;
     }
     if (p === '/api/health') {
       const problems = await health();
-      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
-      res.end(JSON.stringify({problems}));
+      await sendJson(req, res, JSON.stringify({problems}), 'no-store');
       return true;
     }
     if (p === '/api/search') {
       const query = (url.searchParams.get('q') ?? '').slice(0, 100);
       const results = search(places(path.join(folders.cache, 'places.gz')), (await claimDetails())?.index, query);
-      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600'});
-      res.end(JSON.stringify({results}));
+      await sendJson(req, res, JSON.stringify({results}), 'public, max-age=3600');
       return true;
     }
     if (p === '/api/place') {
       const lon = parseFloat(url.searchParams.get('lon') ?? ''), lat = parseFloat(url.searchParams.get('lat') ?? '');
       if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return fail(res, 400, 'lon and lat required'), true;
       const answer = JSON.stringify(await describe(lon, lat));
-      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600'});
-      res.end(answer);
+      await sendJson(req, res, answer, 'public, max-age=3600');
       return true;
     }
     if (p === '/api/players') {
-      const {text} = await online();
-      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1'});
-      res.end(text);
+      const now = await online(), small = accepts(req) && now.text.length > 1000;
+      const data = small ? await (now.packed ??= pack(now.text, {level: 5})) : now.text; // the same for everyone
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1', Vary: 'Accept-Encoding', ...small && {'Content-Encoding': 'gzip'}});
+      res.end(data);
       return true;
     }
     const skin = /^\/api\/skin\/([0-9a-f]{1,64})$/.exec(p)?.[1];
     if (skin) {
       // only skins in use, so that nobody can fill the disk with others
       if (!(await online()).skins.has(skin)) return fail(res, 404), true;
-      sendFile(res, folders.cache, `/${await cached(`skins/${skin}.png`, 1e6, () => downloadSkin(skin))}`, {'Cache-Control': DAY});
+      await sendFile(req, res, folders.cache, `/${await cached(`skins/${skin}.png`, 1e6, () => downloadSkin(skin))}`, {'Cache-Control': DAY});
       return true;
     }
     if (p === '/api/roads') {
       const files = folders.roads && fs.existsSync(folders.roads) ? fs.readdirSync(folders.roads).filter(f => f.endsWith('.geojson')).map(f => path.join(folders.roads!, f)) : [];
-      sendFeatures(res, url, files, f => f.properties.layer === 'roads' && !f.properties.is_tunnel);
+      await sendFeatures(req, res, url, files, f => f.properties.layer === 'roads' && !f.properties.is_tunnel);
       return true;
     }
     return false;
@@ -278,4 +347,4 @@ export function createApp(folders: Folders) {
   };
 }
 
-export {fail, sendFile};
+export {fail, sendFile, DAY, FOREVER};

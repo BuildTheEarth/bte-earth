@@ -6,7 +6,8 @@ export interface Setup {
   textures: string;
   names: string;
   columns: number;
-  cells: string[];
+  overview: string;
+  groups: string[];
 }
 export type Request = {id: number; kind: 'setup'; setup: Setup} | {id: number; kind: 'image' | 'heights'; x: number; y: number; z: number; samples: number};
 export type Reply = {id: number; result?: ImageBitmap | Float32Array | null; error?: string};
@@ -15,7 +16,9 @@ const SIZE = 256;
 const ELEVATION_LEVEL = 14, COVER_LEVEL = 13;
 /** Under converted chunks the ground is lowered, so it never shows through them. */
 const SINK = 40;
-const CELL = 4096, TILE = 128, MAP = CELL / 8;
+const CELL = 4096, TILE = 128, MAP = CELL / 8, GROUP = CELL * 32, VIEW = 16;
+/** Up to these levels a cell is one colour, or its small picture. Deeper ones use the exact outline and a large picture. */
+const FAR_LEVEL = 7, MIDDLE_LEVEL = 10;
 
 // ---------------------------------------------------------------- sources
 
@@ -61,30 +64,78 @@ function source(z: number, x: number, y: number, deepest: number) {
 
 // ---------------------------------------------------------------- converted worlds
 
-interface Cell {x: number; z: number; footprint: Uint8Array; map: string}
-let cells = new Map<string, Cell[]>();
-const topView = remember(24, async uri => new Uint32Array((await pixels(`/tiles/${uri}`)).data.buffer));
+/** Corner on the BTE grid, and what is known about it at the level of detail in use. */
+interface Cell {x: number; z: number; color?: number; filled?: number; map?: string; view?: Uint8Array; footprint?: Uint8Array}
+const square = (x: number, z: number, size: number) => `${Math.floor(x / size)},${Math.floor(z / size)}`;
 
-const readCell = remember(5000, async uri => {
-  const {extras} = await (await get(`/tiles/${uri}`)).json();
-  return {x: extras.origin[0], z: extras.origin[1], map: extras.map, footprint: Uint8Array.from(extras.footprint.match(/../g), (h: string) => parseInt(h, 16))} as Cell;
-});
+/** Finds cells by position. Worlds may be shifted by any distance, so a cell is listed under every square it touches. */
+class Cells {
+  private readonly squares = new Map<string, Cell[]>();
 
-/** Worlds may be shifted by any distance, so a cell is listed under every grid square it touches. */
-function listCells(list: Cell[]) {
-  cells = new Map();
-  for (const c of list) for (const x of new Set([Math.floor(c.x / CELL), Math.floor((c.x + CELL - 1) / CELL)])) for (const z of new Set([Math.floor(c.z / CELL), Math.floor((c.z + CELL - 1) / CELL)])) {
-    const key = `${x},${z}`;
-    cells.set(key, [...cells.get(key) ?? [], c]);
+  constructor(list: Iterable<Cell>) {
+    for (const c of list) for (const key of new Set([square(c.x, c.z, CELL), square(c.x + CELL - 1, c.z, CELL), square(c.x, c.z + CELL - 1, CELL), square(c.x + CELL - 1, c.z + CELL - 1, CELL)])) {
+      const known = this.squares.get(key);
+      if (known) known.push(c);
+      else this.squares.set(key, [c]);
+    }
+  }
+
+  get empty() {
+    return !this.squares.size;
+  }
+
+  /** The cell with converted chunks at this block, if any. */
+  at(x: number, z: number): Cell | undefined {
+    for (const c of this.squares.get(square(x, z, CELL)) ?? []) {
+      const dx = x - c.x, dz = z - c.z;
+      if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) continue;
+      if (c.footprint) {
+        const i = Math.floor(dz / TILE) * 32 + Math.floor(dx / TILE);
+        if (c.footprint[i >> 3] >> (i & 7) & 1) return c;
+      } else return c;
+    }
   }
 }
+const NOTHING = new Cells([]);
 
-/** The cell with converted chunks at this block, if any. */
-function cellAt(x: number, z: number): Cell | undefined {
-  for (const c of cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
-    const tx = Math.floor((x - c.x) / TILE), tz = Math.floor((z - c.z) / TILE), i = tz * 32 + tx;
-    if (tx >= 0 && tz >= 0 && tx < 32 && tz < 32 && c.footprint[i >> 3] >> (i & 7) & 1) return c;
-  }
+let overview = NOTHING;
+/** Address of each group's file, by its square. */
+let groups = new Map<string, string>();
+
+const bytes = (base64: string) => Uint8Array.from(atob(base64), s => s.charCodeAt(0));
+const readGroup = remember(100, async uri => {
+  const r = await fetch(`/tiles/${uri}`);
+  if (r.status === 404) return NOTHING; // replaced long ago; the next redraw uses the new one
+  if (!r.ok) throw new Error(`${uri}: ${r.status}`);
+  return new Cells((await r.json()).cells.map((c: {map: string; origin: [number, number]; view: string; footprint: string}) => ({x: c.origin[0], z: c.origin[1], map: c.map, view: bytes(c.view), footprint: bytes(c.footprint)})));
+});
+const topView = remember(48, async uri => new Uint32Array((await pixels(`/tiles/${uri}`)).data.buffer));
+
+async function readOverview(uri: string) {
+  const data = new DataView(await (await get(`/tiles/${uri}`)).arrayBuffer()), list: Cell[] = [];
+  for (let i = 0; i < data.byteLength; i += 12) if (data.getUint8(i + 11))
+    list.push({x: data.getInt32(i, true), z: data.getInt32(i + 4, true), color: data.getUint32(i + 8, true) | 0xFF000000, filled: data.getUint8(i + 11) / 255});
+  return new Cells(list);
+}
+
+/** The cells that a map tile can show. */
+async function cellsIn(z: number, locate: ReturnType<typeof blockGrid>): Promise<Pick<Cells, 'at' | 'empty'>> {
+  if (z <= FAR_LEVEL) return overview;
+  // look around each point of a grid, at least as far as the next one
+  const at = new Float64Array(2), reach = Math.max(CELL, 40075017 / 2 ** z / GRID), wanted = new Set<string>();
+  if (groups.size) for (let r = 0; r <= GRID; r++) for (let c = 0; c <= GRID; c++) if (locate(r / GRID, c / GRID, at))
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) wanted.add(square(at[0] + dx * reach, at[1] + dz * reach, GROUP));
+  const found = (await Promise.all([...wanted].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!)))).filter(g => !g.empty);
+  if (found.length < 2) return found[0] ?? NOTHING;
+  return {
+    empty: false,
+    at(x, z) {
+      for (const g of found) {
+        const c = g.at(x, z);
+        if (c) return c;
+      }
+    },
+  };
 }
 
 // ---------------------------------------------------------------- position
@@ -235,7 +286,7 @@ function choose(cover: number, heat: number, lat: number, height: number, slope:
 }
 
 async function setup(s: Setup) {
-  const [image, names, list] = await Promise.all([pixels(`/tiles/${s.textures}`), get(`/tiles/${s.names}`).then(r => r.json()), Promise.all(s.cells.map(readCell))]);
+  const [image, names, colors] = await Promise.all([pixels(`/tiles/${s.textures}`), get(`/tiles/${s.names}`).then(r => r.json()), readOverview(s.overview)]);
   const atlas = new Uint32Array(image.data.buffer), rows = image.height / 16, average = new Uint32Array(rows * s.columns);
   for (let i = 0; i < average.length; i++) {
     let r = 0, g = 0, b = 0;
@@ -249,22 +300,24 @@ async function setup(s: Setup) {
   }
   textures = {atlas, width: image.width, columns: s.columns, average, ...names};
   palettes.clear();
-  listCells(list);
+  overview = colors;
+  groups = new Map(s.groups.map(uri => [/groups\/(-?\d+)_(-?\d+)\./.exec(uri)!.slice(1).join(), uri]));
 }
 
 // ---------------------------------------------------------------- output
 
 async function heights(z: number, x: number, y: number, samples: number): Promise<Float32Array> {
   const h = source(z, x, y, ELEVATION_LEVEL), k = source(z, x, y, COVER_LEVEL);
-  const [elevations, covers] = await Promise.all([elevation(h.key), landCover(k.key)]);
-  const out = new Float32Array(samples * samples), locate = blockGrid(z, x, y), at = new Float64Array(2);
+  const locate = blockGrid(z, x, y), at = new Float64Array(2), out = new Float32Array(samples * samples);
+  // seen from so far away that the overview is used, nothing can show through
+  const [elevations, covers, cells] = await Promise.all([elevation(h.key), landCover(k.key), z <= FAR_LEVEL ? NOTHING : cellsIn(z, locate)]);
   const lat = latOf(z, y + 0.5), spacing = 40075017 / 2 ** z / samples * Math.cos(lat * Math.PI / 180), margin = spacing < TILE ? spacing : 0;
   for (let r = 0; r < samples; r++) for (let c = 0; c < samples; c++) {
     const fx = c / (samples - 1), fy = r / (samples - 1);
     const height = surface(sample(elevations, h.left + fx * h.scale * SIZE, h.top + fy * h.scale * SIZE),
       covers[Math.min(255, Math.floor(k.top + fy * k.scale * SIZE)) * SIZE + Math.min(255, Math.floor(k.left + fx * k.scale * SIZE))], lonOf(z, x + fx), latOf(z, y + fy));
-    const hidden = cells.size > 0 && locate(fx, fy, at) && cellAt(at[0], at[1])
-      && (!margin || cellAt(at[0] - margin, at[1]) && cellAt(at[0] + margin, at[1]) && cellAt(at[0], at[1] - margin) && cellAt(at[0], at[1] + margin));
+    const hidden = !cells.empty && locate(fx, fy, at) && cells.at(at[0], at[1])
+      && (!margin || cells.at(at[0] - margin, at[1]) && cells.at(at[0] + margin, at[1]) && cells.at(at[0], at[1] - margin) && cells.at(at[0], at[1] + margin));
     out[r * samples + c] = hidden ? height - SINK : height;
   }
   return out;
@@ -278,20 +331,32 @@ function sample(h: Float32Array, x: number, y: number) {
 
 async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
   const h = source(z, x, y, ELEVATION_LEVEL), k = source(z, x, y, COVER_LEVEL), t = textures!;
-  const [elevations, covers] = await Promise.all([elevation(h.key), landCover(k.key)]);
+  const locate = blockGrid(z, x, y), at = new Float64Array(2);
+  const [elevations, covers, cells] = await Promise.all([elevation(h.key), landCover(k.key), cellsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
-  const locate = blockGrid(z, x, y), at = new Float64Array(2), midLat = latOf(z, y + 0.5);
+  const midLat = latOf(z, y + 0.5);
   const metres = 40075017 / 2 ** z / SIZE * Math.cos(midLat * Math.PI / 180), textured = metres < 0.75;
   // pixels per block side decide how fine the texture is drawn, so that it does not flicker
   const detail = Math.max(1, Math.min(16, 2 ** Math.round(Math.log2(1 / metres))));
 
   // top views of the converted worlds in this tile
   const views = new Map<Cell, Uint32Array>(), present = new Set<Cell>();
-  if (cells.size) for (let r = 0; r < SIZE; r += 4) for (let c = 0; c < SIZE; c += 4) if (locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at)) {
-    const cell = cellAt(at[0], at[1]);
+  if (z > MIDDLE_LEVEL && !cells.empty) for (let r = 0; r < SIZE; r += 4) for (let c = 0; c < SIZE; c += 4) if (locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at)) {
+    const cell = cells.at(at[0], at[1]);
     if (cell) present.add(cell);
   }
-  await Promise.all([...present].map(async c => views.set(c, await topView(c.map))));
+  await Promise.all([...present].map(async c => views.set(c, await topView(c.map!))));
+  /** Colour of the builds at a block, or 0. */
+  const built = (bx: number, bz: number) => {
+    const cell = cells.at(bx, bz);
+    if (!cell) return 0;
+    if (z > MIDDLE_LEVEL) return views.get(cell)?.[Math.floor((bz - cell.z) / 8) * MAP + Math.floor((bx - cell.x) / 8)] ?? 0;
+    // a cell that is partly built shows as that many of its pixels
+    if (!cell.view) return noise(Math.floor(bx / metres), Math.floor(bz / metres)) < cell.filled! ? cell.color! : 0;
+    const i = (Math.floor((bz - cell.z) / 256) * VIEW + Math.floor((bx - cell.x) / 256)) * 3;
+    const color = cell.view[i + 2] << 16 | cell.view[i + 1] << 8 | cell.view[i];
+    return color && (0xFF000000 | color);
+  };
 
   const heightAt = (px: number, py: number) => sample(elevations, h.left + px * h.scale, h.top + py * h.scale);
   // block directions on the tile, in pixels per block, to look up the height of neighbouring blocks
@@ -313,8 +378,8 @@ async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
     for (let c = 0; c < SIZE; c++) {
       const i = r * SIZE + c, known = locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at);
       const wx = known ? at[0] : (x * SIZE + c) * metres, wz = known ? at[1] : (y * SIZE + r) * metres;
-      if (present.size) {
-        const cell = cellAt(wx, wz), view = cell && views.get(cell), color = view?.[Math.floor((wz - cell!.z) / 8) * MAP + Math.floor((wx - cell!.x) / 8)];
+      if (known && !cells.empty) {
+        const color = built(wx, wz);
         if (color) {
           out[i] = color;
           continue;

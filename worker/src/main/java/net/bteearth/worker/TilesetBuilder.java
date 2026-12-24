@@ -54,9 +54,14 @@ final class TilesetBuilder {
         List<Cell> index = new ArrayList<>();
         for (var e : cells.entrySet()) {
             String[] position = e.getKey().split("_");
-            index.add(files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), grids::get, offset));
+            Cell cell = files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), grids::get, offset);
+            if (cell != null) index.add(cell);
         }
-        files.writeManifest(index);
+        SortedMap<String, List<Cell>> groups = new TreeMap<>();
+        for (Cell c : index) groups.computeIfAbsent(c.groupX() + "_" + c.groupZ(), k -> new ArrayList<>()).add(c);
+        List<Group> written = new ArrayList<>();
+        for (List<Cell> cellsOfGroup : groups.values()) written.add(files.writeGroup(cellsOfGroup));
+        files.writeManifest(written, files.writeOverview(index));
     }
 
     private void keep(Key k, Made made) {

@@ -4,7 +4,10 @@ import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)('playwright');
 const dir = new URL('../data/tiles/', import.meta.url).pathname, file = `${dir}manifest.json`;
 const original = fs.readFileSync(file, 'utf8');
-const manifest = JSON.parse(original), cell = manifest.cells[0], copy = cell.uri.replace(/\.json$/, '-changed.json');
+const manifest = JSON.parse(original);
+let group, list, cell; // the one in view
+for (const g of manifest.groups) for (const c of (list = JSON.parse(fs.readFileSync(dir + g.uri, 'utf8'))).cells) if (!cell && Math.hypot(c.center[0] - 4.3525, c.center[1] - 50.8) < 0.1) [group, cell, g.list] = [g, c, list];
+const copy = cell.uri.replace(/\.json$/, '-changed.json'), groupCopy = group.uri.replace(/\.json$/, '-changed.json');
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
 try {
   const page = await browser.newPage({viewport: {width: 320, height: 240}});
@@ -14,6 +17,9 @@ try {
   const before = await state();
   fs.copyFileSync(dir + cell.uri, dir + copy);
   cell.uri = copy;
+  fs.writeFileSync(dir + groupCopy, JSON.stringify(group.list));
+  group.uri = groupCopy;
+  delete group.list;
   fs.writeFileSync(file, JSON.stringify(manifest));
   await page.waitForFunction(uri => [...window.bteEarth.world.cells.values()].some(c => c.uri === uri), copy, {timeout: 25_000});
   await page.waitForTimeout(11_000);
@@ -24,5 +30,6 @@ try {
 } finally {
   fs.writeFileSync(file, original);
   fs.rmSync(dir + copy, {force: true});
+  fs.rmSync(dir + groupCopy, {force: true});
   await browser.close();
 }
