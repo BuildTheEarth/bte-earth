@@ -17,7 +17,7 @@ import java.util.*;
  * Collects the settings on the main thread, then leaves all work to one background thread.
  * That thread only reads saved files and never touches the running game.
  */
-public final class BteEarthPlugin extends JavaPlugin {
+public class BteEarthPlugin extends JavaPlugin {
     private SyncThread thread;
 
     @Override
