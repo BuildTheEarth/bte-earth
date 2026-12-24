@@ -61,7 +61,8 @@ async function visit() {
     await Promise.all(Array.from({length: 6}, async () => { while (queue.length && until()) await get(...queue.shift()); }));
   };
   const lon = 4.35 + Math.random() * 0.2, lat = 50.8 + Math.random() * 0.1;
-  const claims = () => { const w = lon + Math.random() * 0.1; return get('claims', `/api/claims?bbox=${w - 0.1},${lat - 0.06},${w + 0.1},${lat + 0.06}`); };
+  // neighbouring squares of about 25 km; one that was seen before comes from the browser's own cache
+  const claims = () => all([['claims', `/api/claims/10/${523 + Math.floor(Math.random() * 3)}/${342 + Math.floor(Math.random() * 3)}`]]);
   const start = performance.now();
   await all([['page', '/'], ...assets.map(a => ['page', a])]);
   await get('manifest', '/tiles/manifest.json', etags);
