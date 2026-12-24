@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {gzipSync} from 'node:zlib';
+import {contains, flatten, TeamAreas} from './areas.ts';
 import {LandCover, MAX_LEVEL} from './landcover.ts';
+import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
 
 const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'application/json', '.geojson': 'application/json', '.png': 'image/png', '.glb': 'model/gltf-binary', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.xml': 'text/xml', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
 const FOREVER = 'public, max-age=31536000, immutable', DAY = 'public, max-age=86400';
@@ -37,7 +39,7 @@ function save(file: string, data: Uint8Array) {
 interface Feature {
   type: 'Feature';
   properties: Record<string, unknown>;
-  geometry: {coordinates: unknown};
+  geometry: {type: string; coordinates: unknown};
 }
 interface Indexed {feature: Feature; box: [number, number, number, number]}
 
@@ -63,6 +65,8 @@ export interface Folders {
   roads?: string;
   /** Address of the upload service's player list, such as http://127.0.0.1:8080/v1/players; optional. */
   players?: string;
+  /** Team areas made by tools/build-areas.mjs; optional. */
+  areas?: string;
 }
 
 /** Everything the map page asks for, apart from the page itself. Calls next() for other addresses. */
@@ -71,7 +75,7 @@ export function createApp(folders: Folders) {
   const running = new Map<string, Promise<unknown>>();
   const collections = new Map<string, {time: number; features: Indexed[]}>();
 
-  /** Makes a file once, even if many visitors ask for it at the same time. A failed refresh keeps the old copy. */
+  /** Makes a file once, even if many visitors ask for it at the same time. An old copy is used until its refresh is done. */
   async function cached(name: string, maxAgeHours: number, make: () => Promise<Uint8Array>): Promise<string> {
     const file = path.join(folders.cache, name), exists = fs.existsSync(file);
     if (exists && Date.now() - fs.statSync(file).mtimeMs < maxAgeHours * 3.6e6) return name;
@@ -80,17 +84,61 @@ export function createApp(folders: Folders) {
       job = make().then(data => save(file, data)).finally(() => running.delete(name));
       running.set(name, job);
     }
-    await job.catch(error => {
-      if (!exists) throw error;
-      console.error(`Keeping the old ${name}:`, error);
-    });
+    if (exists) job.catch(error => console.error(`Keeping the old ${name}:`, error));
+    else await job;
     return name;
   }
 
-  async function download(url: string): Promise<Uint8Array> {
-    const r = await fetch(url, {signal: AbortSignal.timeout(30_000)});
+  async function download(url: string, seconds = 30): Promise<Uint8Array> {
+    const r = await fetch(url, {signal: AbortSignal.timeout(seconds * 1000)});
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
     return new Uint8Array(await r.arrayBuffer());
+  }
+
+  /** Remembers what was made from a file until the file changes. */
+  function loaded<T>(make: (file: string) => T): (file: string) => T | undefined {
+    let last: {file: string; time: number; value: T} | undefined;
+    return file => {
+      if (!fs.existsSync(file)) return undefined;
+      const time = fs.statSync(file).mtimeMs;
+      if (last?.file !== file || last.time !== time) last = {file, time, value: make(file)};
+      return last.value;
+    };
+  }
+
+  const places = loaded(loadPlaces), areas = loaded(file => new TeamAreas(file));
+  const claimData = loaded((file): {byId: Map<string, Claim>; index: SearchIndex} => {
+    const claims: Claim[] = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return {byId: new Map(claims.map(c => [c.id, c])), index: indexClaims(claims)};
+  });
+  const teams = loaded(file => new Map<string, {name: string; address: string; version: string}>(JSON.parse(fs.readFileSync(file, 'utf8')).map((t: any) => [t.id, {
+    name: String(t.name).trim(),
+    address: /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/i.test(t.ip) ? t.ip : '', // some teams have no server and list "-"
+    version: /^\d[\w.+ -]{0,19}$/.test(t.version ?? '') ? t.version : '',
+  }])));
+  const BTE = 'https://api.buildtheearth.net/api/v1/';
+
+  /** Undefined if the BTE API is down and there is no copy yet: the rest of an answer is still useful. */
+  async function optional<T>(name: string, maxAgeHours: number, make: () => Promise<Uint8Array>, load: (file: string) => T | undefined): Promise<T | undefined> {
+    try {
+      return load(path.join(folders.cache, await cached(name, maxAgeHours, make)));
+    } catch (error) {
+      console.error(`Without ${name}:`, error);
+      return undefined;
+    }
+  }
+  const claimDetails = () => optional('claim-details.json', 6, async () => Buffer.from(JSON.stringify(readClaims(Buffer.from(await download(`${BTE}claims`, 120)).toString()))), claimData);
+
+  /** Whose land a place is on, where to join them, and the claim there. */
+  async function describe(lon: number, lat: number) {
+    const owner = folders.areas && areas(folders.areas)?.owner(lon, lat);
+    const [team, details, shapes] = await Promise.all([
+      owner ? optional('teams.json', 6, () => download(`${BTE}buildteams`), teams).then(t => t?.get(owner)) : undefined,
+      claimDetails(),
+      optional('claims.geojson', 1, () => download(`${BTE}claims/geojson`), readFeatures),
+    ]);
+    const claim = shapes?.find(({feature, box}) => lon >= box[0] && lat >= box[1] && lon <= box[2] && lat <= box[3] && contains(flatten(feature.geometry), lon, lat))?.feature;
+    return {team: team ?? null, claim: claim ? {name: details?.byId.get(String(claim.properties.id))?.name ?? '', finished: !!claim.properties.finished} : null};
   }
 
   let players = {time: 0, text: '{"players":[]}', skins: new Set<string>()};
@@ -155,8 +203,23 @@ export function createApp(folders: Folders) {
       return true;
     }
     if (p === '/api/claims') {
-      const name = await cached('claims.geojson', 1, () => download('https://api.buildtheearth.net/api/v1/claims/geojson'));
+      const name = await cached('claims.geojson', 1, () => download(`${BTE}claims/geojson`));
       sendFeatures(res, url, [path.join(folders.cache, name)]);
+      return true;
+    }
+    if (p === '/api/search') {
+      const query = (url.searchParams.get('q') ?? '').slice(0, 100);
+      const results = search(places(path.join(folders.cache, 'places.gz')), (await claimDetails())?.index, query);
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600'});
+      res.end(JSON.stringify({results}));
+      return true;
+    }
+    if (p === '/api/place') {
+      const lon = parseFloat(url.searchParams.get('lon') ?? ''), lat = parseFloat(url.searchParams.get('lat') ?? '');
+      if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return fail(res, 400, 'lon and lat required'), true;
+      const answer = JSON.stringify(await describe(lon, lat));
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600'});
+      res.end(answer);
       return true;
     }
     if (p === '/api/players') {
@@ -179,6 +242,9 @@ export function createApp(folders: Folders) {
     }
     return false;
   }
+
+  // the team areas and claims take seconds to read: do that before the first visitor needs them
+  if (folders.areas) setTimeout(() => describe(0, 0).catch(error => console.error(error)));
 
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     handle(req, res).then(done => done || next(), error => {

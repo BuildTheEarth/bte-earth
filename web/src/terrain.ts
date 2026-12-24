@@ -1,4 +1,4 @@
-import {Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
+import {Cartographic, Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
 import type {Manifest} from './world';
 import type {Reply, Request, Setup} from './ground.worker';
 
@@ -46,6 +46,15 @@ class Pool {
 }
 
 const pool = new Pool(Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+
+/** Height of the ground in metres at any place on the planet, also where nothing is loaded yet. */
+export async function groundHeight(lon: number, lat: number): Promise<number> {
+  const level = 12, at = Cartographic.fromDegrees(lon, lat), tile = tilingScheme.positionToTileXY(at, level);
+  if (!tile) return 0; // next to the poles
+  const heights: ArrayLike<number> = await pool.run('heights', tile.x, tile.y, level), r = tilingScheme.tileXYToRectangle(tile.x, tile.y, level);
+  const column = Math.round((at.longitude - r.west) / r.width * (SAMPLES - 1)), row = Math.round((r.north - at.latitude) / r.height * (SAMPLES - 1));
+  return heights[row * SAMPLES + column] || 0;
+}
 
 function createTerrain() {
   const provider = new CustomHeightmapTerrainProvider({

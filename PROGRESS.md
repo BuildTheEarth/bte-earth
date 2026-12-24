@@ -57,6 +57,15 @@ Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgi
 
 Not tried: real players online, other plugins such as WorldEdit or Multiverse, a height datapack, Folia, worlds of realistic size.
 
+## Search and place links
+
+- Search covers 162,648 towns in many languages and about 28,000 claims. Each search took 6 to 74 ms on this machine.
+- Clicking the map gives the `/tpll` command, the team that owns the land, its server address and version, and a link to share.
+- The BTE API's 553 showcases have no coordinates, so notable builds cannot be searched yet. Claims with photos come first instead.
+- There is no street address search.
+- The address belongs to the team that owns the land. Where another team's chunks fill a gap, it is not the server the chunks came from.
+- On phones the card and the panel overlap. That belongs to mobile support.
+
 ## Players layer
 
 Faces and names of everyone online, toggleable, seen through buildings but not through the planet. Clicking one flies there.

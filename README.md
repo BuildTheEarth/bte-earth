@@ -39,6 +39,11 @@ Prepare the zoomed-out view of the planet once. This reads a small part of about
 ```bash
 (cd api && npm install && npm run overview)
 ```
+Prepare the list of towns for search. Run it again now and then for newer data:
+
+```bash
+(cd api && npm run places)
+```
 ```bash
 (cd web && npm install && npm run dev)
 ```
@@ -119,10 +124,20 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 - Positions are only kept in memory and are forgotten 20 seconds after a server goes silent. Names, skins and positions are public while shown; player ids are never sent.
 - The web server downloads skins from Mojang and keeps them in `CACHE_DIR`.
 
+### Search and place links
+
+- Search finds towns, claims by name, and coordinates, including a pasted `/tpll` command. Towns need the `places.gz` made by `npm run places` in `CACHE_DIR`.
+- Clicking the map shows the claim there, a `/tpll` command, and the build team with its server address. The team needs `AREAS_FILE` for the web server, such as `data/areas.geojson`. It is the same file given to `ingest set-areas`, so replace both together.
+- Claims, team names and addresses come from the BTE API and are refreshed every 1 to 6 hours. If the API is down, the last copy is used.
+- Expect the web server to use about 600 MB of memory, mostly for borders and town names.
+
 ## Check it
 
 ```bash
 ./gradlew test
+```
+```bash
+(cd api && npm test)
 ```
 ```bash
 (cd tools && node check-tiles.mjs && node check-position.mjs)
@@ -130,11 +145,11 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 
 The pipeline test only runs when `TEST_DATABASE_URL` points at an empty throwaway database, because it deletes the tables in it.
 
-`check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
+`check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-search` uses search and place links in the dev server's page. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
 
 ## Data credits
 
-Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL. Block textures belong to Mojang.
+Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL. Block textures belong to Mojang.
 
 ## Hosting tiles
 
