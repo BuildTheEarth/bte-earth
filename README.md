@@ -133,7 +133,13 @@ testworld/build/install/testworld/bin/testworld sync data/testworld/world data/l
 TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=web/dist node api/src/server.ts
 ```
 
-It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`. It runs two processes of about 650 MB each; `PROCESSES` changes that. Put nginx in front with [deploy/nginx.conf](deploy/nginx.conf): it adds HTTPS and sends the builds straight from disk. `CACHE_DIR` must contain the overview made above and grows as visitors look around.
+It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`. It runs two processes of about 650 MB each; `PROCESSES` changes that. Put nginx in front with [deploy/nginx.conf](deploy/nginx.conf): it adds HTTPS and sends the builds straight from disk. `CACHE_DIR` must contain the overview made above and grows as visitors look around. Once a day, what was used least recently is deleted if that part is over `CACHE_GB` (50 unless set).
+
+Before opening the map to the public, and now and then after that, make the ground around all builds and claims ahead of time. Otherwise the first visitor to a region waits for downloads. This takes roughly half an hour and 1 GB, and can be stopped and started again:
+
+```bash
+(cd api && CACHE_DIR=../data/cache TILES_DIR=../data/tiles npm run prepare-ground)
+```
 
 ### Players
 
@@ -217,4 +223,4 @@ Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, con
 
 ## Hosting tiles
 
-`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/` as well.
+`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/claims/` and `/api/roads/` as well, and to follow the `Cache-Control` headers.

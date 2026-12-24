@@ -132,6 +132,12 @@ Not tried: a real graphics card or phone. The software renderer needs about as l
 - On the globe, a sharper picture fades in over the coarser one in 0.35 s (`soft.ts`). This hooks into private parts of Cesium, so check it after every Cesium update.
 - The shape of the globe's ground still changes at once. With "reduce motion" switched on, blocks only dissolve.
 
+## Caching
+
+- Builds: names contain the content's hash, so browsers keep them for a year. Ground, borders and skins: a month. Claims and roads: half an hour, in fixed squares of about 25 km.
+- The address of ground and borders must change when their format does, because browsers keep the old files.
+- `npm run prepare-ground` makes the ground around about 28,000 claims and all builds: some 32,000 squares, of which 1,800 took a minute. A complete run was not done yet.
+
 ## Borders layer
 
 Countries, regions, provinces and municipalities, off by default. From space only countries show; towns appear from about 15 km. The server takes them from OpenFreeMap's tiles when somebody looks, keeps them for 60 days and sends only the lines (`api/src/borders.ts`). Borders at sea are left out. The source's "disputed" mark is not used, because it also covers undisputed borders such as Belgium and the Netherlands.

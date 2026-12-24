@@ -1,3 +1,4 @@
+import {squaresOf, type Box} from '../../api/src/squares';
 import type {IconName} from './icons';
 import {Cartesian2, Cartesian3, Cartographic, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, type Viewer} from 'cesium';
 
@@ -26,11 +27,30 @@ export interface LayerDefinition {
 const ROAD_COLORS: Record<string, string> = {highway: '#ff9d5c', major_road: '#ffd76b', minor_road: '#ffffff', path: '#c9e6a5', rail: '#b9a5e6'};
 const ROAD_WIDTHS: Record<string, number> = {highway: 5, major_road: 4, minor_road: 2.5, path: 1.5, rail: 2};
 
+/** Features come in fixed squares of this level of map tiles, which the browser can keep. The same as in api/src/app.ts. */
+const LEVEL = 10;
+
+/** Everything that overlaps a box, from the squares it touches. */
+async function features(kind: 'claims' | 'roads', box: Box) {
+  const answers = await Promise.all(squaresOf(box, LEVEL).map(async ([x, y]) => {
+    const r = await fetch(`/api/${kind}/${LEVEL}/${x}/${y}`);
+    if (!r.ok) throw new Error(`${kind} ${x}/${y}: ${r.status}`);
+    return (await r.json()).features as {geometry: {coordinates: unknown[]}}[];
+  }));
+  const found = new Map<string, object>(); // something on an edge is in both squares
+  for (const f of answers.flat()) {
+    const at = f.geometry.coordinates.flat(Infinity) as number[], lons = at.filter((_, i) => i % 2 === 0), lats = at.filter((_, i) => i % 2);
+    const out = (v: number[], low: number, high: number) => v.every(n => n < low) || v.every(n => n > high);
+    if (!out(lons, box[0], box[2]) && !out(lats, box[1], box[3])) found.set(JSON.stringify(f), f);
+  }
+  return {type: 'FeatureCollection', features: [...found.values()]};
+}
+
 export const LAYERS: LayerDefinition[] = [
   {
     id: 'claims', name: 'Claims', icon: 'claims', hint: 'Green is finished, orange is being built', defaultOn: true, maxHeight: 60_000,
     async load(w, s, e, n) {
-      const source = await GeoJsonDataSource.load(`/api/claims?bbox=${[w, s, e, n].join(',')}`, {clampToGround: true});
+      const source = await GeoJsonDataSource.load(await features('claims', [w, s, e, n]), {clampToGround: true});
       for (const entity of source.entities.values) {
         if (!entity.polygon) continue;
         entity.polygon.outline = new ConstantProperty(false); // not supported on terrain
@@ -43,7 +63,7 @@ export const LAYERS: LayerDefinition[] = [
   {
     id: 'roads', name: 'Roads', icon: 'roads', hint: 'From OpenStreetMap', defaultOn: false, maxHeight: 15_000,
     async load(w, s, e, n) {
-      const source = await GeoJsonDataSource.load(`/api/roads?bbox=${[w, s, e, n].join(',')}`, {clampToGround: true});
+      const source = await GeoJsonDataSource.load(await features('roads', [w, s, e, n]), {clampToGround: true});
       for (const entity of source.entities.values) {
         if (!entity.polyline) continue;
         const kind = entity.properties?.kind?.getValue() ?? '';
