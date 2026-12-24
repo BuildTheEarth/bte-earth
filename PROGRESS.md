@@ -111,18 +111,32 @@ Tested with a real game client on Paper 1.21.8 (plugin 0.3.0): a move shows on t
 
 Not tried: Folia, Minecraft 26.3 with a player online, real vanish plugins, Bedrock players through Geyser, many players at once.
 
+## Fast and seamless loading
+
+The page has its own loader and renderer for blocks (`web/src/world.ts`, `blocks.ts`); Cesium still draws the globe, the camera and the layers.
+
+- Each place goes straight to the detail it needs, nearest first. Places left behind are dropped from the queue. Until something has arrived, the best known version is shown, and levels dissolve into each other over 0.2 s.
+- Tiles have their own format (`TileWriter`): 16 instead of 104 bytes per face on the graphics card, about half the download. There are six levels instead of four.
+- The ground between the builds is made in the visitor's browser from one 21 KB file per square, which replaced two files of about 100 KB.
+- The server prepares the next zoom level in quiet moments. The first visit to a region is still slower, because its data is downloaded then.
+- A map in the old format is converted again by itself when the new converter starts; `tools/try.mjs` does the same for the test world.
+
+Measured with `tools/check-loading.mjs` at 50 Mbit/s and 40 ms, without drawing, on a 4-core machine without a graphics card, before and after: opening the city 5.9 s and 4.1 s, moving 700 m 1.6 s and 0.9 to 2.0 s, a valley without builds 2.7 s and 1.0 to 2.0 s. A mountain region the server had never prepared: 14.8 s and 7.4 s.
+
+Not tried: a real graphics card or phone. The software renderer needs about as long per frame as before.
+
 ## Phase 3: whole planet, every team
 
 Done: real Minecraft textures at every zoom level, the planet's ground, team areas, a production web server.
 
-- Blocks use the textures of the official client. Coarse levels keep them too, instead of flat colours. All levels together: 15.2 MB/km2 on the test world.
-- Everywhere without chunks, the globe is drawn as Minecraft blocks chosen from ESA WorldCover land cover, elevation and climate. Single blocks with their textures appear below about 0.75 m per pixel, on the same grid as the builds.
+- Blocks use the textures of the official client. Coarse levels keep them too, instead of flat colours. All levels together: 7.3 MB/km2 on the test world.
+- Everywhere without chunks, the ground is made of Minecraft blocks chosen from ESA WorldCover land cover, elevation and climate: real cubes with steps, trees and water within 12 km of the camera, a picture on the globe beyond that.
 - Below-sea-level land is land again. Converted chunks replace the ground, and their colours are used when zoomed out.
 - 255 areas of 39 teams from OpenStreetMap borders. Two overlapping worlds give exactly the tiles of two worlds cut along the border, also after the border or a world moves (`PipelineTest`).
 - A change showed in an open browser after 14.7 s with all of this running.
 
 Not done:
-- The unbuilt ground is flat texture on smooth terrain, with shading at height steps. It has no real cube steps, trees or houses.
+- The unbuilt ground has no houses or roads: towns are grass with patches of stone.
 - Overlap was tested with two generated worlds, not two real ones.
 - Worlds shifted by part of a chunk are split at the nearest chunk, which can leave a gap or overlap narrower than a chunk at the border.
 

@@ -21,6 +21,7 @@ export class LandCover {
   private readonly folder: string;
   private overview?: Uint8Array;
   private files?: Promise<Set<string>>;
+  private readonly blocks = new Map<string, Promise<Uint8Array>>();
   private readonly open = new Map<string, Promise<{tiff: GeoTIFF; images: GeoTIFFImage[]}>>();
 
   constructor(folder: string) {
@@ -61,7 +62,7 @@ export class LandCover {
     let entry = this.open.get(name);
     if (!entry) {
       entry = (async () => {
-        const tiff = await fromUrl(`${BUCKET}/${PREFIX}${name}_Map.tif`);
+        const tiff = await fromUrl(`${BUCKET}/${PREFIX}${name}_Map.tif`, {blockSize: 1 << 18, cacheSize: 24} as object);
         const count = await tiff.getImageCount();
         return {tiff, images: await Promise.all(Array.from({length: count}, (_, i) => tiff.getImage(i)))};
       })();
@@ -87,29 +88,50 @@ export class LandCover {
 
   /** Class codes of one web map tile, 256 x 256. 0 = no data, which is open ocean or the far south. */
   async tile(z: number, x: number, y: number): Promise<Uint8Array> {
-    const n = 2 ** z, out = new Uint8Array(SIZE * SIZE);
-    const lons = Float64Array.from({length: SIZE}, (_, i) => (x + (i + 0.5) / SIZE) / n * 360 - 180);
-    const lats = Float64Array.from({length: SIZE}, (_, i) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (i + 0.5) / SIZE) / n))) * 180 / Math.PI);
+    if (z <= OVERVIEW_LEVEL + 2) return this.classes(z, x, y, SIZE);
+    // reading 16 neighbours at once takes hardly longer than reading one, and the others are usually needed next
+    const key = `${z}/${x >> 2}/${y >> 2}`, wide = SIZE * 4;
+    let block = this.blocks.get(key);
+    if (!block) {
+      block = this.classes(z - 2, x >> 2, y >> 2, wide);
+      block.catch(() => this.blocks.delete(key));
+    }
+    this.blocks.delete(key);
+    this.blocks.set(key, block); // the most recently used last
+    if (this.blocks.size > 40) this.blocks.delete(this.blocks.keys().next().value!);
+    const all = await block, out = new Uint8Array(SIZE * SIZE);
+    for (let r = 0; r < SIZE; r++) {
+      const from = ((y & 3) * SIZE + r) * wide + (x & 3) * SIZE;
+      out.set(all.subarray(from, from + SIZE), r * SIZE);
+    }
+    return out;
+  }
+
+  /** Class codes of a web map tile with any number of pixels. */
+  private async classes(z: number, x: number, y: number, size: number): Promise<Uint8Array> {
+    const n = 2 ** z, out = new Uint8Array(size * size);
+    const lons = Float64Array.from({length: size}, (_, i) => (x + (i + 0.5) / size) / n * 360 - 180);
+    const lats = Float64Array.from({length: size}, (_, i) => Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (i + 0.5) / size) / n))) * 180 / Math.PI);
     if (z <= OVERVIEW_LEVEL) {
       this.overview ??= gunzipSync(fs.readFileSync(this.overviewFile));
-      for (let r = 0; r < SIZE; r++) {
+      for (let r = 0; r < size; r++) {
         const row = Math.floor((90 - lats[r]) / 180 * OVERVIEW_HEIGHT) * OVERVIEW_WIDTH;
-        for (let c = 0; c < SIZE; c++) out[r * SIZE + c] = this.overview[row + Math.floor((lons[c] + 180) / 360 * OVERVIEW_WIDTH)];
+        for (let c = 0; c < size; c++) out[r * size + c] = this.overview[row + Math.floor((lons[c] + 180) / 360 * OVERVIEW_WIDTH)];
       }
       return out;
     }
     const names = await this.list(), floor = (v: number) => Math.floor(v / FILE_DEGREES) * FILE_DEGREES;
     const jobs: Promise<void>[] = [];
-    for (let lat = floor(lats[SIZE - 1]); lat <= lats[0]; lat += FILE_DEGREES) for (let lon = floor(lons[0]); lon <= lons[SIZE - 1]; lon += FILE_DEGREES) {
+    for (let lat = floor(lats[size - 1]); lat <= lats[0]; lat += FILE_DEGREES) for (let lon = floor(lons[0]); lon <= lons[size - 1]; lon += FILE_DEGREES) {
       const name = fileName(lat, lon);
       if (!names.has(name)) continue;
       const cols: [number, number][] = [], rows: [number, number][] = [];
       lons.forEach((v, i) => { if (v >= lon && v < lon + FILE_DEGREES) cols.push([i, (v - lon) / FILE_DEGREES]); });
       lats.forEach((v, i) => { if (v >= lat && v < lat + FILE_DEGREES) rows.push([i, 1 - (v - lat) / FILE_DEGREES]); });
       if (!cols.length || !rows.length) continue;
-      jobs.push(this.read(name, cols[0][1], rows[0][1], cols.at(-1)![1], rows.at(-1)![1], 360 / n / SIZE / FILE_DEGREES).then(p => {
+      jobs.push(this.read(name, cols[0][1], rows[0][1], cols.at(-1)![1], rows.at(-1)![1], 360 / n / size / FILE_DEGREES).then(p => {
         for (const [r, fy] of rows) for (const [c, fx] of cols)
-          out[r * SIZE + c] = p.data[(Math.min(p.h - 1, Math.floor(fy * p.h)) - p.top) * p.width + Math.floor(fx * p.w) - p.left];
+          out[r * size + c] = p.data[(Math.min(p.h - 1, Math.floor(fy * p.h)) - p.top) * p.width + Math.floor(fx * p.w) - p.left];
       }));
     }
     await Promise.all(jobs);

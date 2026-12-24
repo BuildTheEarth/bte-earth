@@ -72,38 +72,15 @@ final class FaceMerger {
                     continue;
                 }
                 int w = 1, h = 1;
+                // the file has one byte for each side
                 while (a + w < size && grid[b * size + a + w] == id) w++;
                 grow:
-                for (; b + h < rows; h++) for (int i = 0; i < w; i++) if (grid[(b + h) * size + a + i] != id) break grow;
+                for (; b + h < rows && h < 256; h++) for (int i = 0; i < w; i++) if (grid[(b + h) * size + a + i] != id) break grow;
                 for (int j = 0; j < h; j++) Arrays.fill(grid, (b + j) * size + a, (b + j) * size + a + w, 0);
-                quad(out, looks.get(id), e.getKey().offset16 / 16f, a, b, w, h);
+                out.add(e.getKey().offset16, a, b, w, h, looks.get(id));
                 a += w;
             }
         }
         planes.clear();
-    }
-
-    private final float[] p = new float[12], t = new float[8];
-
-    private void quad(MeshBuffer out, Look k, float plane, int a, int b, int w, int h) {
-        // counter-clockwise seen from outside
-        boolean flip = switch (k.axis) {
-            case 0, 1 -> k.positive;
-            default -> !k.positive;
-        };
-        int minU = Math.min(0, k.ua * w) + Math.min(0, k.ub * h), minV = Math.min(0, k.va * w) + Math.min(0, k.vb * h);
-        for (int i = 0; i < 4; i++) {
-            int c = flip ? 3 - i : i;
-            int da = c == 1 || c == 2 ? w : 0, db = c >= 2 ? h : 0;
-            float pa = a + da, pb = b + db;
-            pa += da == 0 ? -GlbWriter.OVERLAP : GlbWriter.OVERLAP;
-            pb += db == 0 ? -GlbWriter.OVERLAP : GlbWriter.OVERLAP;
-            p[i * 3] = k.axis == 0 ? plane : pa;
-            p[i * 3 + 1] = k.axis == 1 ? plane : pb;
-            p[i * 3 + 2] = k.axis == 0 ? pa : k.axis == 1 ? pb : plane;
-            t[i * 2] = k.ua * da + k.ub * db - minU;
-            t[i * 2 + 1] = k.va * da + k.vb * db - minV;
-        }
-        out.add(p, t, k.color, k.texture, k.kind);
     }
 }

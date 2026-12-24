@@ -4,12 +4,13 @@ import path from 'node:path';
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
-import {gzip, gzipSync} from 'node:zlib';
+import {gunzipSync, gzip} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
+import {packGround} from './ground.ts';
 import {LandCover, MAX_LEVEL} from './landcover.ts';
 import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
 
-const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'application/json', '.geojson': 'application/json', '.png': 'image/png', '.glb': 'model/gltf-binary', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.xml': 'text/xml', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
+const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'application/json', '.geojson': 'application/json', '.png': 'image/png', '.tile': 'application/octet-stream', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.xml': 'text/xml', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
 const FOREVER = 'public, max-age=31536000, immutable', DAY = 'public, max-age=86400';
 
 const SMALLER = new Set(['.html', '.json', '.js', '.css', '.svg', '.xml', '.bin', '.wasm']), MAX_PACKED_FILE = 20 << 20, MAX_PACKED = 200 << 20;
@@ -167,6 +168,38 @@ export function createApp(folders: Folders) {
     return new Uint8Array(await r.arrayBuffer());
   }
 
+  /** Heights and land cover of one map tile. */
+  function land(z: number, x: number, y: number): Promise<string> {
+    return cached(`land/${z}/${x}_${y}.gz`, 1e6, async () => {
+      // earlier versions kept both parts apart
+      const heights = path.join(folders.cache, `elevation/${z}_${x}_${y}.png`), classes = path.join(folders.cache, `ground/${z}/${x}_${y}.gz`);
+      const [a, b] = await Promise.all([
+        fs.existsSync(heights) ? fsp.readFile(heights) : download(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`),
+        fs.existsSync(classes) ? fsp.readFile(classes).then(data => gunzipSync(data)) : cover.tile(z, x, y),
+      ]);
+      return packGround(z, a, b);
+    });
+  }
+
+  /** Squares that a visitor will ask for when zooming in, the newest last. */
+  const ahead: [number, number, number][] = [];
+  let preparing = 0;
+  /** Visitors who are waiting for a square right now; they come first. */
+  let visitors = 0;
+  /** Makes four neighbouring squares in quiet moments, because the first time takes up to seconds. */
+  function prepare(z: number, x: number, y: number) {
+    if (fs.existsSync(path.join(folders.cache, `land/${z}/${x}_${y}.gz`))) return;
+    for (let i = 0; i < 4; i++) ahead.push([z, x + (i & 1), y + (i >> 1)]);
+    ahead.splice(0, ahead.length - 200);
+    for (; preparing < 4 && ahead.length; preparing++) (async () => {
+      while (ahead.length) {
+        if (visitors) await new Promise(resolve => setTimeout(resolve, 100));
+        else await land(...ahead.pop()!).catch(() => {}); // whoever needs it tries again and sees the error
+      }
+      preparing--;
+    })();
+  }
+
   /** Remembers what was made from a file until the file changes. */
   function loaded<T>(make: (file: string) => T): (file: string) => T | undefined {
     let last: {file: string; time: number; value: T} | undefined;
@@ -257,20 +290,17 @@ export function createApp(folders: Folders) {
     const url = new URL(`http://x${req.url!.startsWith('/') ? req.url : '/'}`), p = url.pathname;
     if (p.startsWith('/tiles/')) {
       // everything except the manifest has its content hash in the name
-      await sendFile(req, res, folders.tiles, p.slice(6), {'Cache-Control': p === '/tiles/manifest.json' ? 'no-cache' : FOREVER, ...p.endsWith('.glb') && {'Content-Encoding': 'gzip'}});
+      await sendFile(req, res, folders.tiles, p.slice(6), {'Cache-Control': p === '/tiles/manifest.json' ? 'no-cache' : FOREVER, ...p.endsWith('.tile') && {'Content-Encoding': 'gzip'}});
       return true;
     }
-    const tile = /^\/(elevation|ground)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})$/.exec(p);
+    const tile = /^\/land\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})$/.exec(p);
     if (tile) {
-      const [z, x, y] = tile.slice(2).map(Number), ground = tile[1] === 'ground';
-      if (z > (ground ? MAX_LEVEL : 15) || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
-      if (ground) {
-        const name = await cached(`ground/${z}/${x}_${y}.gz`, 1e6, async () => gzipSync(await cover.tile(z, x, y)));
-        await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': DAY});
-      } else {
-        const name = await cached(`elevation/${z}_${x}_${y}.png`, 1e6, () => download(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`));
-        await sendFile(req, res, folders.cache, `/${name}`, {'Cache-Control': DAY});
-      }
+      const [z, x, y] = tile.slice(1).map(Number);
+      if (z > MAX_LEVEL || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;
+      visitors++;
+      const name = await land(z, x, y).finally(() => visitors--);
+      if (z < MAX_LEVEL) prepare(z + 1, x * 2, y * 2);
+      await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': DAY});
       return true;
     }
     if (p === '/api/claims') {

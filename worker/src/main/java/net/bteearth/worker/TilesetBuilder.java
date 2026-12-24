@@ -40,7 +40,7 @@ final class TilesetBuilder {
                 for (Key k : grids.keySet()) if (k.level() == level - 1) parents.add(k.parent());
                 run(pool, parents, k -> {
                     CellGrid[] parts = new CellGrid[4];
-                    for (int i = 0; i < 4; i++) parts[i] = grids.remove(k.child(i));
+                    for (int i = 0; i < 4; i++) parts[i] = k.level() - 1 == TileFiles.MAP_LEVEL ? grids.get(k.child(i)) : grids.remove(k.child(i));
                     keep(k, files.coarse(k, parts, offset));
                 });
             }

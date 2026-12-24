@@ -114,7 +114,11 @@ final class TileMesher {
         if (ny < 0) return true;
         if (ny >= height) return false;
         int n = i + d * (axis == 0 ? height : axis == 1 ? 1 : WIDTH * height);
-        if (!open[n]) return true; // opaque blocks are never open
+        if (!open[n]) {
+            // where two tiles meet, one of them may be shown in less detail: the edge must not have a gap below its top block
+            boolean edge = axis == 0 ? (d < 0 ? x == 0 : x == SIZE - 1) : axis == 2 && (d < 0 ? z == 0 : z == SIZE - 1);
+            return !edge || type.kind != BlockTypes.OPAQUE;
+        }
         BlockTypes.Type next = types.get(blocks[n]);
         return next.leaves && type.leaves || next == type && type.hidesItself;
     }

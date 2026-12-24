@@ -9,18 +9,21 @@ import net.bteearth.worker.TileFiles.*;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Converts only what changed. One step handles the changed tiles below one top-level tile and publishes its cell.
+ * Converts only what changed. One step handles some of the changed tiles of one cell and publishes it.
  * Several workers can share a database, an archive and an output folder; locks keep them on different tiles.
  */
 final class LiveConverter implements AutoCloseable {
     private static final int TOP = TileFiles.LEVELS - 1;
     private static final int MAX_ATTEMPTS = 8;
+    /** Most full-detail tiles in one step, so that new edits never wait long for a first sync. */
+    private static final int STEP = 64;
 
     private final Database database;
     private final Archive archive;
@@ -68,7 +71,8 @@ final class LiveConverter implements AutoCloseable {
 
             // Read again now that the tile is ours: another worker may have just finished it.
             List<Change> changes = new ArrayList<>();
-            try (var s = c.prepareStatement("select x, z, change from dirty_tiles where world_id = ? and x between ? and ? and z between ? and ? and ready_at <= now() and attempts < ?")) {
+            try (var s = c.prepareStatement("select x, z, change from dirty_tiles where world_id = ? and x between ? and ? and z between ? and ? and ready_at <= now() and attempts < ? "
+                    + "order by live desc, x >> 3, z >> 3 limit " + STEP)) {
                 Database.set(s, worldId, top.x() << TOP, (top.x() + 1 << TOP) - 1, top.z() << TOP, (top.z() + 1 << TOP) - 1, MAX_ATTEMPTS);
                 try (ResultSet r = s.executeQuery()) {
                     while (r.next()) changes.add(new Change(new Key(0, r.getInt(1), r.getInt(2)), r.getLong(3)));
@@ -137,9 +141,9 @@ final class LiveConverter implements AutoCloseable {
                 }
                 continue;
             }
-            try (var s = c.prepareStatement("insert into tiles (world_id, level, x, z, uri, base_y, lo, hi) values (?, ?, ?, ?, ?, ?, ?, ?) "
-                    + "on conflict (world_id, level, x, z) do update set uri = excluded.uri, base_y = excluded.base_y, lo = excluded.lo, hi = excluded.hi")) {
-                Database.set(s, info.id(), k.level(), k.x(), k.z(), t.uri(), t.baseY(), t.lo(), t.hi());
+            try (var s = c.prepareStatement("insert into tiles (world_id, level, x, z, uri, lo, hi) values (?, ?, ?, ?, ?, ?, ?) "
+                    + "on conflict (world_id, level, x, z) do update set uri = excluded.uri, lo = excluded.lo, hi = excluded.hi")) {
+                Database.set(s, info.id(), k.level(), k.x(), k.z(), t.uri(), t.lo(), t.hi());
                 s.executeUpdate();
             }
         }
@@ -232,10 +236,10 @@ final class LiveConverter implements AutoCloseable {
         Map<Key, Tile> tiles = new HashMap<>();
         for (int level = 0; level <= TOP; level++) {
             int n = TileFiles.CELL / (TileMesher.SIZE << level);
-            try (var s = c.prepareStatement("select x, z, uri, base_y, lo, hi from tiles where world_id = ? and level = ? and x between ? and ? and z between ? and ?")) {
+            try (var s = c.prepareStatement("select x, z, uri, lo, hi from tiles where world_id = ? and level = ? and x between ? and ? and z between ? and ?")) {
                 Database.set(s, world, level, cx * n, cx * n + n - 1, cz * n, cz * n + n - 1);
                 try (ResultSet r = s.executeQuery()) {
-                    while (r.next()) tiles.put(new Key(level, r.getInt(1), r.getInt(2)), new Tile(r.getString(3), numbers(r, 5), numbers(r, 6), r.getInt(4)));
+                    while (r.next()) tiles.put(new Key(level, r.getInt(1), r.getInt(2)), new Tile(r.getString(3), r.getDouble(4), r.getDouble(5)));
                 }
             }
         }
@@ -257,9 +261,9 @@ final class LiveConverter implements AutoCloseable {
                 s.executeUpdate();
             }
         } else {
-            try (var s = c.prepareStatement("insert into cells (id, uri, map, lon, lat, origin_x, origin_z, group_x, group_z, view, footprint) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set "
-                    + "uri = excluded.uri, map = excluded.map, lon = excluded.lon, lat = excluded.lat, origin_x = excluded.origin_x, origin_z = excluded.origin_z, group_x = excluded.group_x, group_z = excluded.group_z, view = excluded.view, footprint = excluded.footprint")) {
-                Database.set(s, id, cell.uri(), cell.map(), cell.lon(), cell.lat(), cell.x(), cell.z(), cell.groupX(), cell.groupZ(), cell.view(), cell.footprint());
+            try (var s = c.prepareStatement("insert into cells (id, uri, map, lon, lat, origin_x, origin_z, group_x, group_z, view, footprint, top, lo, hi, frame) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set "
+                    + "uri = excluded.uri, map = excluded.map, lon = excluded.lon, lat = excluded.lat, origin_x = excluded.origin_x, origin_z = excluded.origin_z, group_x = excluded.group_x, group_z = excluded.group_z, view = excluded.view, footprint = excluded.footprint, top = excluded.top, lo = excluded.lo, hi = excluded.hi, frame = excluded.frame")) {
+                Database.set(s, id, cell.uri(), cell.map(), cell.lon(), cell.lat(), cell.x(), cell.z(), cell.groupX(), cell.groupZ(), cell.view(), cell.footprint(), cell.root().tile(), cell.root().lo(), cell.root().hi(), cell.root().frame());
                 s.executeUpdate();
             }
             groups.add(List.of(cell.groupX(), cell.groupZ()));
@@ -277,15 +281,29 @@ final class LiveConverter implements AutoCloseable {
         return Arrays.stream(values).mapToDouble(Double::doubleValue).toArray();
     }
 
-    /** Cells from before there were groups lack what a group needs. */
-    private void convertOldCells() throws SQLException {
+    /** Everything is made again if the files are from before the format with version 4. */
+    private void convertOldCells() throws SQLException, IOException {
         try (Connection c = database.transaction(); var s = c.createStatement()) {
             boolean old;
-            try (ResultSet r = s.executeQuery("select exists (select 1 from cells where view is null or footprint is null)")) {
+            try (ResultSet r = s.executeQuery("select exists (select 1 from cells where frame is null)")) {
                 old = r.next() && r.getBoolean(1);
             }
             if (!old) return;
-            s.executeUpdate("delete from cells where view is null or footprint is null");
+            // the coarser grids had another size
+            try (var worlds = Files.newDirectoryStream(work)) {
+                for (Path world : worlds) for (int level = TileFiles.MAP_LEVEL + 1; level < TileFiles.LEVELS; level++) {
+                    Path folder = world.resolve("" + level);
+                    if (!Files.isDirectory(folder)) continue;
+                    try (var files = Files.walk(folder)) {
+                        for (Path f : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(f);
+                    }
+                }
+            } catch (NoSuchFileException e) {
+                // nothing was saved yet
+            }
+            s.executeUpdate("insert into garbage (uri) select uri from cells where frame is null union select map from cells where frame is null on conflict do nothing");
+            s.executeUpdate("delete from cells where frame is null");
+            s.executeUpdate("update groups set changed = true");
             c.commit();
         }
         System.out.println("The map was made by an older version: converting " + database.convertAgain() + " tiles again");
@@ -293,10 +311,11 @@ final class LiveConverter implements AutoCloseable {
 
     private static List<Cell> cells(Connection c, String where, Object... values) throws SQLException {
         List<Cell> cells = new ArrayList<>();
-        try (var s = c.prepareStatement("select id, uri, map, lon, lat, origin_x, origin_z, view, footprint from cells " + where + " order by id")) {
+        try (var s = c.prepareStatement("select id, uri, map, lon, lat, origin_x, origin_z, view, footprint, top, lo, hi, frame from cells " + where + " order by id")) {
             Database.set(s, values);
             try (ResultSet r = s.executeQuery()) {
-                while (r.next()) cells.add(new Cell(r.getString(1), r.getString(2), r.getString(3), r.getDouble(4), r.getDouble(5), r.getInt(6), r.getInt(7), r.getBytes(8), r.getBytes(9)));
+                while (r.next()) cells.add(new Cell(r.getString(1), r.getString(2), r.getString(3), r.getDouble(4), r.getDouble(5), r.getInt(6), r.getInt(7), r.getBytes(8), r.getBytes(9),
+                        new Root(r.getString(10), r.getInt(11), r.getInt(12), numbers(r, 13))));
             }
         }
         return cells;

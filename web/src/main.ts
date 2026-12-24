@@ -33,6 +33,8 @@ scene.globe.baseColor = Color.fromCssColorString('#2f4f9e'); // while the first 
 scene.globe.depthTestAgainstTerrain = true;
 scene.globe.showGroundAtmosphere = true;
 scene.screenSpaceCameraController.minimumZoomDistance = 3;
+// as sharp as the screen; Cesium would draw fewer pixels on most new screens
+viewer.useBrowserRecommendedResolution = false;
 
 // --- view state in the URL: #lon,lat,height,heading,pitch/layer+layer/lat,lon of the selected place ---
 const [viewPart, layerPart, placePart] = location.hash.slice(1).split('/');
@@ -54,7 +56,8 @@ function goTo(v: number[], duration: number) {
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 layers.push(players);
-const card = new PlaceCard(scene, saveView);
+const world = new MinecraftWorld(scene);
+const card = new PlaceCard(scene, world, saveView);
 
 function saveView() {
   const p = camera.positionCartographic;
@@ -99,7 +102,7 @@ setUpSearch(result => {
 });
 new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cartesian2}) => {
   if (players.visit(scene.pick(click.position, PHONE ? 25 : 5, PHONE ? 25 : 5)?.id)) return;
-  const hit = scene.pickPosition(click.position) ?? camera.pickEllipsoid(click.position);
+  const ray = camera.getPickRay(click.position), hit = scene.pickPosition(click.position) ?? (ray && scene.globe.pick(ray, scene)) ?? camera.pickEllipsoid(click.position);
   if (!hit) return card.close();
   const at = Cartographic.fromCartesian(hit);
   const place = {lon: CesiumMath.toDegrees(at.longitude), lat: CesiumMath.toDegrees(at.latitude), height: at.height};
@@ -156,7 +159,7 @@ camera.moveEnd.addEventListener(() => {
 layers.forEach(l => l.update());
 
 // --- world ---
-const world = new MinecraftWorld(scene), ground = new Ground(viewer);
+const ground = new Ground(viewer);
 let groundTime = 0;
 const quality = new Quality(viewer, world);
 setUpLoadingBar(() => world.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
@@ -166,7 +169,7 @@ async function refresh() {
     // redrawing the planet is heavier than swapping a changed cell, and only matters from far away
     if (Date.now() - groundTime > GROUND_REFRESH_MINUTES * 60_000) {
       // the picture reaches much farther than the builds; changes beyond that are seen after flying there
-      if (await ground.update(manifest, g => world.distance(g.center) < 300_000 + g.radius * 1000)) groundTime = Date.now();
+      if (ground.update(manifest, g => world.distance(g.center) < 300_000 + g.radius * 1000)) groundTime = Date.now();
     }
     messages.setProblem('');
   } catch (error) {
@@ -175,7 +178,7 @@ async function refresh() {
   }
 }
 await refresh();
-const loadNear = () => void world.update().catch(error => console.error(error)); // the next refresh tries again and tells the visitor
+const loadNear = () => void world.move().catch(error => console.error(error)); // the next refresh tries again and tells the visitor
 camera.changed.addEventListener(loadNear);
 camera.moveEnd.addEventListener(loadNear);
 if (shared) {
@@ -185,7 +188,7 @@ if (shared) {
     let last = new Cartesian3(), still = 0;
     for (let i = 0; i < 40 && still < 3; i++) {
       await new Promise(resolve => setTimeout(resolve, 500));
-      still = scene.globe.tilesLoaded && Cartesian3.distance(last, card.position) < 1 ? still + 1 : 0;
+      still = world.waiting() === 0 && Cartesian3.distance(last, card.position) < 1 ? still + 1 : 0;
       last = card.position.clone();
     }
     if (card.place === shared && Cartesian3.distance(untouched, camera.positionWC) < 5) keepVisible(card.position);
@@ -193,4 +196,5 @@ if (shared) {
 }
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
-if (import.meta.env.DEV) Object.assign(window, {bteEarth: {viewer, world, layers, players, card, quality, goTo}});
+// for the checks in tools/
+Object.assign(window, {bteEarth: {viewer, world, layers, players, card, quality, goTo}});
