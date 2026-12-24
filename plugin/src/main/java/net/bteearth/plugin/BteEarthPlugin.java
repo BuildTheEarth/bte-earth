@@ -1,5 +1,6 @@
 package net.bteearth.plugin;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.bteearth.sync.*;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -21,6 +22,7 @@ import java.util.*;
 public class BteEarthPlugin extends JavaPlugin {
     private SyncThread thread;
     private PlayerReporter players;
+    private ScheduledTask lookAgain;
 
     @Override
     public void onEnable() {
@@ -35,6 +37,8 @@ public class BteEarthPlugin extends JavaPlugin {
     }
 
     private void stop() {
+        if (lookAgain != null) lookAgain.cancel();
+        lookAgain = null;
         if (players != null) players.stop();
         players = null;
         if (thread == null) return;
@@ -54,6 +58,7 @@ public class BteEarthPlugin extends JavaPlugin {
         }
 
         List<SyncThread.Source> sources = new ArrayList<>();
+        List<World> unsaved = new ArrayList<>();
         for (String name : worlds.getKeys(false)) {
             World world = getServer().getWorld(name);
             if (world == null) {
@@ -62,12 +67,17 @@ public class BteEarthPlugin extends JavaPlugin {
             }
             Path regions = regionFolder(world);
             if (regions == null) {
-                getLogger().warning("No region files found for world " + name);
+                getLogger().info("World " + name + " has no saved chunks yet. It is synced once the server saves it.");
+                unsaved.add(world);
                 continue;
             }
             String w = name + ".";
             sources.add(new SyncThread.Source(name, regions, worlds.getInt(w + "x"), worlds.getInt(w + "y"), worlds.getInt(w + "z")));
         }
+        // a new world has no files until its first save
+        if (!unsaved.isEmpty()) lookAgain = getServer().getGlobalRegionScheduler().runAtFixedRate(this, t -> {
+            if (unsaved.stream().anyMatch(w -> regionFolder(w) != null)) start();
+        }, 200, 200);
         if (sources.isEmpty()) return;
 
         Set<String> opaque = new HashSet<>();
@@ -105,6 +115,10 @@ public class BteEarthPlugin extends JavaPlugin {
         return candidates.stream().map(p -> p.resolve("region")).filter(Files::isDirectory).findFirst().orElse(null);
     }
 
+    private String idle() {
+        return lookAgain == null ? "BTE Earth is not syncing. See the server log." : "BTE Earth waits until the server saves the world for the first time.";
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 1 && (args[0].equalsIgnoreCase("hide") || args[0].equalsIgnoreCase("show"))) {
@@ -124,12 +138,12 @@ public class BteEarthPlugin extends JavaPlugin {
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             getServer().getGlobalRegionScheduler().run(this, t -> {
                 start();
-                sender.sendMessage(thread == null ? "BTE Earth is not syncing. See the server log." : "BTE Earth settings reloaded.");
+                sender.sendMessage(thread == null ? idle() : "BTE Earth settings reloaded.");
             });
             return true;
         }
         if (args.length > 0) return false;
-        sender.sendMessage(thread == null ? "BTE Earth is not syncing. See the server log." : thread.status());
+        sender.sendMessage(thread == null ? idle() : thread.status());
         return true;
     }
 }

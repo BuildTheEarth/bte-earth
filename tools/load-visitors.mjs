@@ -1,6 +1,7 @@
 // Acts like many people using the map at once and reports how long they wait.
 // node load-visitors.mjs URL [VISITORS] [SECONDS] [SERVER_PROCESS_ID]
 // Run it only against a server you own. It asks for ground tiles listed in CACHE_DIR, so that nothing is downloaded for it.
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -8,7 +9,7 @@ import {monitorEventLoopDelay} from 'node:perf_hooks';
 
 const [base, visitors = '200', seconds = '30', pid] = process.argv.slice(2);
 if (!base) throw new Error('Usage: node load-visitors.mjs URL [VISITORS] [SECONDS] [SERVER_PROCESS_ID]');
-const cacheDir = process.env.CACHE_DIR ?? new URL('../data/cache', import.meta.url).pathname;
+const cacheDir = process.env.CACHE_DIR ?? fileURLToPath(new URL('../data/cache', import.meta.url));
 const web = base.startsWith('https') ? https : http, agent = new web.Agent({keepAlive: true, maxSockets: Infinity});
 const end = Date.now() + seconds * 1000, sleep = ms => new Promise(r => setTimeout(r, ms));
 const pick = list => list[Math.floor(Math.random() * list.length)];

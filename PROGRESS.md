@@ -52,6 +52,7 @@ Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgi
 - Text in chests, signs, command blocks and entity names was in the server's files and not in the archive.
 - Edits made while the map was down arrive once it is back. An edit saved just before a killed server arrives after its restart.
 - With the default settings and only Paper's own autosave, one edit took 182 s to reach the archive. Paper saves chunks about every 5 minutes, so expect up to roughly 6 minutes.
+- A brand-new world has no files when the plugin starts. The plugin used to give up on it until a reload; it now starts once the server saves the world. Checked on 1.21.8; the test library cannot test it.
 - `/bteearth` and the log now say when chunks cannot be read. Before, they were skipped silently.
 - Chunks that have no place on Earth, such as a lobby at block 0, 0, are left out instead of failing.
 
@@ -89,6 +90,8 @@ Everything ran on one machine with 4 cores, including the tools that made the lo
 - The internet connection is the next limit. A visitor who keeps moving used 2 to 3 Mbit/s here, so 1 Gbit/s serves roughly 400 of them without a CDN.
 
 - An edit still reaches an open map in about 15 s (`tools/check-live.mjs`).
+
+`tools/try.mjs` sets everything up on one computer. Both modes were run from a fresh clone on Linux, the live one with a real Paper 1.21.8 server; not on Windows or macOS, and not with the Docker database.
 
 Not tried: `deploy/nginx.conf` with HTTPS and HTTP/2 (only plain HTTP), a world of terabytes on real disks, visitors over a real network, many hours of load.
 

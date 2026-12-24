@@ -159,7 +159,7 @@ final class TileFiles {
         if (uri.startsWith("tiles/")) Files.createDirectories(file.getParent());
         Path temporary = Files.createTempFile(file.getParent(), "new", ".tmp");
         Files.write(temporary, data);
-        Files.setPosixFilePermissions(temporary, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        if (Files.getFileStore(temporary).supportsFileAttributeView("posix")) Files.setPosixFilePermissions(temporary, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
         Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
