@@ -1,4 +1,4 @@
-import {Cartesian3, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, type Viewer} from 'cesium';
+import {Cartesian2, Cartesian3, Cartographic, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, type Viewer} from 'cesium';
 
 /** A toggleable layer. Adding one to LAYERS is all it takes to show it in the panel. */
 export interface LayerDefinition {
@@ -21,6 +21,7 @@ export const LAYERS: LayerDefinition[] = [
       const source = await GeoJsonDataSource.load(`/api/claims?bbox=${[w, s, e, n].join(',')}`, {clampToGround: true});
       for (const entity of source.entities.values) {
         if (!entity.polygon) continue;
+        entity.polygon.outline = new ConstantProperty(false); // not supported on terrain
         const finished = entity.properties?.finished?.getValue();
         entity.polygon.material = new ColorMaterialProperty(Color.fromCssColorString(finished ? '#3ddc84' : '#ffb03b').withAlpha(0.4));
       }
@@ -42,10 +43,19 @@ export const LAYERS: LayerDefinition[] = [
   },
 ];
 
+/** The point on the globe in the middle of the screen, or below the camera when that shows the sky. */
+function lookingAt({camera, scene}: Viewer): Cartesian3 {
+  const middle = new Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
+  const below = Cartographic.toCartesian(new Cartographic(camera.positionCartographic.longitude, camera.positionCartographic.latitude));
+  const hit = camera.pickEllipsoid(middle);
+  return hit && Cartesian3.distance(hit, below) < 30_000 ? hit : below;
+}
+
 /** Keeps one layer's data in step with the camera. */
 export class LayerController {
   private source?: GeoJsonDataSource;
   private loadedAt?: Cartesian3;
+  private loadedSize = 0;
   private loading = false;
 
   constructor(private readonly viewer: Viewer, readonly definition: LayerDefinition, public enabled: boolean) {}
@@ -55,18 +65,22 @@ export class LayerController {
     const visible = this.enabled && height < this.definition.maxHeight;
     if (this.source) this.source.show = visible;
     if (!visible || this.loading) return;
-    if (this.loadedAt && Cartesian3.distance(this.loadedAt, camera.positionWC) < 1500) return;
+    const at = lookingAt(this.viewer);
+    // half the size of the loaded area: grows with height, so a tilted view stays filled
+    const metres = Math.min(40_000, Math.max(3000, height * 2));
+    if (this.loadedAt && Cartesian3.distance(this.loadedAt, at) < this.loadedSize * 0.4 && metres <= this.loadedSize * 1.5) return;
     this.loading = true;
     try {
-      const at = camera.positionWC.clone();
-      const lon = CesiumMath.toDegrees(camera.positionCartographic.longitude), lat = CesiumMath.toDegrees(camera.positionCartographic.latitude);
-      const dLat = 0.035, dLon = dLat / Math.max(0.2, Math.cos(camera.positionCartographic.latitude));
+      const centre = Cartographic.fromCartesian(at);
+      const lon = CesiumMath.toDegrees(centre.longitude), lat = CesiumMath.toDegrees(centre.latitude);
+      const dLat = metres / 111_320, dLon = dLat / Math.max(0.05, Math.cos(centre.latitude));
       const next = await this.definition.load(lon - dLon, lat - dLat, lon + dLon, lat + dLat);
       next.show = this.enabled;
       await this.viewer.dataSources.add(next);
       if (this.source) this.viewer.dataSources.remove(this.source, true);
       this.source = next;
       this.loadedAt = at;
+      this.loadedSize = metres;
     } catch (error) {
       console.error(`Layer ${this.definition.id} failed to load`, error);
     } finally {

@@ -96,7 +96,19 @@ final class BlockTypes {
     }
 
     private Template draw(BlockState state, Biome biome) {
-        return draw(new BlockNeighborhood(new LoneBlock(state, biome), world.resources, world.settings, world.world.getDimensionType()));
+        Template t = draw(new BlockNeighborhood(new LoneBlock(state, biome), world.resources, world.settings, world.world.getDimensionType()));
+        // BlueMap shifts plants depending on their position; undo the shift it chose for the lone block at 0, 0
+        if (world.resources.getBlockProperties(state).isRandomOffset()) for (Face f : t.faces) for (int c = 0; c < 12; c += 3) {
+            f.corners[c] -= plantOffset(0, 0, 123984);
+            f.corners[c + 2] -= plantOffset(0, 0, 345542);
+        }
+        return t;
+    }
+
+    /** Same shift as BlueMap's ResourceModelRenderer. */
+    static float plantOffset(int x, int z, long seed) {
+        long hash = x * 73428767L ^ z * 4382893L ^ seed * 457;
+        return ((hash * (hash + 456149) & 0x00ffffff) / (float) 0x01000000 - 0.5f) * 0.75f;
     }
 
     /** Draws one block, leaving out faces that BlueMap finds hidden by the given surroundings. */
