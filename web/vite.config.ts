@@ -13,7 +13,7 @@ function backend(): Plugin {
     name: 'bte-earth',
     configureServer(server) {
       server.middlewares.use('/cesium', (req, res) => sendFile(res, cesium, req.url!));
-      server.middlewares.use(createApp({tiles: path.join(data, 'tiles'), cache: path.join(data, 'cache'), roads: path.join(data, 'fixtures')}));
+      server.middlewares.use(createApp({tiles: process.env.TILES_DIR ?? path.join(data, 'tiles'), cache: path.join(data, 'cache'), roads: path.join(data, 'fixtures')}));
     },
     writeBundle(options) {
       for (const f of ['Assets', 'ThirdParty', 'Workers', 'Widgets']) fs.cpSync(path.join(cesium, f), path.join(options.dir!, 'cesium', f), {recursive: true});

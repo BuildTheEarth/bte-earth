@@ -13,8 +13,9 @@ public final class WorldSync {
     private static final int SETTLE_SECONDS = 2;
 
     /** @param uploaded chunks sent, including removed ones
-     *  @param waiting region files not uploaded for the first time yet */
-    public record Progress(int uploaded, int waiting) {}
+     *  @param waiting region files not uploaded for the first time yet
+     *  @param unreadable chunks that stay missing from the map because they are damaged or in an unknown format */
+    public record Progress(int uploaded, int waiting, int unreadable) {}
 
     private final String name;
     private final Path regions, states;
@@ -24,6 +25,7 @@ public final class WorldSync {
     private final Consumer<String> log;
     /** Modified time and size of every region file already handled. */
     private final Map<RegionFile.Position, long[]> known = new HashMap<>();
+    private final Map<RegionFile.Position, Integer> unreadable = new HashMap<>();
     private final Set<String> reported = new HashSet<>();
 
     /**
@@ -84,7 +86,7 @@ public final class WorldSync {
             uploaded += handle(f.file, f.position, f.modified, f.size, false);
             done++;
         }
-        return new Progress(uploaded, fresh.size() - done);
+        return new Progress(uploaded, fresh.size() - done, unreadable.values().stream().mapToInt(Integer::intValue).sum());
     }
 
     private Path stateFile(RegionFile.Position p) {
@@ -96,6 +98,7 @@ public final class WorldSync {
         state.modified = state.size = 0;
         Batch batch = new Batch(state, stateFile(p), live);
         boolean complete = true;
+        int bad = 0;
         try (RegionFile region = new RegionFile(file)) {
             long now = System.currentTimeMillis() / 1000;
             for (int c = 0; c < RegionFile.CHUNKS; c++) {
@@ -113,7 +116,10 @@ public final class WorldSync {
                     stripped = stripper.strip(nbt, x, z);
                 } catch (IOException e) {
                     complete = false; // usually a save in progress; the next pass tries again
-                    if (now - saved > 600 && reported.add(x + "," + z)) log.accept("Cannot read chunk " + x + ", " + z + " in " + name + ": " + e.getMessage());
+                    if (now - saved > 120) {
+                        bad++;
+                        if (reported.add("unreadable")) log.accept("Some chunks of " + name + " cannot be read and will be missing from the map. The first is chunk " + x + ", " + z + ": " + e.getMessage());
+                    }
                     continue;
                 }
                 boolean settled = now - saved >= SETTLE_SECONDS;
@@ -126,6 +132,8 @@ public final class WorldSync {
         } catch (NoSuchFileException e) {
             return 0;
         }
+        if (bad > 0) unreadable.put(p, bad);
+        else unreadable.remove(p);
         batch.send();
         if (complete) {
             state.modified = modified;
@@ -154,6 +162,7 @@ public final class WorldSync {
             batch.send();
             Files.deleteIfExists(stateFile(p));
             known.remove(p);
+            unreadable.remove(p);
             removed += batch.uploaded;
         }
         return removed;
