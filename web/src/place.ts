@@ -1,6 +1,7 @@
-import {Cartesian3, Color, PointPrimitiveCollection, type PointPrimitive, type Scene} from 'cesium';
+import {Cartesian3, Cartographic, Color, PointPrimitiveCollection, type PointPrimitive, type Scene} from 'cesium';
 import {behindPlanet} from './horizon';
 import {icon} from './icons';
+import type {MinecraftWorld} from './world';
 
 export interface Place {lon: number; lat: number; height?: number; name?: string; detail?: string}
 interface Answer {team: {name: string; address: string; version: string} | null; claim: {name: string; finished: boolean} | null}
@@ -47,7 +48,7 @@ export class PlaceCard {
   private readonly marker: PointPrimitive;
 
   /** @param onChange called when a place is selected or closed */
-  constructor(scene: Scene, private readonly onChange: () => void) {
+  constructor(scene: Scene, world: MinecraftWorld, private readonly onChange: () => void) {
     this.marker = scene.primitives.add(new PointPrimitiveCollection()).add({
       show: false, pixelSize: 14, color: Color.fromCssColorString('#ff5a4f'), outlineColor: Color.WHITE, outlineWidth: 4, disableDepthTestDistance: Number.POSITIVE_INFINITY,
     });
@@ -55,7 +56,7 @@ export class PlaceCard {
       if (!this.place) return;
       if (this.place.height === undefined) {
         // a searched or shared place: put the marker on the ground as soon as that is loaded
-        const p = this.place, ground = scene.globe.getHeight(scene.globe.ellipsoid.cartesianToCartographic(Cartesian3.fromDegrees(p.lon, p.lat)));
+        const p = this.place, at = Cartographic.fromDegrees(p.lon, p.lat), ground = world.getHeight(at) ?? scene.globe.getHeight(at);
         this.marker.position = Cartesian3.fromDegrees(p.lon, p.lat, ground ?? 0);
       }
       this.marker.show = !behindPlanet(scene.camera.positionWC, this.marker.position);

@@ -20,16 +20,19 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Writes tiles and their index.
- * Output: tiles/ABC/HASH.glb, cells/ID.HASH.json, maps/HASH.png, groups/ID.HASH.json, overview.HASH.bin and textures.HASH.png,
+ * Output: tiles/ABC/HASH.tile, cells/ID.HASH.json, maps/HASH.png, groups/ID.HASH.json, overview.HASH.bin and textures.HASH.png,
  * which all never change once written, and manifest.json. The manifest lists groups and a group lists cells, so that nobody has to load the whole planet.
- * The .glb files are stored gzip-compressed and must be served with "Content-Encoding: gzip".
+ * The .tile files, described in TileWriter, are stored gzip-compressed and must be served with "Content-Encoding: gzip".
  */
 final class TileFiles {
-    static final int LEVELS = 4;
+    static final int LEVELS = 6;
     /** Blocks per side of an independently loaded cell. */
     static final int CELL = 4096;
     /** Top-level tiles per side of a cell. */
     static final int PER_CELL = CELL / (TileMesher.SIZE << LEVELS - 1);
+    /** The picture from above has one pixel for this many blocks. It is drawn from the half-size grids of one level. */
+    private static final int MAP_BLOCKS = 8;
+    static final int MAP_LEVEL = 2;
 
     /** Blocks per side of a group of cells. */
     static final int GROUP = CELL * 32;
@@ -47,10 +50,10 @@ final class TileFiles {
         }
     }
 
-    /** @param lo lowest corner of the mesh, in the tile's own units */
-    record Tile(String uri, double[] lo, double[] hi, int baseY) {}
+    /** @param lo, hi lowest and highest point in blocks */
+    record Tile(String uri, double lo, double hi) {}
 
-    /** @param tile null when there is nothing to see
+    /** @param tile null when there is nothing to see or no place for it on Earth
      *  @param half half-size grid for the next level; the grid itself for the last level */
     record Made(Tile tile, CellGrid half) {}
 
@@ -59,12 +62,18 @@ final class TileFiles {
         static final Offset NONE = new Offset(0, 0, 0);
     }
 
+    /** What a browser needs to show a cell before it knows its other tiles.
+     *  @param tile  name of the coarsest tile
+     *  @param lo, hi lowest and highest point in blocks
+     *  @param frame the numbers of {@link TileWriter.Frame} for the whole cell, in blocks */
+    record Root(String tile, int lo, int hi, double[] frame) {}
+
     /** @param map  picture of the cell from above
      *  @param x    west edge on the BTE grid
      *  @param z    north edge on the BTE grid
      *  @param view small picture from above: RGB for each pixel, black where there is nothing
      *  @param footprint which full-detail tiles exist, one bit each: row by row, eight tiles per byte */
-    record Cell(String id, String uri, String map, double lon, double lat, int x, int z, byte[] view, byte[] footprint) {
+    record Cell(String id, String uri, String map, double lon, double lat, int x, int z, byte[] view, byte[] footprint, Root root) {
         int groupX() {
             return Math.floorDiv(x, GROUP);
         }
@@ -126,30 +135,30 @@ final class TileFiles {
         return new Made(save(k, grid.mesh(1 << k.level), grid.baseY, offset, start), k.level < LEVELS - 1 ? grid.half() : grid);
     }
 
-    private static GlbWriter.Placement placement(Key k, int baseY, Offset o) {
+    private static TileWriter.Placement placement(Key k, int baseY, Offset o) {
         int blocks = TileMesher.SIZE << k.level;
-        return new GlbWriter.Placement(k.x * blocks + o.x, baseY + o.y, k.z * blocks + o.z, TileMesher.SIZE, 1 << k.level);
+        return new TileWriter.Placement(k.x * blocks + o.x, baseY + o.y, k.z * blocks + o.z, TileMesher.SIZE, 1 << k.level);
     }
 
     private Tile save(Key k, MeshBuffer mesh, int baseY, Offset offset, long start) throws IOException {
-        if (mesh.quads == 0) return null;
-        byte[] glb;
+        if (mesh.isEmpty()) return null;
+        byte[] data;
         try {
-            glb = GlbWriter.write(mesh, placement(k, baseY, offset));
-            GlbWriter.boundingBox(new double[3], new double[3], placement(k, baseY, offset));
+            data = TileWriter.write(mesh, placement(k, baseY, offset));
         } catch (OutOfBoundsException e) {
             return null; // such as a lobby at block 0, 0, which has no place on Earth
         }
-        byte[] packed = gzip(glb);
-        String name = hash(glb), uri = "tiles/" + name.substring(0, 3) + "/" + name + ".glb"; // a file system cannot hold them all in one folder
+        byte[] packed = gzip(data);
+        String name = hash(data), uri = "tiles/" + name.substring(0, 3) + "/" + name + ".tile"; // a file system cannot hold them all in one folder
         write(uri, packed);
-        double[][] e = GlbWriter.extent(mesh);
+        double[] heights = mesh.heights();
         Stats s = stats[k.level];
         s.tiles.increment();
-        s.quads.add(mesh.quads);
+        s.quads.add(mesh.rects + mesh.quads);
         s.bytes.add(packed.length);
         s.nanos.add(System.nanoTime() - start);
-        return new Tile(uri, e[0], e[1], baseY);
+        int up = baseY + offset.y;
+        return new Tile(uri, up + heights[0] * (1 << k.level), up + heights[1] * (1 << k.level));
     }
 
     /** Never leaves a half-written file under its final name. */
@@ -170,34 +179,33 @@ final class TileFiles {
      * @return null when the cell is empty
      */
     Cell writeCell(String id, int cx, int cz, Map<Key, Tile> tiles, Grids grids, Offset o) throws IOException {
-        int scale = 1 << LEVELS - 1;
-        StringJoiner children = new StringJoiner(",");
-        double[] lo = {1e9, 1e9, 1e9}, hi = {-1e9, -1e9, -1e9};
-        List<Key> tops = tiles.keySet().stream().filter(k -> k.level == LEVELS - 1).sorted(Comparator.comparingInt(Key::x).thenComparingInt(Key::z)).toList();
-        if (tops.isEmpty()) return null;
-        int cells = CELL / scale;
-        BufferedImage view = new BufferedImage(cells, cells, BufferedImage.TYPE_INT_ARGB);
+        if (tiles.isEmpty()) return null;
+        BufferedImage view = new BufferedImage(CELL / MAP_BLOCKS, CELL / MAP_BLOCKS, BufferedImage.TYPE_INT_ARGB);
         byte[] footprint = new byte[CELL / TileMesher.SIZE * (CELL / TileMesher.SIZE) / 8];
-        for (Key k : tiles.keySet()) if (k.level == 0) {
-            int i = (k.z - cz * 32) * 32 + k.x - cx * 32;
-            footprint[i / 8] |= (byte) (1 << i % 8);
-        }
-        for (Key k : tops) {
-            CellGrid grid = grids.get(k);
-            if (grid != null) view.setRGB((k.x - cx * PER_CELL) * grid.size, (k.z - cz * PER_CELL) * grid.size, grid.size, grid.size, grid.topView(atlas.average), 0, grid.size);
-            children.add(node(k, tiles, o));
+        // for each level, coarsest first: x, z, name, lowest and highest point of every tile, in a fixed order
+        List<List<Object>> levels = new ArrayList<>();
+        for (int i = 0; i < LEVELS; i++) levels.add(new ArrayList<>());
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        String top = "";
+        for (Key k : tiles.keySet().stream().sorted(Comparator.comparingInt(Key::level).thenComparingInt(Key::z).thenComparingInt(Key::x)).toList()) {
+            int n = CELL / (TileMesher.SIZE << k.level), x = k.x - cx * n, z = k.z - cz * n;
             Tile t = tiles.get(k);
-            double[] shift = {k.x * TileMesher.SIZE - cx * (CELL / scale), t.baseY / (double) scale, k.z * TileMesher.SIZE - cz * (CELL / scale)};
-            for (int i = 0; i < 3; i++) {
-                lo[i] = Math.min(lo[i], t.lo[i] + shift[i]);
-                hi[i] = Math.max(hi[i], t.hi[i] + shift[i]);
+            String name = t.uri.substring(t.uri.lastIndexOf('/') + 1, t.uri.lastIndexOf('.'));
+            levels.get(LEVELS - 1 - k.level).addAll(List.of(x, z, "\"" + name + "\"", (int) Math.floor(t.lo), (int) Math.ceil(t.hi)));
+            lo = Math.min(lo, t.lo);
+            hi = Math.max(hi, t.hi);
+            if (k.level == LEVELS - 1) top = name;
+            if (k.level == 0) {
+                int i = z * n + x;
+                footprint[i / 8] |= (byte) (1 << i % 8);
             }
+            CellGrid grid = k.level == MAP_LEVEL ? grids.get(k) : null;
+            if (grid != null) view.setRGB(x * grid.size, z * grid.size, grid.size, grid.size, grid.topView(atlas.average), 0, grid.size);
         }
-        var place = new GlbWriter.Placement(cx * CELL + o.x, o.y, cz * CELL + o.z, CELL / scale, scale);
-        double[] m, box;
+        double[] m, frame;
         try {
             m = BteProjection.toGeo((cx + 0.5) * CELL + o.x, (cz + 0.5) * CELL + o.z);
-            box = GlbWriter.boundingBox(lo, hi, place);
+            frame = TileWriter.Frame.of(new TileWriter.Placement(cx * CELL + o.x, 0, cz * CELL + o.z, CELL, 1)).numbers();
         } catch (OutOfBoundsException e) {
             return null;
         }
@@ -205,11 +213,10 @@ final class TileFiles {
         ImageIO.write(view, "png", png);
         String map = "maps/" + hash(png.toByteArray()) + ".png";
         write(map, png.toByteArray());
-        byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(box)
-                + "},\"geometricError\":2048,\"refine\":\"REPLACE\",\"children\":[" + children + "]}}").getBytes(StandardCharsets.UTF_8);
+        byte[] json = levels.toString().replace(" ", "").getBytes(StandardCharsets.UTF_8);
         String uri = "cells/" + id + "." + hash(json) + ".json";
         write(uri, json);
-        return new Cell(id, uri, map, m[0], m[1], cx * CELL + o.x, cz * CELL + o.z, shrink(view), footprint);
+        return new Cell(id, uri, map, m[0], m[1], cx * CELL + o.x, cz * CELL + o.z, shrink(view), footprint, new Root(top, (int) Math.floor(lo), (int) Math.ceil(hi), frame));
     }
 
     /** Averages what there is. A pixel stays black unless at least a quarter of it is covered. */
@@ -230,17 +237,6 @@ final class TileFiles {
         return out;
     }
 
-    private static String node(Key k, Map<Key, Tile> tiles, Offset o) {
-        Tile t = tiles.get(k);
-        StringJoiner children = new StringJoiner(",", ",\"children\":[", "]").setEmptyValue("");
-        if (k.level > 0) for (int i = 0; i < 4; i++) {
-            Key c = k.child(i);
-            if (tiles.containsKey(c)) children.add(node(c, tiles, o));
-        }
-        double error = k.level == 0 ? 0 : 1 << k.level;
-        return "{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(t.lo, t.hi, placement(k, t.baseY, o))) + "},\"geometricError\":" + error + ",\"content\":{\"uri\":\"../" + t.uri + "\"}" + children + "}";
-    }
-
     /** @param cells all cells of one group, at least one, in a fixed order */
     Group writeGroup(List<Cell> cells) throws IOException {
         Cell middle = cells.get(cells.size() / 2);
@@ -248,8 +244,8 @@ final class TileFiles {
         StringJoiner list = new StringJoiner(",\n", "{\"cells\":[\n", "\n]}\n");
         for (Cell c : cells) {
             radius = Math.max(radius, kilometres(middle.lon, middle.lat, c.lon, c.lat));
-            list.add(String.format(Locale.ROOT, "{\"id\":\"%s\",\"uri\":\"%s\",\"map\":\"%s\",\"center\":[%.5f,%.5f],\"origin\":[%d,%d],\"footprint\":\"%s\",\"view\":\"%s\"}",
-                    c.id, c.uri, c.map, c.lon, c.lat, c.x, c.z, Base64.getEncoder().encodeToString(c.footprint), Base64.getEncoder().encodeToString(c.view)));
+            list.add(String.format(Locale.ROOT, "{\"id\":\"%s\",\"uri\":\"%s\",\"map\":\"%s\",\"center\":[%.5f,%.5f],\"origin\":[%d,%d],\"top\":\"%s\",\"heights\":[%d,%d],\"frame\":%s,\"footprint\":\"%s\",\"view\":\"%s\"}",
+                    c.id, c.uri, c.map, c.lon, c.lat, c.x, c.z, c.root.tile, c.root.lo, c.root.hi, numbers(c.root.frame), Base64.getEncoder().encodeToString(c.footprint), Base64.getEncoder().encodeToString(c.view)));
         }
         byte[] json = list.toString().getBytes(StandardCharsets.UTF_8);
         String uri = "groups/" + middle.groupX() + "_" + middle.groupZ() + "." + hash(json) + ".json";
@@ -290,12 +286,12 @@ final class TileFiles {
         }
         StringJoiner list = new StringJoiner(",\n", "[\n", "\n  ]").setEmptyValue("[]");
         for (Group g : groups) list.add(String.format(Locale.ROOT, "    {\"uri\": \"%s\", \"center\": [%.3f, %.3f], \"radius\": %.1f}", g.uri, g.lon, g.lat, g.radius + 0.1));
-        write("manifest.json", ("{\n  \"version\": 2,\n  \"textures\": %s,\n  \"overview\": \"%s\",\n  \"groups\": %s\n}\n".formatted(textures, overview, list)).getBytes(StandardCharsets.UTF_8));
+        write("manifest.json", ("{\n  \"version\": 4,\n  \"textures\": %s,\n  \"overview\": \"%s\",\n  \"groups\": %s\n}\n".formatted(textures, overview, list)).getBytes(StandardCharsets.UTF_8));
     }
 
     private static String numbers(double[] values) {
         StringJoiner j = new StringJoiner(",", "[", "]");
-        for (double v : values) j.add(String.format(Locale.ROOT, "%.3f", v));
+        for (double v : values) j.add(String.format(Locale.ROOT, "%.9g", v));
         return j.toString();
     }
 

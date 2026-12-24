@@ -14,16 +14,17 @@ try {
   await page.waitForFunction(() => window.bteEarth?.world.cells.size > 0, null, {timeout: 20_000});
   await page.waitForTimeout(14_000);
   await page.screenshot({path: `${out}/live-before.png`});
-  const uris = () => page.evaluate(() => [...window.bteEarth.world.cells.values()].map(c => c.uri).sort().join());
-  const before = await uris();
+  /** Height of the highest block there, in metres. */
+  const height = () => page.evaluate(([lon, lat]) => window.bteEarth.world.getHeight({longitude: lon * Math.PI / 180, latitude: lat * Math.PI / 180}), [lon, lat]);
+  const before = await height();
   edit('tower');
   const start = Date.now();
-  while (await uris() === before) {
-    if (Date.now() - start > 60_000) throw new Error('The change did not arrive');
+  while (!(await height() > before + 20)) {
+    if (Date.now() - start > 60_000) throw new Error('The tower did not appear');
     await page.waitForTimeout(250);
   }
-  console.log(`change reached the open map after ${((Date.now() - start) / 1000).toFixed(1)} s`);
-  await page.waitForTimeout(13_000);
+  console.log(`the tower stood on the open map after ${((Date.now() - start) / 1000).toFixed(1)} s, ${(await height() - before).toFixed(0)} blocks high`);
+  await page.waitForTimeout(3000);
   await page.screenshot({path: `${out}/live-after.png`});
 } finally {
   edit('clear');

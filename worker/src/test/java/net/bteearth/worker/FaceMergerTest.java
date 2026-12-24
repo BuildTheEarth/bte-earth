@@ -2,6 +2,7 @@ package net.bteearth.worker;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,8 +19,8 @@ class FaceMergerTest {
         for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) merger.add(16, a, b, looks.id(look(1)));
         var out = new MeshBuffer();
         merger.emit(out);
-        assertEquals(1, out.quads);
-        assertEquals(256, area(out, 0), 0.6);
+        assertEquals(1, out.rects);
+        assertArrayEquals(new int[]{16, 0, 0, 16, 16}, Arrays.copyOf(out.rect, 5));
     }
 
     @Test
@@ -36,27 +37,14 @@ class FaceMergerTest {
         var out = new MeshBuffer();
         merger.emit(out);
         int[][] seen = new int[16][16];
-        for (int q = 0; q < out.quads; q++) {
-            float minX = 99, minZ = 99, maxX = -1, maxZ = -1;
-            for (int c = 0; c < 4; c++) {
-                // neighbours overlap a little on purpose
-                float x = Math.round(out.position[q * 12 + c * 3]), z = Math.round(out.position[q * 12 + c * 3 + 2]);
-                assertEquals(1, out.position[q * 12 + c * 3 + 1]);
-                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-                minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
-            }
-            for (int x = (int) minX; x < maxX; x++) for (int z = (int) minZ; z < maxZ; z++) {
-                assertEquals(0, seen[x][z], "covered twice");
-                seen[x][z] = out.texture[q];
+        for (int i = 0; i < out.rects; i++) {
+            int[] r = Arrays.copyOfRange(out.rect, i * 5, i * 5 + 5);
+            assertEquals(16, r[0]);
+            for (int a = r[1]; a < r[1] + r[3]; a++) for (int b = r[2]; b < r[2] + r[4]; b++) {
+                assertEquals(0, seen[a][b], "covered twice");
+                seen[a][b] = out.look[i].texture();
             }
         }
         assertArrayEquals(expected, seen);
-    }
-
-    private static double area(MeshBuffer m, int quad) {
-        float[] p = m.position;
-        int i = quad * 12;
-        double ux = p[i + 3] - p[i], uz = p[i + 5] - p[i + 2], vx = p[i + 9] - p[i], vz = p[i + 11] - p[i + 2];
-        return Math.abs(ux * vz - uz * vx);
     }
 }

@@ -100,18 +100,20 @@ class PipelineTest {
     /** Files reachable from the manifest. */
     private static Set<String> published(Path tiles) throws IOException {
         Set<String> out = new TreeSet<>();
-        var uri = java.util.regex.Pattern.compile("\"(?:uri|map|overview)\": ?\"(?:\\.\\./)?((?:groups|cells|tiles|maps|overview)[/.][^\"]+)\"");
+        var uri = java.util.regex.Pattern.compile("\"(?:uri|map|overview)\": ?\"((?:groups|cells|maps|overview)[/.][^\"]+)\"");
+        var tile = java.util.regex.Pattern.compile("\"([0-9a-f]{3})([0-9a-f]{17})\"");
         Deque<String> open = new ArrayDeque<>(List.of("manifest.json"));
         while (!open.isEmpty()) {
-            var m = uri.matcher(Files.readString(tiles.resolve(open.pop())));
-            while (m.find()) if (out.add(m.group(1)) && m.group(1).endsWith(".json")) open.add(m.group(1));
+            String text = Files.readString(tiles.resolve(open.pop()));
+            for (var m = uri.matcher(text); m.find(); ) if (out.add(m.group(1)) && m.group(1).endsWith(".json")) open.add(m.group(1));
+            for (var m = tile.matcher(text); m.find(); ) out.add("tiles/" + m.group(1) + "/" + m.group(1) + m.group(2) + ".tile");
         }
         for (String f : out) assertTrue(Files.exists(tiles.resolve(f)), f);
         return out;
     }
 
-    private static Set<String> glb(Set<String> files) {
-        return files.stream().filter(f -> f.endsWith(".glb")).collect(Collectors.toSet());
+    private static Set<String> tileFiles(Set<String> files) {
+        return files.stream().filter(f -> f.endsWith(".tile")).collect(Collectors.toSet());
     }
 
     /** What a direct conversion of the original world gives. */
@@ -119,7 +121,7 @@ class PipelineTest {
         Path out = Files.createTempDirectory(folder, "direct");
         BlockWorld world = new BlockWorld(world(), resources, false);
         new TilesetBuilder(world, new TileFiles(resources, out, u -> {})).build(world.regions(), 4);
-        return glb(published(out));
+        return tileFiles(published(out));
     }
 
     @Test
@@ -155,21 +157,21 @@ class PipelineTest {
                 return null;
             }));
             for (var j : jobs) j.get();
-            assertEquals(expected(), glb(published(folder.resolve("live"))));
+            assertEquals(expected(), tileFiles(published(folder.resolve("live"))));
 
             // one new house near a tile corner
-            Set<String> before = glb(published(folder.resolve("live")));
+            Set<String> before = tileFiles(published(folder.resolve("live")));
             house(250, 250, 50);
             blocks.write(world().resolve("region"));
             int sent = sync();
             assertTrue(sent >= 1 && sent <= 4, sent + " chunks sent");
             while (a.convertNext()) ;
-            Set<String> after = glb(published(folder.resolve("live")));
+            Set<String> after = tileFiles(published(folder.resolve("live")));
             assertEquals(expected(), after);
             assertNotEquals(before, after);
             var replaced = new HashSet<>(before);
             replaced.removeAll(after);
-            assertTrue(replaced.size() <= 13, replaced.size() + " tiles replaced"); // 4 + 4 + 4 + 1
+            assertTrue(replaced.size() <= 15, replaced.size() + " tiles replaced"); // 4 + 4 + 4 + 1 + 1 + 1
 
             // replaced files stay for open browsers, then go
             for (String f : before) assertTrue(Files.exists(folder.resolve("live").resolve(f)));
@@ -179,12 +181,12 @@ class PipelineTest {
                 Set<String> left = files.filter(Files::isRegularFile).map(f -> live.relativize(f).toString()).filter(f -> !f.startsWith("textures.") && !f.equals("manifest.json")).collect(Collectors.toSet());
                 assertEquals(published(live), left);
             }
-            assertEquals(after, glb(published(folder.resolve("live"))));
+            assertEquals(after, tileFiles(published(folder.resolve("live"))));
 
             // moving the world converts it all again, at the new place
             database.putWorld(database.findServer(token), "my world", 1024, 0, 0);
             while (a.convertNext()) ;
-            assertTrue(Collections.disjoint(after, glb(published(folder.resolve("live")))));
+            assertTrue(Collections.disjoint(after, tileFiles(published(folder.resolve("live")))));
 
             // a deleted region disappears from the map
             Files.delete(file);
@@ -225,7 +227,7 @@ class PipelineTest {
         for (Path f : Files.list(source.resolve("region")).toList()) only(Files.copy(f, region.resolve(f.getFileName())), keep);
         BlockWorld world = new BlockWorld(copy, resources, false);
         new TilesetBuilder(world, new TileFiles(resources, out, u -> {}), new TileFiles.Offset(offsetX, 0, 0)).build(world.regions(), 4);
-        return glb(published(out));
+        return tileFiles(published(out));
     }
 
     @Test
@@ -244,27 +246,27 @@ class PipelineTest {
         Path a = upload("team", token, blocks, 0, (x, z) -> true);
         try (LiveConverter converter = converter()) {
             while (converter.convertNext()) ;
-            assertEquals(direct(a, 0, (x, z) -> true), glb(published(folder.resolve("live"))));
+            assertEquals(direct(a, 0, (x, z) -> true), tileFiles(published(folder.resolve("live"))));
 
             Path b = upload("second", second, other, 512, (x, z) -> z < 29);
             while (converter.convertNext()) ;
             Set<String> expected = new TreeSet<>(direct(a, 0, (x, z) -> x < 16 || z >= 29));
             expected.addAll(direct(b, 512, (x, z) -> x >= 16 && z < 29));
-            assertEquals(expected, glb(published(folder.resolve("live"))));
+            assertEquals(expected, tileFiles(published(folder.resolve("live"))));
 
             // the border moves four chunks to the east
             database.setAreas(areas(new int[]{x0 - 100, z0 - 100, x0 + 612, z0 + 612}, new int[]{x0 + 320, z0 - 50, x0 + 562, z0 + 562}));
             while (converter.convertNext()) ;
             expected = new TreeSet<>(direct(a, 0, (x, z) -> x < 20 || z >= 29));
             expected.addAll(direct(b, 512, (x, z) -> x >= 20 && z < 29));
-            assertEquals(expected, glb(published(folder.resolve("live"))));
+            assertEquals(expected, tileFiles(published(folder.resolve("live"))));
 
             // team B moves its world away: team A is complete again
             database.putWorld(database.findServer(second), "world", 512 + 4096, 0, 0);
             while (converter.convertNext()) ;
             expected = new TreeSet<>(direct(a, 0, (x, z) -> true));
             expected.addAll(direct(b, 512 + 4096, (x, z) -> z < 29));
-            assertEquals(expected, glb(published(folder.resolve("live"))));
+            assertEquals(expected, tileFiles(published(folder.resolve("live"))));
         }
     }
 

@@ -48,9 +48,8 @@ const page = await text('/'), assets = [...page.matchAll(/(?:src|href)="(\/[^"]+
 const manifest = JSON.parse(await text('/tiles/manifest.json'));
 const listCells = async () => manifest.cells ?? (await Promise.all(manifest.groups.slice(0, 20).map(async g => JSON.parse(await text(`/tiles/${g.uri}`)).cells))).flat();
 const cells = (await listCells()).slice(0, 50), tiles = [];
-for (const c of cells) tiles.push(...(await text(`/tiles/${c.uri}`)).matchAll(/tiles\/[0-9a-f/]+\.glb/g).map(m => `/tiles/${m[0]}`));
-const elevation = fs.readdirSync(`${cacheDir}/elevation`).map(f => `/elevation/${f.replace('.png', '').replaceAll('_', '/')}`);
-const ground = fs.readdirSync(`${cacheDir}/ground`).flatMap(z => fs.readdirSync(`${cacheDir}/ground/${z}`).map(f => `/ground/${z}/${f.replace('.gz', '').replace('_', '/')}`));
+for (const c of cells) tiles.push(...(await text(`/tiles/${c.uri}`)).matchAll(/"([0-9a-f]{3})([0-9a-f]{17})"/g).map(m => `/tiles/tiles/${m[1]}/${m[1]}${m[2]}.tile`));
+const ground = fs.readdirSync(`${cacheDir}/land`).flatMap(z => fs.readdirSync(`${cacheDir}/land/${z}`).map(f => `/land/${z}/${f.replace('.gz', '').replace('_', '/')}`));
 const words = ['brus', 'gent', 'new york', 'par', 'lon', 'tokyo', 'grand', 'san', 'ber', '50.85, 4.35'];
 
 async function visit() {
@@ -67,7 +66,7 @@ async function visit() {
   await all([['page', '/'], ...assets.map(a => ['page', a])]);
   await get('manifest', '/tiles/manifest.json', etags);
   await all([['page', `/tiles/${manifest.textures.uri}`], ['page', `/tiles/${manifest.textures.names}`], ...manifest.overview ? [['page', `/tiles/${manifest.overview}`]] : [], ...(manifest.groups ?? []).slice(0, 2).map(g => ['cells', `/tiles/${g.uri}`]), ...cells.slice(0, 4).map(c => ['cells', `/tiles/${c.uri}`]),
-    ...Array.from({length: 30}, () => ['ground', pick(ground)]), ...Array.from({length: 30}, () => ['ground', pick(elevation)]), ...Array.from({length: 40}, () => ['builds', pick(tiles)])]);
+    ...Array.from({length: 30}, () => ['ground', pick(ground)]), ...Array.from({length: 40}, () => ['builds', pick(tiles)])]);
   if (until()) opened.push(performance.now() - start);
   const poll = async (every, job) => { while (await sleep(every), until()) await job(); };
   await Promise.all([

@@ -1,6 +1,8 @@
-// Draws the ground between the builds as Minecraft blocks, and prepares its heights. Runs outside the page's main thread.
+// Makes the ground between the builds out of Minecraft blocks, and unpacks the builds. Runs outside the page's main thread.
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
+import {readTile, type Mesh} from './mesh';
+import {buildGround, CELLS, makeLook, noise, smooth, type GroundTile, type Look} from './voxels';
 
 export interface Setup {
   textures: string;
@@ -9,13 +11,23 @@ export interface Setup {
   overview: string;
   groups: string[];
 }
-export type Request = {id: number; kind: 'setup'; setup: Setup} | {id: number; kind: 'image' | 'heights'; x: number; y: number; z: number; samples: number};
-export type Reply = {id: number; result?: ImageBitmap | Float32Array | null; error?: string};
+export type Job = {kind: 'setup'; setup: Setup}
+  /** Picture or heights for a map tile of the globe. */
+  | {kind: 'image' | 'heights'; x: number; y: number; z: number; samples: number}
+  /** Height of the ground at one place. */
+  | {kind: 'height'; lon: number; lat: number}
+  /** Blocks of a square of ground; x and z are block positions. */
+  | {kind: 'ground'; x: number; z: number; level: number}
+  /** A converted tile. */
+  | {kind: 'tile'; url: string};
+export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; tile: Mesh}
+export type Reply = {id: number; result?: Results[Job['kind']]; error?: string};
 
 const SIZE = 256;
-const ELEVATION_LEVEL = 14, COVER_LEVEL = 13;
-/** Under converted chunks the ground is lowered, so it never shows through them. */
-const SINK = 40;
+/** Deepest map tiles with heights and land cover. */
+const DEEPEST = 13;
+/** Near the camera, the globe is lowered so that it never shows through the blocks that are drawn on top of it. */
+const SINK = 40, SINK_LEVEL = 12, SMOOTH_LEVEL = 13;
 const CELL = 4096, TILE = 128, MAP = CELL / 8, GROUP = CELL * 32, VIEW = 16;
 /** Up to these levels a cell is one colour, or its small picture. Deeper ones use the exact outline and a large picture. */
 const FAR_LEVEL = 7, MIDDLE_LEVEL = 10;
@@ -49,15 +61,22 @@ async function pixels(url: string) {
   return context.getImageData(0, 0, image.width, image.height);
 }
 
-const elevation = remember(80, async key => {
-  const {data} = await pixels(`/elevation/${key}`), out = new Float32Array(SIZE * SIZE);
-  for (let i = 0; i < out.length; i++) out[i] = data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768;
-  return out;
+/** Heights in metres and land cover classes of one map tile. api/src/ground.ts describes the file. */
+interface Land {heights: Float32Array; cover: Uint8Array}
+const land = remember(60, async (key): Promise<Land> => {
+  const file = await (await get(`/land/${key}`)).arrayBuffer(), n = SIZE * SIZE, bytes = new Uint8Array(file), step = new DataView(file).getFloat32(0, true);
+  const steps = new Int32Array(n), heights = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = bytes[4 + i] << 8 | bytes[4 + n + i], x = i & 255;
+    const guess = i < SIZE ? x ? steps[i - 1] : 0 : x ? steps[i - 1] + steps[i - SIZE] - steps[i - SIZE - 1] : steps[i - SIZE];
+    steps[i] = guess + (v >> 1 ^ -(v & 1)) & 65535;
+    heights[i] = steps[i] * step - 500;
+  }
+  return {heights, cover: bytes.subarray(4 + 2 * n)};
 });
-const landCover = remember(80, async key => new Uint8Array(await (await get(`/ground/${key}`)).arrayBuffer()));
 
 /** Finds the source tile for a tile that may be deeper than the source goes. */
-function source(z: number, x: number, y: number, deepest: number) {
+function source(z: number, x: number, y: number, deepest = DEEPEST) {
   const shift = Math.max(0, z - deepest), n = 2 ** shift;
   return {key: `${z - shift}/${x >> shift}/${y >> shift}`, scale: 1 / n, left: (x % n) / n * SIZE, top: (y % n) / n * SIZE};
 }
@@ -82,6 +101,20 @@ class Cells {
 
   get empty() {
     return !this.squares.size;
+  }
+
+  /** Tests for the cells that touch a square. */
+  around(x: number, z: number, size: number): {covers: (x: number, z: number) => boolean}[] {
+    const near = new Set<Cell>();
+    for (const list of this.squares.values()) for (const c of list) if (c.x < x + size && c.x + CELL > x && c.z < z + size && c.z + CELL > z) near.add(c);
+    return [...near].map(({x: left, z: top, footprint}) => ({
+      covers(bx, bz) {
+        const dx = bx - left, dz = bz - top;
+        if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) return false;
+        const i = (dz >> 7) * 32 + (dx >> 7);
+        return !footprint || (footprint[i >> 3] >> (i & 7) & 1) === 1;
+      },
+    }));
   }
 
   /** The cell with converted chunks at this block, if any. */
@@ -185,12 +218,9 @@ function surface(height: number, cover: number, lon: number, lat: number) {
   return 0;
 }
 
-interface Block {texture: number; tint: number}
 interface Textures {
-  atlas: Uint32Array;
-  width: number;
-  columns: number;
-  average: Uint32Array;
+  /** Average colour of each texture. */
+  average: Promise<Uint32Array>;
   index: Record<string, number>;
   solid: number[];
   grass: number[];
@@ -198,21 +228,10 @@ interface Textures {
 }
 let textures: Textures | undefined;
 
-function block(name: string, tint = 0xFFFFFF): Block {
+function block(name: string, tint = 0xFFFFFF): Look {
   const i = textures!.index[name] ?? textures!.index['stone'] ?? 0;
-  return {texture: textures!.solid[i] ?? 0, tint};
+  return makeLook(textures!.solid[i] ?? 0, tint);
 }
-
-const noise = (x: number, y: number) => {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
-  h = Math.imul(h ^ h >>> 13, 1274126177);
-  return ((h ^ h >>> 16) >>> 0) / 4294967296;
-};
-/** Noise that changes gradually, over about one unit. */
-const smooth = (x: number, y: number) => {
-  const ix = Math.floor(x), iy = Math.floor(y), u = x - ix, v = y - iy, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
-  return (noise(ix, iy) * (1 - a) + noise(ix + 1, iy) * a) * (1 - b) + (noise(ix, iy + 1) * (1 - a) + noise(ix + 1, iy + 1) * a) * b;
-};
 
 /** Minecraft's cold, normal and warm water, blended so that the sea has no visible climate borders. */
 function waterTint(heat: number) {
@@ -228,11 +247,11 @@ function makePalette(heat: number) {
   const leaves = heat < 0.4 ? [block('spruce_leaves', 0x619961), block('spruce_leaves', 0x619961), block('birch_leaves', 0x80A755)]
     : heat > 0.95 ? [block('jungle_leaves', leafTint), block('jungle_leaves', leafTint), block('oak_leaves', leafTint)]
     : [block('oak_leaves', leafTint), block('dark_oak_leaves', leafTint), block('birch_leaves', 0x80A755)];
+  const under = {dirt: block('dirt'), grass: block('grass_block_side'), trunk: block(heat < 0.4 ? 'spruce_log' : 'oak_log'), plant: makeLook(t.index['short_grass'] ?? 0, biome(t.grass, 0.6))};
   return {
-    lush, dry, leaves,
+    lush, dry, leaves, under,
     moss: block('moss_block'), dirt: block('coarse_dirt'), podzol: block('podzol_top'), farmland: block('farmland_moist'), hay: block('hay_block_top'),
-    paving: [block('stone_bricks'), block('andesite'), block('smooth_stone'), block('gravel'), block('light_gray_concrete')],
-    roofs: [block('bricks'), block('deepslate_tiles'), block('terracotta')],
+    paving: block('andesite'), path: block('gravel'),
     sand: block('sand'), redSand: block('red_sand'), stone: block('stone'), gravel: block('gravel'), snow: block('snow'), ice: block('packed_ice'),
     water: block('water_still', waterTint(heat)), mud: block('mud'), mangrove: block('mangrove_leaves', 0x92C648),
   };
@@ -242,52 +261,70 @@ const palettes = new Map<number, ReturnType<typeof makePalette>>();
 /** Warmth from 0 (polar) to 1 (tropical), like Minecraft's biome temperature. */
 const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.0075 * lat * lat - 0.0065 * Math.max(0, height) + 5) / 30));
 
-/**
- * Chooses the block for a land cover class.
- * @param x, z  block position, used for patterns
- * @param slope height difference per block
- */
-function choose(cover: number, heat: number, lat: number, height: number, slope: number, x: number, z: number, far: boolean): Block {
+function paletteAt(heat: number) {
   const step = Math.round(heat * 40);
   let p = palettes.get(step);
   if (!p) palettes.set(step, p = makePalette(step / 40));
-  const n = noise(x, z), patch = smooth(x / 11, z / 11);
-  if (cover === 0) cover = height <= 0 ? WATER : Math.abs(lat) > 60 ? SNOW : height < 3 ? BARE : GRASS;
-  if (slope > 1.1 && cover !== WATER && cover !== BUILT) return cover === SNOW && n < 0.5 ? p.snow : n < 0.8 ? p.stone : p.gravel;
+  return p;
+}
+
+/** Land cover where the map has none: the sea, the far north and small islands. */
+const known = (cover: number, height: number, lat: number) => cover || (height <= 0 ? WATER : Math.abs(lat) > 60 ? SNOW : height < 3 ? BARE : GRASS);
+
+/** Whether the trees of a forest leave a gap here. */
+const gap = (x: number, z: number) => smooth(x / 9, z / 9) < 0.22;
+
+/**
+ * Chooses the block for a land cover class. Everything changes in patches, because single blocks that differ look like noise from a distance.
+ * @param x, z  block position, used for patterns
+ * @param slope height difference per block
+ * @param grain how much larger than usual the patterns are; far away, small ones would only flicker
+ */
+function choose(p: ReturnType<typeof makePalette>, cover: number, heat: number, height: number, slope: number, x: number, z: number, grain = 1): Look {
+  // from space there are no patches, only the main colour of each landscape
+  const space = grain === Infinity, patch = space ? 0.6 : smooth(x / 23 / grain, z / 23 / grain);
+  if (slope > 1 && cover !== WATER && cover !== BUILT && cover !== TREES) return cover === SNOW && patch < 0.5 ? p.snow : p.stone;
   switch (cover) {
-    case TREES: {
-      if (smooth(x / 5, z / 5) < 0.3) return heat < 0.4 && n < 0.4 ? p.podzol : p.lush;
-      return p.leaves[Math.min(2, Math.floor(noise(Math.floor(x / 6 + patch), Math.floor(z / 6 + patch)) * 3))];
-    }
-    case SHRUBS: return patch > 0.68 ? p.leaves[0] : patch < 0.25 ? p.dirt : p.dry;
-    case GRASS: return n < 0.02 ? p.dirt : p.lush;
+    case TREES: return heat < 0.4 && patch < 0.4 ? p.podzol : p.lush;
+    case SHRUBS: return patch > 0.72 ? p.moss : patch < 0.2 ? p.dirt : p.dry;
+    case GRASS: return patch < 0.12 ? p.dry : p.lush;
     case CROPS: {
-      if (far) return n < 0.12 ? p.hay : n < 0.2 ? p.dirt : n < 0.5 ? p.moss : p.lush;
+      if (space) return p.dry;
       // fields: long rectangles with different crops
       const f = noise(Math.floor(x / 90), Math.floor(z / 60));
-      if (((x % 90) + 90) % 90 < 2 || ((z % 60) + 60) % 60 < 2) return p.lush;
-      return f < 0.3 ? (z & 7) === 0 ? p.dirt : p.farmland : f < 0.42 ? p.hay : f < 0.6 ? p.moss : p.lush;
+      return f < 0.2 ? p.farmland : f < 0.35 ? p.hay : f < 0.55 ? p.moss : f < 0.75 ? p.dry : p.lush;
     }
-    case BUILT: {
-      // blocks of houses with streets between them, bent so that they do not form a grid
-      const u = x + smooth(x / 90, z / 90) * 28, v = z + smooth(z / 90 + 50, x / 90) * 28;
-      const k = noise(Math.floor(u / 16), Math.floor(v / 22));
-      if (((u % 16) + 16) % 16 < 4 || ((v % 22) + 22) % 22 < 4) return p.paving[4];
-      if (far) return p.paving[k < 0.5 ? 0 : 1];
-      return k < 0.3 ? p.roofs[Math.floor(k / 0.1)] : k < 0.6 ? p.lush : p.paving[Math.floor((k - 0.6) / 0.4 * 4.99)];
-    }
-    case BARE: return heat > 0.62 ? (patch > 0.9 ? p.redSand : p.sand) : height < 6 ? p.sand : n < 0.35 ? p.gravel : p.stone;
-    case SNOW: return n < 0.03 ? p.ice : p.snow;
-    case WETLAND: return patch < 0.35 ? p.water : patch < 0.5 ? p.mud : p.lush;
-    case MANGROVES: return patch < 0.3 ? p.water : patch < 0.4 ? p.mud : p.mangrove;
+    // towns that nobody has built yet: plain ground, ready to be built on
+    case BUILT: return patch < 0.2 ? p.paving : patch < 0.3 ? p.path : p.lush;
+    case BARE: return heat > 0.62 ? (patch > 0.9 ? p.redSand : p.sand) : height < 6 ? p.sand : patch < 0.3 ? p.gravel : p.stone;
+    case SNOW: return patch < 0.08 ? p.ice : p.snow;
+    case WETLAND: return patch < 0.3 ? p.water : patch < 0.45 ? p.mud : p.lush;
+    case MANGROVES: return patch < 0.25 ? p.water : patch < 0.4 ? p.mud : p.mangrove;
     case MOSS: return patch < 0.4 ? p.stone : p.moss;
     default: return p.water;
   }
 }
 
+let texturesUri = '';
+/** Done when everything is known that drawing needs. */
+let prepared: Promise<void> = new Promise(() => {});
 async function setup(s: Setup) {
-  const [image, names, colors] = await Promise.all([pixels(`/tiles/${s.textures}`), get(`/tiles/${s.names}`).then(r => r.json()), readOverview(s.overview)]);
-  const atlas = new Uint32Array(image.data.buffer), rows = image.height / 16, average = new Uint32Array(rows * s.columns);
+  const [colors] = await Promise.all([readOverview(s.overview), texturesUri === s.textures || readTextures(s)]);
+  texturesUri = s.textures;
+  overview = colors;
+  groups = new Map(s.groups.map(uri => [/groups\/(-?\d+)_(-?\d+)\./.exec(uri)!.slice(1).join(), uri]));
+}
+
+async function readTextures(s: Setup) {
+  const names = await get(`/tiles/${s.names}`).then(r => r.json());
+  let average: Promise<Uint32Array> | undefined;
+  textures = {...names, get average() { return average ??= averages(s); }};
+  palettes.clear();
+}
+
+/** Only pictures need these, which come last. */
+async function averages(s: Setup) {
+  const image = await pixels(`/tiles/${s.textures}`), atlas = new Uint32Array(image.data.buffer), average = new Uint32Array(image.height / 16 * s.columns);
   for (let i = 0; i < average.length; i++) {
     let r = 0, g = 0, b = 0;
     for (let k = 0; k < 256; k++) {
@@ -298,29 +335,134 @@ async function setup(s: Setup) {
     }
     average[i] = r >> 8 | g >> 8 << 8 | b >> 8 << 16;
   }
-  textures = {atlas, width: image.width, columns: s.columns, average, ...names};
-  palettes.clear();
-  overview = colors;
-  groups = new Map(s.groups.map(uri => [/groups\/(-?\d+)_(-?\d+)\./.exec(uri)!.slice(1).join(), uri]));
+  return average;
 }
 
 // ---------------------------------------------------------------- output
 
 async function heights(z: number, x: number, y: number, samples: number): Promise<Float32Array> {
-  const h = source(z, x, y, ELEVATION_LEVEL), k = source(z, x, y, COVER_LEVEL);
-  const locate = blockGrid(z, x, y), at = new Float64Array(2), out = new Float32Array(samples * samples);
-  // seen from so far away that the overview is used, nothing can show through
-  const [elevations, covers, cells] = await Promise.all([elevation(h.key), landCover(k.key), z <= FAR_LEVEL ? NOTHING : cellsIn(z, locate)]);
-  const lat = latOf(z, y + 0.5), spacing = 40075017 / 2 ** z / samples * Math.cos(lat * Math.PI / 180), margin = spacing < TILE ? spacing : 0;
+  const s = source(z, x, y), {heights: h, cover} = await land(s.key), out = new Float32Array(samples * samples);
   for (let r = 0; r < samples; r++) for (let c = 0; c < samples; c++) {
-    const fx = c / (samples - 1), fy = r / (samples - 1);
-    const height = surface(sample(elevations, h.left + fx * h.scale * SIZE, h.top + fy * h.scale * SIZE),
-      covers[Math.min(255, Math.floor(k.top + fy * k.scale * SIZE)) * SIZE + Math.min(255, Math.floor(k.left + fx * k.scale * SIZE))], lonOf(z, x + fx), latOf(z, y + fy));
-    const hidden = !cells.empty && locate(fx, fy, at) && cells.at(at[0], at[1])
-      && (!margin || cells.at(at[0] - margin, at[1]) && cells.at(at[0] + margin, at[1]) && cells.at(at[0], at[1] - margin) && cells.at(at[0], at[1] + margin));
-    out[r * samples + c] = hidden ? height - SINK : height;
+    const fx = c / (samples - 1), fy = r / (samples - 1), px = s.left + fx * s.scale * SIZE, py = s.top + fy * s.scale * SIZE;
+    out[r * samples + c] = surface(sample(h, px, py), cover[Math.min(255, Math.floor(py)) * SIZE + Math.min(255, Math.floor(px))], lonOf(z, x + fx), latOf(z, y + fy));
   }
-  return out;
+  if (z < SINK_LEVEL) return out;
+  if (z < SMOOTH_LEVEL) return out.map(v => v - SINK);
+  // the lowest point around, so that no ridge between two samples sticks out of the blocks
+  return out.map((_, i) => {
+    let low = Infinity;
+    for (let r = Math.max(0, Math.floor(i / samples) - 1); r <= Math.min(samples - 1, Math.floor(i / samples) + 1); r++)
+      for (let c = Math.max(0, i % samples - 1); c <= Math.min(samples - 1, i % samples + 1); c++) low = Math.min(low, out[r * samples + c]);
+    return low - SINK;
+  });
+}
+
+async function heightAt(lon: number, lat: number): Promise<number> {
+  const z = 12, gx = (lon + 180) / 360 * 2 ** z, gy = mercator(lat) * 2 ** z, x = Math.floor(gx), y = Math.floor(gy);
+  if (y < 0 || y >= 2 ** z) return 0; // next to the poles
+  const {heights: h, cover} = await land(`${z}/${x}/${y}`), px = (gx - x) * SIZE, py = (gy - y) * SIZE;
+  return surface(sample(h, px, py), cover[Math.floor(py) * SIZE + Math.floor(px)], lon, lat);
+}
+
+/** Position from north to south on the map, from 0 to 1. */
+const mercator = (lat: number) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
+
+/** A square of ground as blocks, with holes where the builds are. */
+async function ground(x0: number, z0: number, level: number): Promise<GroundTile | null> {
+  const cell = 2 ** level, size = CELLS * cell, z = level > 3 ? DEEPEST - 1 : DEEPEST, scale = 2 ** z * SIZE, margin = 6 * cell;
+  // positions on the map: some are exact, the ones between are filled in
+  const G = 8, step = (size + 2 * margin) / G, grid = new Float64Array((G + 1) ** 2 * 3);
+  let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
+  for (let r = 0; r <= G; r++) for (let c = 0; c <= G; c++) {
+    const i = (r * (G + 1) + c) * 3, x = x0 - margin + c * step, y = z0 - margin + r * step;
+    let geo;
+    try {
+      geo = BTE_PROJECTION.toGeo({x, y});
+      const back = BTE_PROJECTION.fromGeo(geo);
+      if (Math.abs(back.x - x) + Math.abs(back.y - y) > 10) return null;
+    } catch {
+      return null; // the projection has a cut here
+    }
+    grid[i] = (geo.lon + 180) / 360 * scale;
+    grid[i + 1] = mercator(geo.lat) * scale;
+    grid[i + 2] = geo.lat;
+    west = Math.min(west, grid[i]);
+    east = Math.max(east, grid[i]);
+    north = Math.min(north, grid[i + 1]);
+    south = Math.max(south, grid[i + 1]);
+  }
+  if (!(east - west < 4 * SIZE && south - north < 4 * SIZE) || north < 8 || south > scale - 8) return null;
+
+  // the part of the map that is needed, from as many files as it takes
+  const reach = 6, left = Math.floor(west) - reach, top = Math.floor(north) - reach, width = Math.ceil(east) + reach - left, height = Math.ceil(south) + reach - top;
+  const h = new Float32Array(width * height), covers = new Uint8Array(width * height), jobs: Promise<void>[] = [];
+  for (let ty = top >> 8; ty <= top + height - 1 >> 8; ty++) for (let tx = left >> 8; tx <= left + width - 1 >> 8; tx++) jobs.push(land(`${z}/${(tx + 2 ** z) % 2 ** z}/${ty}`).then(t => {
+    for (let y = Math.max(top, ty * SIZE); y < Math.min(top + height, (ty + 1) * SIZE); y++) {
+      const a = Math.max(left, tx * SIZE), b = Math.min(left + width, (tx + 1) * SIZE), from = (y - ty * SIZE) * SIZE + a - tx * SIZE, to = (y - top) * width + a - left;
+      h.set(t.heights.subarray(from, from + b - a), to);
+      covers.set(t.cover.subarray(from, from + b - a), to);
+    }
+  }));
+  const near = new Set<string>();
+  for (let x = x0 - margin - CELL; x <= x0 + size + margin + CELL; x += CELL) for (let y = z0 - margin - CELL; y <= z0 + size + margin + CELL; y += CELL) near.add(square(x, y, GROUP));
+  const [found] = await Promise.all([Promise.all([...near].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!))), ...jobs]);
+  // only the ones that touch this square, because every column looks through them
+  const cells = found.flatMap(g => g.around(x0 - margin, z0 - margin, size + 2 * margin));
+
+  // lakes and rivers are smooth, although the measured heights are not
+  const calm = new Float32Array(h);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (covers[i] !== WATER) continue;
+    let sum = 0, n = 0;
+    for (let v = Math.max(0, y - 3); v <= Math.min(height - 1, y + 3); v++) for (let u = Math.max(0, x - 3); u <= Math.min(width - 1, x + 3); u++) if (covers[v * width + u] === WATER) {
+      sum += h[v * width + u];
+      n++;
+    }
+    calm[i] = sum / n - 1;
+  }
+  const at = (px: number, py: number) => {
+    const u = px - 0.5, v = py - 0.5, c = Math.floor(u), r = Math.floor(v), a = u - c, b = v - r, i = r * width + c;
+    return (calm[i] * (1 - a) + calm[i + 1] * a) * (1 - b) + (calm[i + width] * (1 - a) + calm[i + width + 1] * a) * b;
+  };
+  const metres = 40075017 / scale * Math.cos(grid[(G / 2 * (G + 1) + G / 2) * 3 + 2] * Math.PI / 180), pixel = Math.max(1, cell / metres);
+  const grain = Math.max(1, cell / 4), fine = level < 3 ? 2 : 0, lights = level < 3 ? 16 : 8;
+  const lon = (px: number) => (px + left) / scale * 360 - 180;
+
+  /** Land cover at a pixel. Far away, a single different spot takes the look of its surroundings. */
+  const coverAt = (px: number, py: number) => {
+    const at = (dx: number, dy: number) => covers[Math.floor(py + dy) * width + Math.floor(px + dx)], own = at(0, 0);
+    if (level < 3) return own;
+    const s = pixel, [a, b, c, d] = [at(-s, 0), at(s, 0), at(0, -s), at(0, s)];
+    return a === b && (a === c || a === d) || a === c && a === d ? a : b === c && b === d ? b : own;
+  };
+
+  return buildGround(x0, z0, level, (x, y, out) => {
+    for (const c of cells) if (c.covers(x, y)) return false;
+    const fx = (x - x0 + margin) / step, fy = (y - z0 + margin) / step, c = Math.min(G - 1, Math.floor(fx)), r = Math.min(G - 1, Math.floor(fy)), a = fx - c, b = fy - r, i = (r * (G + 1) + c) * 3, j = i + (G + 1) * 3;
+    const mix = (k: number) => (grid[i + k] * (1 - a) + grid[i + 3 + k] * a) * (1 - b) + (grid[j + k] * (1 - a) + grid[j + 3 + k] * a) * b;
+    const px = mix(0) - left, py = mix(1) - top, lat = mix(2);
+    // rough up the straight 10 m edges of the land cover
+    let raw = coverAt(px, py);
+    if (fine && (coverAt(px - fine / 2, py - fine / 2) !== raw || coverAt(px + fine / 2, py - fine / 2) !== raw || coverAt(px - fine / 2, py + fine / 2) !== raw || coverAt(px + fine / 2, py + fine / 2) !== raw))
+      raw = coverAt(px + (smooth(x / 9, y / 9) - 0.5) * fine, py + (smooth(y / 9 + 99, x / 9) - 0.5) * fine);
+    const metresUp = at(px, py), e = at(px + pixel, py) - metresUp, s = at(px, py + pixel) - metresUp, reach = metres * pixel;
+    const cover = known(raw, metresUp, lat), wet = cover === WATER, heat = heatAt(lat, metresUp), p = paletteAt(heat), slope = wet ? 0 : Math.hypot(e, s) / reach;
+    const block = choose(p, cover, heat, metresUp, slope, x, y, grain), tree = cover === TREES && (level > 2 || !gap(x, y)) && slope < 1.6;
+    const green = block === p.lush || block === p.dry || block === p.podzol;
+    // hills are lit from the north-west, in steps so that faces can still be merged
+    const light = wet ? 1 : Math.round(Math.max(0.7, Math.min(1.12, 1 + (e + s) / reach * 0.5)) * lights) / lights;
+    out.height = surface(metresUp, cover, lon(px), lat);
+    out.top = block;
+    out.light = light;
+    out.water = block === p.water;
+    out.side = green && level < 2 ? p.under.grass : block;
+    out.below = green && level < 2 ? p.under.dirt : block;
+    out.tree = tree ? p.leaves[Math.floor(smooth(x / 40 / grain, y / 40 / grain) * 2.99)] : undefined;
+    out.trunk = p.under.trunk;
+    out.plant = !level && green && slope < 0.8 && noise(Math.floor(x) + 7, Math.floor(y)) < 0.05 * smooth(x / 15, y / 15) ? p.under.plant : undefined;
+    return true;
+  });
 }
 
 /** Height between pixels. */
@@ -330,14 +472,10 @@ function sample(h: Float32Array, x: number, y: number) {
 }
 
 async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
-  const h = source(z, x, y, ELEVATION_LEVEL), k = source(z, x, y, COVER_LEVEL), t = textures!;
-  const locate = blockGrid(z, x, y), at = new Float64Array(2);
-  const [elevations, covers, cells] = await Promise.all([elevation(h.key), landCover(k.key), cellsIn(z, locate)]);
+  const k = source(z, x, y), average = await textures!.average, locate = blockGrid(z, x, y), at = new Float64Array(2);
+  const [{heights: elevations, cover: covers}, cells] = await Promise.all([land(k.key), cellsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
-  const midLat = latOf(z, y + 0.5);
-  const metres = 40075017 / 2 ** z / SIZE * Math.cos(midLat * Math.PI / 180), textured = metres < 0.75;
-  // pixels per block side decide how fine the texture is drawn, so that it does not flicker
-  const detail = Math.max(1, Math.min(16, 2 ** Math.round(Math.log2(1 / metres))));
+  const metres = 40075017 / 2 ** z / SIZE * Math.cos(latOf(z, y + 0.5) * Math.PI / 180);
 
   // top views of the converted worlds in this tile
   const views = new Map<Cell, Uint32Array>(), present = new Set<Cell>();
@@ -358,65 +496,28 @@ async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
     return color && (0xFF000000 | color);
   };
 
-  const heightAt = (px: number, py: number) => sample(elevations, h.left + px * h.scale, h.top + py * h.scale);
-  // block directions on the tile, in pixels per block, to look up the height of neighbouring blocks
-  let ux = 0, uy = 0, vx = 0, vy = 0;
-  if (textured && locate(0.5, 0.5, at)) {
-    const x0 = at[0], z0 = at[1];
-    locate(0.5 + 1 / 16, 0.5, at);
-    const ax = (at[0] - x0) / 16, az = (at[1] - z0) / 16;
-    locate(0.5, 0.5 + 1 / 16, at);
-    const bx = (at[0] - x0) / 16, bz = (at[1] - z0) / 16, d = ax * bz - bx * az;
-    ux = bz / d;
-    uy = -az / d;
-    vx = -bx / d;
-    vy = ax / d;
-  }
-
   for (let r = 0; r < SIZE; r++) {
     const lat = latOf(z, y + (r + 0.5) / SIZE);
     for (let c = 0; c < SIZE; c++) {
-      const i = r * SIZE + c, known = locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at);
-      const wx = known ? at[0] : (x * SIZE + c) * metres, wz = known ? at[1] : (y * SIZE + r) * metres;
-      if (known && !cells.empty) {
+      const i = r * SIZE + c, inside = locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at);
+      const wx = inside ? at[0] : (x * SIZE + c) * metres, wz = inside ? at[1] : (y * SIZE + r) * metres;
+      if (inside && !cells.empty) {
         const color = built(wx, wz);
         if (color) {
           out[i] = color;
           continue;
         }
       }
-      const bx = Math.floor(wx), bz = Math.floor(wz), fx = wx - bx, fz = wz - bz;
-      // centre of this pixel's block, so that a whole block gets one look
-      const cx = textured ? c + 0.5 + (0.5 - fx) * ux + (0.5 - fz) * vx : c + 0.5, cy = textured ? r + 0.5 + (0.5 - fx) * uy + (0.5 - fz) * vy : r + 0.5;
-      // rough up the straight 10 m edges of the land cover
-      const jitter = 0.9 * (SIZE / 2 ** Math.max(8, 8 + z - COVER_LEVEL) / k.scale / SIZE);
-      const kx = Math.floor(k.left + cx * k.scale + (smooth(bx / 4, bz / 4) - 0.5) * jitter), ky = Math.floor(k.top + cy * k.scale + (smooth(bz / 4 + 99, bx / 4) - 0.5) * jitter);
-      const cover = covers[Math.max(0, Math.min(255, ky)) * SIZE + Math.max(0, Math.min(255, kx))];
-      const height = heightAt(cx, cy), span = Math.max(1, 1 / h.scale) , reach = metres * span;
-      const east = heightAt(cx + span, cy) - height, south = heightAt(cx, cy + span) - height;
-      const wet = cover === WATER || cover === 0 && height <= 0;
+      const px = k.left + (c + 0.5) * k.scale, py = k.top + (r + 0.5) * k.scale, height = sample(elevations, px, py);
+      const cover = known(covers[Math.floor(py) * SIZE + Math.floor(px)], height, lat), wet = cover === WATER, reach = metres;
+      const east = sample(elevations, px + 1, py) - height, south = sample(elevations, px, py + 1) - height, heat = heatAt(lat, height), p = paletteAt(heat);
       // far away, one pixel covers many blocks: use the scale of the picture for the patterns
-      const s = Math.max(1, metres / 2), b = choose(cover, heatAt(lat, height), lat, height, wet || metres > 200 ? 0 : Math.hypot(east, south) / reach, Math.floor(bx / s), Math.floor(bz / s), metres > 12);
-      let light = 1;
-      let color: number;
-      if (textured) {
-        const q = 16 / detail, tx = Math.floor(fx * detail) * q + (q >> 1), tz = Math.floor(fz * detail) * q + (q >> 1);
-        color = detail < 3 ? t.average[b.texture] : t.atlas[(Math.floor(b.texture / t.columns) * 16 + tz) * t.width + b.texture % t.columns * 16 + tx];
-        if (!wet) {
-          // Minecraft darkens the foot of a step; this shows where the ground goes up one block
-          const level = Math.floor(height), near = 0.3;
-          const higher = (dx: number, dz: number) => Math.floor(heightAt(cx + dx * ux + dz * vx, cy + dx * uy + dz * vy)) > level;
-          if (fx < near && higher(-1, 0)) light *= 0.65 + fx / near * 0.35;
-          if (fx > 1 - near && higher(1, 0)) light *= 0.65 + (1 - fx) / near * 0.35;
-          if (fz < near && higher(0, -1)) light *= 0.65 + fz / near * 0.35;
-          if (fz > 1 - near && higher(0, 1)) light *= 0.65 + (1 - fz) / near * 0.35;
-        }
-      } else {
-        color = t.average[b.texture];
-        light = 0.94 + noise(bx, bz) * 0.12;
-      }
+      const s = Math.max(1, metres / 8), space = metres > 150, bx = Math.floor(wx / s), bz = Math.floor(wz / s);
+      const slope = wet || metres > 200 ? 0 : Math.hypot(east, south) / reach;
+      const b = cover === TREES && !gap(bx, bz) ? p.leaves[space ? 0 : Math.floor(smooth(bx / 40, bz / 40) * 2.99)] : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
       // hills are lit from the north-west, stronger from far away so that mountains stand out
-      if (!wet) light *= Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
+      const light = wet ? 1 : Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
+      const color = average[b.texture];
       const red = Math.min(255, (color & 255) * (b.tint >> 16 & 255) / 255 * light), green = Math.min(255, (color >> 8 & 255) * (b.tint >> 8 & 255) / 255 * light), blue = Math.min(255, (color >> 16 & 255) * (b.tint & 255) / 255 * light);
       out[i] = 0xFF000000 | blue << 16 | green << 8 | red;
     }
@@ -425,17 +526,41 @@ async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
   return createImageBitmap(data, {imageOrientation: 'flipY'});
 }
 
-self.onmessage = async ({data: q}: MessageEvent<Request>) => {
-  const reply = (r: Reply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(r, transfer);
-  try {
-    if (q.kind === 'setup') {
-      await setup(q.setup);
-      reply({id: q.id, result: null});
-    } else {
-      const result = q.kind === 'image' ? await image(q.z, q.x, q.y) : await heights(q.z, q.x, q.y, q.samples);
-      reply({id: q.id, result}, [result instanceof Float32Array ? result.buffer : result]);
+async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
+  switch (job.kind) {
+    case 'setup': {
+      const next = setup(job.setup);
+      if (!texturesUri) prepared = next;
+      await next;
+      return [null, []];
     }
+    case 'height': return [await heightAt(job.lon, job.lat), []];
+    case 'image': {
+      await prepared;
+      const picture = await image(job.z, job.x, job.y);
+      return [picture, [picture]];
+    }
+    case 'heights': {
+      const result = await heights(job.z, job.x, job.y, job.samples);
+      return [result, [result.buffer]];
+    }
+    case 'ground': {
+      await prepared;
+      const result = await ground(job.x, job.z, job.level);
+      return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []];
+    }
+    case 'tile': {
+      const mesh = readTile(await (await get(job.url)).arrayBuffer());
+      return [mesh, [mesh.rects, mesh.quads]];
+    }
+  }
+}
+
+self.onmessage = async ({data: {id, job}}: MessageEvent<{id: number; job: Job}>) => {
+  try {
+    const [result, transfer] = await run(job);
+    (self as unknown as Worker).postMessage({id, result} satisfies Reply, transfer);
   } catch (error) {
-    reply({id: q.id, error: String(error)});
+    self.postMessage({id, error: String(error)} satisfies Reply);
   }
 };
