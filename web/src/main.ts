@@ -2,6 +2,7 @@ import {Cartesian2, Cartesian3, Cartographic, Color, Credit, IntersectionTests, 
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import '@fontsource-variable/rubik';
 import './style.css';
+import {BordersLayer} from './borders';
 import {seconds, setUpControls} from './controls';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
@@ -54,6 +55,8 @@ function goTo(v: number[], duration: number) {
 }
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
+const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? false);
+layers.push(borders);
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 layers.push(players);
 const world = new MinecraftWorld(scene);
@@ -162,7 +165,7 @@ layers.forEach(l => l.update());
 const ground = new Ground(viewer);
 let groundTime = 0;
 const quality = new Quality(viewer, world);
-setUpLoadingBar(() => world.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
+setUpLoadingBar(() => world.waiting() + borders.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
 async function refresh() {
   try {
     const manifest = await world.refresh();
@@ -197,4 +200,4 @@ if (shared) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, players, card, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, borders, players, card, quality, goTo}});

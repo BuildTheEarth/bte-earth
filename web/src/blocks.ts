@@ -11,10 +11,13 @@ export type Clip = readonly [number, number, number, number];
 
 const COMMON = `
 uniform vec3 u_east, u_up, u_south, u_twist;
+uniform vec3 u_grow;
 out vec2 v_uv;
 flat out vec3 v_color;
 flat out int v_layer;
 void place(vec3 p) {
+  // starts in the shape of the coarser blocks that it replaces and grows into its own
+  if (u_grow.z < 1.0) p = mix(floor(p / u_grow.xyx + 0.5) * u_grow.xyx, p, u_grow.z);
   gl_Position = czm_modelViewProjection * vec4(u_east * p.x + u_up * p.y + u_south * p.z + u_twist * p.x * p.z, 1.0);
 }`;
 
@@ -268,6 +271,8 @@ export class GpuTile {
 export class Item {
   /** How far the change is, and whether this appears (1), disappears (-1) or just stays (0). */
   readonly fade = new Cartesian2(1, 0);
+  /** Size of the coarser blocks whose shape it has, in cells and vertical units, and how much of its own shape it has. */
+  readonly grow = new Cartesian3(1, 1, 1);
   private commands: {command: any; kind: number; part: 'sides' | 'top' | 'all' | 'quads'}[] = [];
   private readonly sphere: BoundingSphere;
   private readonly clip: Cartesian4;
@@ -289,7 +294,7 @@ export class Item {
         pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : shared!.solid,
         uniformMap: {
           u_east: () => axes[0], u_up: () => axes[1], u_south: () => axes[2], u_twist: () => axes[3], u_clip: () => this.clip, u_size: () => size,
-          u_blocks: () => look.blocks, u_fade: () => this.fade, u_cutoff: () => cutoff, u_haze: () => look.haze, u_thin: () => look.thin,
+          u_blocks: () => look.blocks, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_haze: () => look.haze, u_thin: () => look.thin,
         },
       });
       this.commands.push({command, kind, part});
