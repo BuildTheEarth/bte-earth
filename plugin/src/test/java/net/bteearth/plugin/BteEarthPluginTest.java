@@ -4,8 +4,10 @@ import com.sun.net.httpserver.HttpServer;
 import net.bteearth.sync.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
+import org.bukkit.GameMode;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.net.InetSocketAddress;
 import java.nio.file.*;
@@ -50,6 +52,50 @@ class BteEarthPluginTest {
         admin.setOp(true);
         admin.performCommand("bteearth");
         assertEquals("BTE Earth is not syncing. See the server log.", admin.nextMessage());
+    }
+
+    @Test
+    void showsPlayersLateAndOnlyIfTheyMayBeSeen() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        var plugin = MockBukkit.load(BteEarthPlugin.class);
+        var world = server.addSimpleWorld("world");
+        var lobby = server.addSimpleWorld("lobby");
+        var uploader = new HttpUploader("http://127.0.0.1:" + map.getAddress().getPort(), "token", new RateLimiter(0));
+        var reporter = new PlayerReporter(plugin, Set.of("world"), uploader, 10);
+        reporter.start();
+        var player = new PlayerMock(server, "Builder") {
+            @Override
+            public boolean isVisibleByDefault() {
+                return true; // not in MockBukkit
+            }
+        };
+        server.addPlayer(player);
+        player.teleport(new org.bukkit.Location(world, 1.26, 70, -3));
+        server.getScheduler().performTicks(50);
+        assertTrue(player.nextMessage().contains("/bteearth hide"));
+
+        long now = System.currentTimeMillis();
+        assertEquals(0, reporter.due(now).size(), "too early");
+        assertEquals("[{\"name\":\"Builder\",\"skin\":\"\",\"world\":\"world\",\"x\":1.3,\"y\":70.0,\"z\":-3.0}]", reporter.due(now + 11_000).toString());
+
+        List<Runnable> hiding = List.of(() -> reporter.setHidden(player, true), () -> player.setGameMode(GameMode.SPECTATOR),
+                () -> player.setInvisible(true), () -> player.setMetadata("vanished", new org.bukkit.metadata.FixedMetadataValue(plugin, true)), () -> player.teleport(lobby.getSpawnLocation()));
+        for (Runnable hide : hiding) {
+            hide.run();
+            server.getScheduler().performTicks(50);
+            assertEquals(0, reporter.due(now + 60_000).size());
+            reporter.setHidden(player, false);
+            player.setGameMode(GameMode.CREATIVE);
+            player.setInvisible(false);
+            player.removeMetadata("vanished", plugin);
+            player.teleport(world.getSpawnLocation());
+            server.getScheduler().performTicks(50);
+            assertEquals(1, reporter.due(now + 60_000).size());
+        }
+        player.disconnect();
+        assertEquals(0, reporter.due(now + 60_000).size());
+        assertNull(player.nextMessage(), "told only once");
+        reporter.stop();
     }
 
     @Test

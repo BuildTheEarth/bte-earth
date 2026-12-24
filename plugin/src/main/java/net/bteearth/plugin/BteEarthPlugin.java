@@ -6,6 +6,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -14,11 +15,12 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Collects the settings on the main thread, then leaves all work to one background thread.
- * That thread only reads saved files and never touches the running game.
+ * Collects the settings on the main thread, then leaves the world to one background thread.
+ * That thread only reads saved files and never touches the running game. PlayerReporter handles players.
  */
 public class BteEarthPlugin extends JavaPlugin {
     private SyncThread thread;
+    private PlayerReporter players;
 
     @Override
     public void onEnable() {
@@ -33,6 +35,8 @@ public class BteEarthPlugin extends JavaPlugin {
     }
 
     private void stop() {
+        if (players != null) players.stop();
+        players = null;
         if (thread == null) return;
         thread.shutDown();
         thread = null;
@@ -73,6 +77,12 @@ public class BteEarthPlugin extends JavaPlugin {
             thread = new SyncThread(sources, uploader, new ChunkStripper(opaque::contains), new RateLimiter(config.getDouble("max-disk-read") * 1e6),
                     getDataFolder().toPath().resolve("state"), Math.max(10, config.getInt("interval", 60)), getLogger());
             thread.start();
+            if (config.getBoolean("players.show")) {
+                Set<String> names = new HashSet<>();
+                for (var s : sources) names.add(s.name());
+                players = new PlayerReporter(this, names, new HttpUploader(url, token, new RateLimiter(0)), Math.max(0, config.getInt("players.delay")));
+                players.start();
+            }
         } catch (IllegalArgumentException e) {
             getLogger().warning("Not syncing: " + e.getMessage());
         }
@@ -96,6 +106,20 @@ public class BteEarthPlugin extends JavaPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 1 && (args[0].equalsIgnoreCase("hide") || args[0].equalsIgnoreCase("show"))) {
+            if (!(sender instanceof Player player)) sender.sendMessage("Only players can use this.");
+            else if (players == null) sender.sendMessage("This server does not show players on the BTE Earth map.");
+            else {
+                boolean hide = args[0].equalsIgnoreCase("hide");
+                players.setHidden(player, hide);
+                sender.sendMessage(hide ? "You are now hidden from the BTE Earth map on this server." : "You are now shown on the BTE Earth map.");
+            }
+            return true;
+        }
+        if (!sender.hasPermission("bteearth.admin")) {
+            sender.sendMessage("Use /bteearth hide or /bteearth show to choose whether the BTE Earth map shows you.");
+            return true;
+        }
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             getServer().getGlobalRegionScheduler().run(this, t -> {
                 start();

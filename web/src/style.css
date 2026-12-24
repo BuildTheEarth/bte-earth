@@ -9,6 +9,7 @@ html, body, #globe { margin: 0; height: 100%; overflow: hidden; background: #0b0
 #places button:hover { background: #34424f; }
 #layers label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
 #layers label.locked { color: #9fb0c0; cursor: default; }
+#layers span { margin-left: auto; color: #9fb0c0; font-size: 12px; }
 :focus-visible { outline: 2px solid #6db3f2; outline-offset: 2px; }
 #status { position: absolute; right: 12px; bottom: 34px; padding: 4px 10px; border-radius: 5px; background: #11161de6; color: #e8edf2; font-variant-numeric: tabular-nums; }
 #credits { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 12px; background: #11161db0; color: #c5d0da; font-size: 11px; }
