@@ -1,5 +1,11 @@
 package net.bteearth.worker;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.*;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+
 /** Coarse colour grid used for the lower detail levels. */
 final class CellGrid {
     /** Cell values: empty, solid but never visible, or 0xFF000000 | rgb for a visible solid cell. */
@@ -48,6 +54,30 @@ final class CellGrid {
                     : 0xFF000000 | r / visible << 16 | g / visible << 8 | b / visible;
         }
         return out;
+    }
+
+    /** Saves the grid, so that a later change nearby does not need to read this tile's blocks again. */
+    void save(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temporary = Files.createTempFile(file.getParent(), "new", ".tmp");
+        try (var out = new GZIPOutputStream(Files.newOutputStream(temporary), 1 << 16)) {
+            ByteBuffer b = ByteBuffer.allocate(12 + cells.length * 4).putInt(size).putInt(height).putInt(baseY);
+            b.asIntBuffer().put(cells);
+            out.write(b.array());
+        }
+        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** @return null if the file does not exist */
+    static CellGrid load(Path file) throws IOException {
+        try (var in = new GZIPInputStream(Files.newInputStream(file), 1 << 16)) {
+            ByteBuffer b = ByteBuffer.wrap(in.readAllBytes());
+            CellGrid grid = new CellGrid(b.getInt(), b.getInt(), b.getInt());
+            b.asIntBuffer().get(grid.cells);
+            return grid;
+        } catch (NoSuchFileException e) {
+            return null;
+        }
     }
 
     /** Joins four quarter grids (x + 2 * z order, null = nothing generated) into one. */

@@ -1,0 +1,35 @@
+package net.bteearth.ingest;
+
+import net.bteearth.store.Archive;
+import net.bteearth.store.Database;
+
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import java.util.Objects;
+
+/** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST and PORT. */
+public final class Main {
+    public static void main(String[] args) throws Exception {
+        Database database = new Database(setting("DATABASE_URL"));
+        String command = args.length == 0 ? "serve" : args[0];
+        if (command.equals("serve") && args.length <= 1) {
+            var address = new InetSocketAddress(System.getenv().getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(System.getenv().getOrDefault("PORT", "8080")));
+            var server = new IngestServer(address, database, new Archive(Path.of(setting("ARCHIVE_DIR"))));
+            Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+            System.out.println("Listening on " + address);
+        } else if (command.equals("add-server") && args.length == 2) {
+            System.out.println(database.addServer(args[1]));
+        } else if (command.equals("revoke-server") && args.length == 2) {
+            System.out.println(database.revokeServer(args[1]) ? "Revoked" : "No such server");
+        } else if (command.equals("convert-again") && args.length == 1) {
+            System.out.println("Queued " + database.convertAgain() + " tiles");
+        } else {
+            System.err.println("Usage: ingest [serve | add-server NAME | revoke-server NAME | convert-again]");
+            System.exit(2);
+        }
+    }
+
+    private static String setting(String name) {
+        return Objects.requireNonNull(System.getenv(name), name + " is not set");
+    }
+}

@@ -1,0 +1,151 @@
+package net.bteearth.ingest;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import net.bteearth.store.Archive;
+import net.bteearth.store.Database;
+import net.bteearth.sync.ChunkBatch;
+import net.bteearth.sync.ChunkStripper;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.*;
+
+/**
+ * Receives chunks from the plugins.
+ * PUT /v1/worlds/NAME?x=&y=&z= announces a world, POST /v1/worlds/NAME/chunks?live= adds a ChunkBatch.
+ * A 2xx answer means the chunks are stored and queued. Run it behind a proxy that adds HTTPS.
+ */
+public final class IngestServer implements AutoCloseable {
+    private static final Pattern PATH = Pattern.compile("/v1/worlds/([^/]{1,300})(/chunks)?");
+    private static final int MAX_BODY = 64 << 20, MAX_OFFSET = 60_000_000;
+
+    private final Database database;
+    private final Archive archive;
+    private final HttpServer http;
+    private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+    /** Unpacked batches are large, so only a few are handled at once. */
+    private final Semaphore uploads = new Semaphore(4, true);
+    private final ChunkStripper check = new ChunkStripper(name -> false);
+
+    private static final class Refused extends Exception {
+        final int status;
+
+        Refused(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    public IngestServer(InetSocketAddress address, Database database, Archive archive) throws IOException {
+        this.database = database;
+        this.archive = archive;
+        this.http = HttpServer.create(address, 0);
+        http.createContext("/", this::handle);
+        http.setExecutor(threads);
+        http.start();
+    }
+
+    public int port() {
+        return http.getAddress().getPort();
+    }
+
+    private void handle(HttpExchange e) throws IOException {
+        int status = 204;
+        String answer = "";
+        try {
+            if (e.getRequestURI().getPath().equals("/health")) status = 200;
+            else route(e);
+        } catch (Refused r) {
+            status = r.status;
+            answer = r.getMessage();
+        } catch (Exception x) {
+            System.err.println(e.getRequestMethod() + " " + e.getRequestURI() + " failed");
+            x.printStackTrace();
+            status = 500;
+            answer = "Internal error, try again later";
+        }
+        byte[] body = answer.getBytes(StandardCharsets.UTF_8);
+        try (e) {
+            e.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+            if (body.length > 0) e.getResponseBody().write(body);
+        }
+    }
+
+    private void route(HttpExchange e) throws Exception {
+        Matcher m = PATH.matcher(e.getRequestURI().getRawPath());
+        if (!m.matches()) throw new Refused(404, "Not found");
+        String authorization = Objects.requireNonNullElse(e.getRequestHeaders().getFirst("Authorization"), "");
+        Integer server = authorization.startsWith("Bearer ") ? database.findServer(authorization.substring(7)) : null;
+        if (server == null) throw new Refused(401, "Unknown token");
+
+        String name;
+        Map<String, String> query = new HashMap<>();
+        try {
+            name = URLDecoder.decode(m.group(1), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException x) {
+            throw new Refused(400, "Bad world name");
+        }
+        if (name.isBlank() || name.length() > 100 || name.chars().anyMatch(Character::isISOControl)) throw new Refused(400, "Bad world name");
+        if (e.getRequestURI().getRawQuery() != null) for (String p : e.getRequestURI().getRawQuery().split("&")) {
+            String[] kv = p.split("=", 2);
+            if (kv.length == 2) query.put(kv[0], kv[1]);
+        }
+
+        String action = e.getRequestMethod() + (m.group(2) == null ? "" : m.group(2));
+        switch (action) {
+            case "PUT" -> database.putWorld(server, name, offset(query, "x"), offset(query, "y"), offset(query, "z"));
+            case "POST/chunks" -> receive(e, server, name, "true".equals(query.get("live")));
+            default -> throw new Refused(405, "Not allowed");
+        }
+    }
+
+    private static int offset(Map<String, String> query, String key) throws Refused {
+        try {
+            int v = Integer.parseInt(query.getOrDefault(key, "0"));
+            if (Math.abs((long) v) <= MAX_OFFSET) return v;
+        } catch (NumberFormatException ignored) {
+            // refused below
+        }
+        throw new Refused(400, "Bad offset " + key);
+    }
+
+    private void receive(HttpExchange e, int server, String name, boolean live) throws Exception {
+        Database.World world = database.findWorld(server, name);
+        if (world == null) throw new Refused(404, "Unknown world, announce it first");
+        uploads.acquire();
+        try {
+            List<ChunkBatch.Update> updates = new ArrayList<>();
+            try {
+                byte[] body = e.getRequestBody().readNBytes(MAX_BODY + 1);
+                if (body.length > MAX_BODY) throw new Refused(413, "Batch is too large");
+                for (var u : ChunkBatch.decode(new java.io.ByteArrayInputStream(body))) {
+                    if (Math.abs((long) u.x()) > MAX_OFFSET / 16 || Math.abs((long) u.z()) > MAX_OFFSET / 16) throw new IOException("Chunk is outside the world");
+                    // Also makes sure that nothing but blocks and biomes is ever stored.
+                    byte[] clean = u.nbt() == null ? null : check.strip(u.nbt(), u.x(), u.z());
+                    if (u.nbt() != null && clean == null) throw new IOException("Chunk is not finished");
+                    updates.add(new ChunkBatch.Update(u.x(), u.z(), clean));
+                }
+            } catch (IOException x) {
+                throw new Refused(400, "Bad batch: " + x.getMessage());
+            }
+            try (Connection c = database.transaction()) {
+                archive.store(c, world.id(), updates, live);
+                c.commit();
+            }
+        } finally {
+            uploads.release();
+        }
+    }
+
+    @Override
+    public void close() {
+        http.stop(1);
+        threads.close();
+    }
+}
