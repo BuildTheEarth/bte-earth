@@ -150,8 +150,8 @@ final class TilesetBuilder {
                 }
             }
             var place = new GlbWriter.Placement(cx * CELL, 0, cz * CELL, CELL / scale, scale);
-            byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"geometricError\":128,\"root\":{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(lo, hi, place))
-                    + "},\"geometricError\":64,\"refine\":\"REPLACE\",\"children\":[" + children + "]}}").getBytes(StandardCharsets.UTF_8);
+            byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(lo, hi, place))
+                    + "},\"geometricError\":2048,\"refine\":\"REPLACE\",\"children\":[" + children + "]}}").getBytes(StandardCharsets.UTF_8);
             String uri = "cells/" + cell.getKey() + "." + hash(json) + ".json";
             Files.write(out.resolve(uri), json);
             double[] m = net.bteearth.projection.BteProjection.toGeo((cx + 0.5) * CELL, (cz + 0.5) * CELL);

@@ -83,9 +83,8 @@ final class TileMesher {
             }
             float dx = x, dz = z;
             if (type.randomOffset) {
-                int h = Long.hashCode((minX + x) * 0x9E3779B97F4A7C15L ^ (minZ + z) * 0xC2B2AE3D27D4EB4FL);
-                dx += (h & 15) / 32f - 0.25f;
-                dz += (h >> 4 & 15) / 32f - 0.25f;
+                dx += BlockTypes.plantOffset(minX + MARGIN + x, minZ + MARGIN + z, 123984);
+                dz += BlockTypes.plantOffset(minX + MARGIN + x, minZ + MARGIN + z, 345542);
             }
             System.arraycopy(f.corners(), 0, corners, 0, 12);
             for (int c = 0; c < 12; c += 3) {
