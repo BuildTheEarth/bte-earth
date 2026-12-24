@@ -15,9 +15,30 @@ A 3D globe showing everything built by BuildTheEarth teams. Minecraft servers se
 | `testworld/` | Generates a Minecraft world and resource pack to test with |
 | `tools/` | Downloads test data, Minecraft's textures and team borders, checks tiles, takes screenshots |
 
-## Run it
+## Try it on your own computer
 
-Needs Java 25 (set `JAVA_HOME` to it) and Node 22 or newer.
+Needs [Java 25](https://adoptium.net), [Node](https://nodejs.org) 22.18 or newer, 8 GB of memory and a few GB of disk space. The first start downloads the official Minecraft client for its textures; read the [EULA](https://www.minecraft.net/eula) first.
+
+```bash
+node tools/try.mjs --accept-eula
+```
+
+The first start takes about 10 minutes, later ones a few seconds. It ends with a link to a generated piece of Brussels. Ctrl+C stops it.
+
+To see your own building appear on the map, start a database with [Docker](https://www.docker.com) and add `--live`. Stop the first command before.
+
+```bash
+docker run -d --name bte-earth-db -e POSTGRES_USER=bte -e POSTGRES_PASSWORD=bte -p 127.0.0.1:5433:5432 postgres:16
+```
+```bash
+node tools/try.mjs --accept-eula --live
+```
+
+It prints what to put in the config of a Paper server (1.21.8 or newer) on the same computer. An ordinary new world works. `DATABASE_URL` uses another database. Everything it makes is in `data/try`; to start over, delete that folder and the database together.
+
+## Run it step by step
+
+Needs Java 25 (set `JAVA_HOME` to it) and Node 22.18 or newer.
 
 ```bash
 (cd tools && npm install && node fetch-fixtures.mjs 20261223)

@@ -18,4 +18,4 @@ if (createHash('sha1').update(data).digest('hex') !== client.sha1) throw new Err
 const file = new URL(`../data/minecraft/client-${version}.jar`, import.meta.url);
 fs.mkdirSync(new URL('.', file), {recursive: true});
 fs.writeFileSync(file, data);
-console.log(`${file.pathname} (${(data.length / 1e6).toFixed(1)} MB)`);
+console.log(`${file.pathname.split("/").pop()} (${(data.length / 1e6).toFixed(1)} MB)`);

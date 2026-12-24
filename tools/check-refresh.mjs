@@ -1,8 +1,9 @@
 // Opens the globe, publishes a changed cell and checks that the page swaps only that cell.
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)('playwright');
-const dir = new URL('../data/tiles/', import.meta.url).pathname, file = `${dir}manifest.json`;
+const dir = fileURLToPath(new URL('../data/tiles/', import.meta.url)), file = `${dir}manifest.json`;
 const original = fs.readFileSync(file, 'utf8');
 const manifest = JSON.parse(original);
 let group, list, cell; // the one in view

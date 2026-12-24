@@ -1,5 +1,6 @@
 // Takes the finished full-detail tiles back to block coordinates with an independent projection library
 // and checks that every tile edge lands on the 128-block grid, inside the cell that lists the tile.
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {createRequire} from 'node:module';
@@ -7,7 +8,7 @@ import {MeshoptDecoder} from 'meshoptimizer';
 const {BTE_PROJECTION} = createRequire(import.meta.url)('bte-projection');
 
 await MeshoptDecoder.ready;
-const dir = process.argv[2] ?? new URL('../data/tiles/', import.meta.url).pathname;
+const dir = process.argv[2] ?? fileURLToPath(new URL('../data/tiles/', import.meta.url));
 const A = 6378137, E2 = 0.00669437999014;
 
 function toBlock([x, y, z]) {

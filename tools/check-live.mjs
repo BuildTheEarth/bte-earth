@@ -1,8 +1,9 @@
 // With all services and the fake server running: raises a tower while the map is open and times until it shows.
+import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 const require = createRequire(import.meta.url), {chromium} = require('playwright'), {BTE_PROJECTION} = require('bte-projection');
-const root = new URL('..', import.meta.url).pathname, out = process.argv[2] ?? `${root}data`;
+const root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2] ?? `${root}data`;
 const lon = 4.3530, lat = 50.8480, p = BTE_PROJECTION.fromGeo({lat, lon});
 const edit = action => execFileSync(`${root}testworld/build/install/testworld/bin/testworld`, [action, `${root}data/testworld/world`, String(Math.floor(p.x)), String(Math.floor(p.y))], {stdio: 'ignore'});
 const browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']});
