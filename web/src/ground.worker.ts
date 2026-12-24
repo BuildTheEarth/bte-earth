@@ -183,7 +183,7 @@ function makePalette(heat: number) {
 const palettes = new Map<number, ReturnType<typeof makePalette>>();
 
 /** Warmth from 0 (polar) to 1 (tropical), like Minecraft's biome temperature. */
-const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.0075 * lat * lat - 0.0065 * height + 5) / 30));
+const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.0075 * lat * lat - 0.0065 * Math.max(0, height) + 5) / 30));
 
 /**
  * Chooses the block for a land cover class.
@@ -213,7 +213,7 @@ function choose(cover: number, heat: number, lat: number, height: number, slope:
     }
     case BUILT: {
       // blocks of houses with streets between them, bent so that they do not form a grid
-      const u = x + smooth(x / 60, z / 60) * 70, v = z + smooth(z / 60 + 50, x / 60) * 70;
+      const u = x + smooth(x / 90, z / 90) * 28, v = z + smooth(z / 90 + 50, x / 90) * 28;
       const k = noise(Math.floor(u / 16), Math.floor(v / 22));
       if (((u % 16) + 16) % 16 < 4 || ((v % 22) + 22) % 22 < 4) return p.paving[4];
       if (far) return p.paving[k < 0.5 ? 0 : 1];

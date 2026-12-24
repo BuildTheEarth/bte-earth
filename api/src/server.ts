@@ -13,7 +13,7 @@ const web = path.resolve(WEB_DIR);
 http.createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405);
   app(req, res, () => {
-    const p = new URL(req.url!, 'http://x').pathname;
+    const p = req.url!.split('?')[0];
     sendFile(res, web, p === '/' ? '/index.html' : p);
   });
 }).listen(Number(PORT), HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));

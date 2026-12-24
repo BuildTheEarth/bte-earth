@@ -38,16 +38,35 @@ Not done:
 
 Choice: browsers check the small manifest every 15 s instead of holding a connection open. It works through any CDN and needs no extra service.
 
+## Phase 3: whole planet, every team
+
+Done: real Minecraft textures at every zoom level, the planet's ground, team areas, a production web server.
+
+- Blocks use the textures of the official client. Coarse levels keep them too, instead of flat colours. All levels together: 15.2 MB/km2 on the test world.
+- Everywhere without chunks, the globe is drawn as Minecraft blocks chosen from ESA WorldCover land cover, elevation and climate. Single blocks with their textures appear below about 0.75 m per pixel, on the same grid as the builds.
+- Below-sea-level land is land again. Converted chunks replace the ground, and their colours are used when zoomed out.
+- 255 areas of 39 teams from OpenStreetMap borders. Two overlapping worlds give exactly the tiles of two worlds cut along the border, also after the border or a world moves (`PipelineTest`).
+- A change showed in an open browser after 14.7 s with all of this running.
+
+Not done:
+- The unbuilt ground is flat texture on smooth terrain, with shading at height steps. It has no real cube steps, trees or houses.
+- Overlap was tested with two generated worlds, not two real ones.
+- Worlds shifted by part of a chunk are split at the nearest chunk, which can leave a gap or overlap narrower than a chunk at the border.
+
+Staff decisions needed (`tools/area-overrides.json`). Until then the first name wins:
+- Afghanistan, Iran, Pakistan: Middle East or TeamCIS
+- Cyprus: Balkans or Türkiye
+- British Indian Ocean Territory: UK or South Asia
+- Crimea is inside both the Ukrainian and Russian borders in OpenStreetMap; the smaller area, Ukraine, wins.
+- Theme Parks and Military Builders are worldwide and own no land, so they only show where no other team has chunks, unless areas are drawn for them.
+
 ## Known limits
 
-- The green globe around the builds is a placeholder coloured by elevation. Land below sea level shows as water.
-- Detail stops at 8-block cells; zoomed far out the area should fade into the planet's base layer.
 - The players layer is not built yet; the plugin does not send players.
-- Worlds that overlap are both shown until team areas exist.
-- Every browser downloads the whole manifest; with many thousands of cells it needs splitting.
+- Every browser downloads the whole manifest and the index of every cell; with many thousands of cells both need splitting.
 - Roads come from the downloaded test data and only exist in the test areas.
-- `web` has no production backend: claims, roads, elevation and tiles are served by the Vite dev server.
+- Open maps redraw the planet's ground at most every 5 minutes after a change; the builds themselves update within 15 s.
 
 ## Next
 
-Try the plugin on a real test server. Then phase 3: the planet's base layer and team areas.
+Try the plugin on a real test server, then the players layer and splitting the manifest.

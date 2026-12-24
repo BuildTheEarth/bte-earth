@@ -1,6 +1,8 @@
 package net.bteearth.worker;
 
+import net.bteearth.projection.BteProjection;
 import net.bteearth.store.Archive;
+import net.bteearth.store.Areas;
 import net.bteearth.store.Database;
 import net.bteearth.worker.TileFiles.*;
 
@@ -26,6 +28,7 @@ final class LiveConverter implements AutoCloseable {
     private final TileFiles files;
     private final ExecutorService pool;
     private final Map<Integer, BlockWorld> worlds = new HashMap<>();
+    private Areas areas;
     private long nextCleanUp = System.nanoTime();
 
     private record Change(Key key, long number) {}
@@ -97,9 +100,11 @@ final class LiveConverter implements AutoCloseable {
         BlockWorld source = world;
         Offset offset = new Offset(info.offsetX(), info.offsetY(), info.offsetZ());
 
+        TileMesher.Hidden hidden = hidden(c, info);
+
         Map<Key, Made> made = new ConcurrentHashMap<>();
         Set<Key> touched = new TreeSet<>(Comparator.comparingInt(Key::level).thenComparingInt(Key::x).thenComparingInt(Key::z));
-        ThreadLocal<TileMesher> meshers = ThreadLocal.withInitial(() -> new TileMesher(source));
+        ThreadLocal<TileMesher> meshers = ThreadLocal.withInitial(() -> new TileMesher(source, hidden));
         Collection<Key> keys = changes.stream().map(Change::key).toList();
         for (int level = 0; level <= TOP; level++) {
             touched.addAll(keys);
@@ -145,6 +150,32 @@ final class LiveConverter implements AutoCloseable {
             s.executeBatch();
         }
         publishCell(c, info.id(), Math.floorDiv(top.x(), TileFiles.PER_CELL), Math.floorDiv(top.z(), TileFiles.PER_CELL), offset);
+    }
+
+    /**
+     * Decides chunk by chunk which of several worlds is shown: the one of the team that owns the land,
+     * or the next in line if that team has nothing there.
+     */
+    private TileMesher.Hidden hidden(Connection c, Database.World self) throws SQLException {
+        List<Database.World> others = Database.worlds(c).stream().filter(w -> w.id() != self.id()).toList();
+        if (others.isEmpty()) return (x, z) -> false;
+        if (areas == null || areas.version != Areas.currentVersion(c)) areas = Areas.load(c);
+        Areas known = areas;
+        Archive.Presence presence = archive.new Presence();
+        return (chunkX, chunkZ) -> {
+            int x = chunkX * 16 + 8 + self.offsetX(), z = chunkZ * 16 + 8 + self.offsetZ(), own = -1;
+            double[] place = null;
+            for (Database.World other : others) {
+                if (!presence.has(other.id(), Math.floorDiv(x - other.offsetX(), 16), Math.floorDiv(z - other.offsetZ(), 16))) continue;
+                if (place == null) {
+                    place = BteProjection.toGeo(x, z);
+                    own = known.rank(self.team(), place[0], place[1]);
+                }
+                int rank = known.rank(other.team(), place[0], place[1]);
+                if (rank < own || rank == own && other.id() < self.id()) return true;
+            }
+            return false;
+        };
     }
 
     private Made coarse(int world, Key k, Offset offset) throws IOException {
