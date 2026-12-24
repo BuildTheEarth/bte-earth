@@ -29,7 +29,7 @@ function drawFace(skin?: HTMLImageElement): HTMLCanvasElement {
 
 /** Shows everyone who is online, anywhere on the planet, and moves them smoothly between updates. */
 export class PlayersLayer implements Layer {
-  readonly definition = {id: 'players', name: 'Players', icon: 'players', defaultOn: true} as const;
+  readonly definition = {id: 'players', name: 'Players', icon: 'players', hint: 'Who is building right now', defaultOn: true} as const;
   /** Called with the number of players, or undefined while that is unknown. */
   onCount: (count: number | undefined) => void = () => {};
   readonly markers = new Map<string, Marker>();

@@ -27,7 +27,8 @@ class BteEarthPluginTest {
     void setUp() throws Exception {
         map = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         map.createContext("/", e -> {
-            String chunks = e.getRequestMethod().equals("POST") ? " " + ChunkBatch.decode(e.getRequestBody()).size() : "";
+            boolean status = e.getRequestURI().getPath().equals("/v1/status");
+            String chunks = status ? " " + new String(e.getRequestBody().readAllBytes()) : e.getRequestMethod().equals("POST") ? " " + ChunkBatch.decode(e.getRequestBody()).size() : "";
             requests.add(answer + " " + e.getRequestMethod() + " " + e.getRequestURI() + chunks);
             e.sendResponseHeaders(answer, -1);
             e.close();
@@ -111,14 +112,16 @@ class BteEarthPluginTest {
         answer = 503;
         var uploader = new HttpUploader("http://127.0.0.1:" + map.getAddress().getPort(), "token", new RateLimiter(0));
         var thread = new SyncThread(List.of(new SyncThread.Source("my world", regions, 1, 2, 3)), uploader, new ChunkStripper(n -> true),
-                new RateLimiter(0), folder.resolve("state"), 10, Logger.getAnonymousLogger());
+                new RateLimiter(0), folder.resolve("state"), 10, Logger.getAnonymousLogger(), "1", "2");
         thread.start();
         assertEquals("503 PUT /v1/worlds/my%20world?x=1&y=2&z=3", requests.poll(5, TimeUnit.SECONDS));
+        assertTrue(requests.poll(5, TimeUnit.SECONDS).startsWith("503 POST /v1/status {"));
         Thread.sleep(300);
         assertTrue(thread.status().contains("Paused, retrying"), thread.status());
         answer = 204;
         assertEquals("204 PUT /v1/worlds/my%20world?x=1&y=2&z=3", requests.poll(15, TimeUnit.SECONDS));
         assertEquals("204 POST /v1/worlds/my%20world/chunks?live=false 1", requests.poll(5, TimeUnit.SECONDS));
+        assertEquals("204 POST /v1/status {\"plugin\":\"1\",\"game\":\"2\",\"problem\":\"\",\"worlds\":[{\"name\":\"my world\",\"waiting\":0,\"unreadable\":0}]}", requests.poll(5, TimeUnit.SECONDS));
         Thread.sleep(300);
         assertTrue(thread.status().contains("my world: up to date"), thread.status());
         thread.shutDown();

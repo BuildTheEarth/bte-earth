@@ -36,7 +36,7 @@ ul, ol { list-style: none; }
 .sheet { position: relative; isolation: isolate; filter: drop-shadow(0 3px 10px #0b102066); }
 .sheet::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--sheet); clip-path: var(--steps); box-shadow: inset 0 -4px 0 var(--sheet-edge); }
 
-#top { position: absolute; z-index: 2; top: max(var(--gap), env(safe-area-inset-top)); bottom: 128px; left: var(--left); width: 380px; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+#top { position: absolute; z-index: 2; top: max(var(--gap), env(safe-area-inset-top)); bottom: var(--bottom); left: var(--left); width: 380px; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
 #top > * { pointer-events: auto; }
 
 /* --- search --- */
@@ -90,27 +90,31 @@ body:has(#results:not([hidden])) #place { display: none; }
 #place .share:focus-visible { outline-color: #fff; outline-offset: -7px; }
 #place .handle { display: none; }
 
-/* --- the hotbar: dark parts act on the map --- */
-#hud { position: absolute; bottom: var(--bottom); left: 50%; display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: 100vw; transform: translateX(-50%); pointer-events: none; }
-#hud > * { pointer-events: auto; }
-#status { max-width: calc(100vw - 32px); padding: 5px 12px; background: var(--hud); clip-path: var(--step); color: #fff; text-align: center; pointer-events: none; }
+/* --- layers --- */
+#layers { position: absolute; z-index: 1; right: calc(var(--right) + 64px); bottom: var(--bottom); width: 300px; padding: 10px 8px 12px; }
+#layers button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; text-align: left; font-weight: 500; }
+#layers button:hover { background: var(--mist); clip-path: var(--step); }
+#layers button:focus-visible { outline-offset: -3px; }
+#layers button[aria-checked=false] svg { filter: grayscale(1); opacity: .55; }
+#layers svg { width: 36px; }
+#layers span { flex: 1; min-width: 0; }
+#layers small { display: block; color: var(--ink-soft); font-size: 13px; font-weight: 400; line-height: 1.3; }
+#layers i { position: relative; flex: none; width: 44px; height: 24px; background: #8b97ae; clip-path: var(--step); transition: background .15s; }
+#layers i::after { content: ''; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; background: #fff; transition: transform .15s; }
+#layers [aria-checked=true] i { background: var(--water); }
+#layers [aria-checked=true] i::after { transform: translateX(20px); }
+
+/* --- the dark parts act on the map or tell about it --- */
+#status { position: absolute; bottom: var(--bottom); left: 50%; width: max-content; max-width: calc(100vw - 160px); padding: 7px 14px; transform: translateX(-50%); background: var(--hud); clip-path: var(--step); color: #fff; text-align: center; pointer-events: none; }
 #status:empty { visibility: hidden; }
-#loading { width: 100%; height: 8px; padding: 2px; background: var(--hud); }
-#loading i { display: block; width: 100%; height: 100%; background: linear-gradient(var(--xp) 50%, #4fae1f 50%); transform-origin: left; transition: transform .25s steps(6); }
-#layers { display: flex; padding: 4px; background: var(--hud); clip-path: var(--step); }
-#layers button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; width: 82px; height: 76px; padding: 8px 4px 7px; border: 2px solid transparent; border-right-color: #ffffff26; color: #dfe6f5; font-size: 13px; line-height: 1.1; }
-#layers button:last-child { border-right-color: transparent; }
-#layers button[aria-pressed=false] svg { filter: grayscale(.75); opacity: .75; }
-#layers button[aria-pressed=true] { box-shadow: 0 0 0 2px #fff inset, 0 0 0 4px #0b1020 inset; background: #ffffff1f; color: #fff; font-weight: 500; }
-#layers button[data-too-far=true] svg { opacity: .5; }
-#layers button:hover { background: #ffffff2e; }
-#layers button:focus-visible { outline: 3px solid #8fb4ff; outline-offset: -5px; }
-#layers .count { position: absolute; top: 30px; left: 50%; margin-left: 9px; color: #fff; font-size: 17px; font-weight: 700; line-height: 1; text-shadow: 2px 2px 0 #0b1020, -1px 0 0 #0b1020, 0 -1px 0 #0b1020; }
+#loading { position: absolute; right: 8px; bottom: 0; left: 8px; height: 4px; background: var(--sheet-edge); }
+#loading i { display: block; height: 100%; background: linear-gradient(var(--xp) 50%, #4fae1f 50%); transform-origin: left; transition: transform .25s steps(6); }
 
 #controls { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; flex-direction: column; padding: 4px; background: var(--hud); clip-path: var(--step); color: #fff; }
 #controls button { display: grid; place-items: center; width: 44px; height: 44px; font-size: 16px; font-weight: 700; }
 #controls button:hover { background: #ffffff2e; }
 #controls button:focus-visible { outline: 3px solid #8fb4ff; outline-offset: -4px; }
+#controls button[aria-expanded=true], #controls button[aria-expanded=true]:hover { background: #fff; color: var(--ink); }
 #controls .locate { display: none; }
 
 #credits { position: absolute; right: 0; bottom: env(safe-area-inset-bottom); left: 0; padding: 3px var(--right) 3px var(--left); color: #e4eaf5; font-size: 11px; text-shadow: 0 1px 2px #000; }
@@ -141,18 +145,15 @@ body:has(#results:not([hidden])) #place { display: none; }
   #place .team { margin-top: 10px; }
   #place h3 { margin-top: 10px; }
   #place .share { margin-top: 14px; }
-  body:has(#place:not([hidden])) :is(#hud, #controls) { visibility: hidden; }
-  #controls { bottom: calc(var(--bottom) + 96px); }
+  body:has(#place:not([hidden])) :is(#layers, #controls, #status) { visibility: hidden; }
+  #layers { width: min(300px, 100vw - 94px); }
 }
 
-/* --- phones on their side: little height, so the hotbar moves beside the sheets --- */
+/* --- phones on their side: little height --- */
 @media (max-height: 520px) and (min-width: 641px) {
   :root { --gap: 10px; }
   #top { bottom: calc(env(safe-area-inset-bottom) + 28px); width: 330px; }
   #results { max-height: calc(100dvh - 105px); }
-  #hud { right: calc(var(--right) + 64px); left: auto; transform: none; }
   #place .content { padding: 12px 16px 16px; }
-  #layers button { width: 74px; height: 64px; padding-top: 4px; }
-  #layers .count { top: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

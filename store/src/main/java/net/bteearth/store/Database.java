@@ -83,12 +83,37 @@ public final class Database {
         }
     }
 
-    /** @return the server's id, or null for an unknown or revoked token */
+    /** Remembers what a plugin said about itself, as JSON. */
+    public void setReport(int server, String report) throws SQLException {
+        try (Connection c = transaction(); var s = c.prepareStatement("update servers set report = ? where id = ?")) {
+            set(s, report, server);
+            s.executeUpdate();
+            c.commit();
+        }
+    }
+
+    /** Shows that a service is running. @param problem what keeps it from working, or an empty text */
+    public void beat(String service, String problem) throws SQLException {
+        try (Connection c = transaction(); var s = c.prepareStatement("insert into services values (?, now(), ?) on conflict (name) do update set seen = now(), problem = excluded.problem")) {
+            set(s, service, problem);
+            s.executeUpdate();
+            c.commit();
+        }
+    }
+
+    /** Also remembers that the server was here. @return the server's id, or null for an unknown or revoked token */
     public Integer findServer(String token) throws SQLException {
-        try (Connection c = transaction(); var s = c.prepareStatement("select id from servers where token_hash = ? and not revoked")) {
+        try (Connection c = transaction(); var s = c.prepareStatement("select id, last_seen is null or last_seen < now() - interval '20 seconds' from servers where token_hash = ? and not revoked")) {
             s.setBytes(1, sha256(token));
             try (ResultSet r = s.executeQuery()) {
-                return r.next() ? r.getInt(1) : null;
+                if (!r.next()) return null;
+                int id = r.getInt(1);
+                if (r.getBoolean(2)) try (var seen = c.prepareStatement("update servers set last_seen = now() where id = ?")) {
+                    set(seen, id);
+                    seen.executeUpdate();
+                    c.commit();
+                }
+                return id;
             }
         }
     }

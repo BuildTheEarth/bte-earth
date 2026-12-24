@@ -1,5 +1,6 @@
 package net.bteearth.plugin;
 
+import com.google.gson.*;
 import net.bteearth.sync.*;
 
 import java.io.IOException;
@@ -23,11 +24,12 @@ final class SyncThread extends Thread {
     private final Path states;
     private final int interval;
     private final Logger logger;
+    private final String pluginVersion, gameVersion;
     private final Map<String, WorldSync.Progress> progress = Collections.synchronizedMap(new LinkedHashMap<>());
     private volatile long uploaded;
     private volatile String problem;
 
-    SyncThread(List<Source> sources, HttpUploader uploader, ChunkStripper stripper, RateLimiter disk, Path states, int interval, Logger logger) {
+    SyncThread(List<Source> sources, HttpUploader uploader, ChunkStripper stripper, RateLimiter disk, Path states, int interval, Logger logger, String pluginVersion, String gameVersion) {
         super("BTE Earth sync");
         setDaemon(true);
         setPriority(MIN_PRIORITY);
@@ -38,6 +40,8 @@ final class SyncThread extends Thread {
         this.states = states;
         this.interval = interval;
         this.logger = logger;
+        this.pluginVersion = pluginVersion;
+        this.gameVersion = gameVersion;
     }
 
     @Override
@@ -65,6 +69,7 @@ final class SyncThread extends Thread {
                 if (problem != null) logger.info("Syncing with the map again");
                 problem = null;
                 failures = 0;
+                uploader.sendStatus(report());
                 if (!more) sleep(Math.max(0, start + interval * 1000L - System.currentTimeMillis()));
             } catch (InterruptedException e) {
                 break;
@@ -76,6 +81,11 @@ final class SyncThread extends Thread {
                     else logger.log(Level.WARNING, "Sync paused, retrying", e);
                 }
                 problem = reason(e);
+                try {
+                    uploader.sendStatus(report()); // the map may be fine and the trouble here, such as an unreadable disk
+                } catch (IOException | InterruptedException unreachable) {
+                    if (unreachable instanceof InterruptedException) break;
+                }
                 try {
                     sleep(Math.min(300, 10L << Math.min(failures++, 5)) * 1000);
                 } catch (InterruptedException stop) {
@@ -89,6 +99,26 @@ final class SyncThread extends Thread {
     static String reason(Exception e) {
         if (e instanceof ConnectException) return "the map cannot be reached";
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    }
+
+    /** What the people who run the map see about this server. */
+    private String report() {
+        JsonObject o = new JsonObject();
+        o.addProperty("plugin", pluginVersion);
+        o.addProperty("game", gameVersion);
+        o.addProperty("problem", problem == null ? "" : problem);
+        JsonArray worlds = new JsonArray();
+        synchronized (progress) {
+            progress.forEach((name, p) -> {
+                JsonObject w = new JsonObject();
+                w.addProperty("name", name);
+                w.addProperty("waiting", p.waiting());
+                w.addProperty("unreadable", p.unreadable());
+                worlds.add(w);
+            });
+        }
+        o.add("worlds", worlds);
+        return o.toString();
     }
 
     String status() {

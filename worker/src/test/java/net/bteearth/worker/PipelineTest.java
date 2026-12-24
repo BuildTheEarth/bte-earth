@@ -38,7 +38,7 @@ class PipelineTest {
     void setUp() throws Exception {
         String address = System.getenv("TEST_DATABASE_URL");
         try (var c = java.sql.DriverManager.getConnection(address); var s = c.createStatement()) {
-            s.execute("drop table if exists garbage, cells, tiles, dirty_tiles, source_tiles, areas, worlds, servers cascade");
+            s.execute("drop table if exists services, alerts, garbage, cells, tiles, dirty_tiles, source_tiles, areas, worlds, servers cascade");
         }
         database = new Database(address);
         archive = new Archive(folder.resolve("archive"));

@@ -79,3 +79,22 @@ create table if not exists garbage (
     uri text primary key,
     since timestamptz not null default now()
 );
+
+-- Added for monitoring: when a server last used its token, and what its plugin said about itself.
+alter table servers add column if not exists last_seen timestamptz;
+alter table servers add column if not exists report text;
+
+-- Services without an address of their own show here that they are running.
+create table if not exists services (
+    name text primary key,
+    seen timestamptz not null,
+    problem text not null
+);
+
+-- Problems that were announced and are not solved yet.
+create table if not exists alerts (
+    key text primary key,
+    message text not null,
+    since timestamptz not null,
+    told timestamptz not null
+);

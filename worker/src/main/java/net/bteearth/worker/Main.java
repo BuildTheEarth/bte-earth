@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Usage: worker WORLD_FOLDER OUTPUT_FOLDER RESOURCE_PACK... [--region X,Z]
@@ -57,13 +59,25 @@ public final class Main {
         try (LiveConverter converter = new LiveConverter(database, new Archive(Path.of(setting("ARCHIVE_DIR"))), new Resources(packs),
                 Path.of(setting("TILES_DIR")), Path.of(setting("WORK_DIR")), threads)) {
             System.out.println("Waiting for changed chunks");
+            AtomicReference<String> problem = new AtomicReference<>("");
+            Thread loop = Thread.currentThread();
+            var heart = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("heartbeat").factory());
+            heart.scheduleWithFixedDelay(() -> {
+                try {
+                    if (loop.isAlive()) database.beat("worker", problem.get());
+                } catch (SQLException e) {
+                    // the monitor notices a database that is down by itself
+                }
+            }, 0, 30, TimeUnit.SECONDS);
             while (true) {
                 boolean busy = false;
                 try {
                     busy = converter.convertNext();
                     if (!busy) converter.cleanUp();
+                    problem.set("");
                 } catch (SQLException | IOException e) {
                     System.err.println("Paused, retrying: " + e); // database or disk trouble, not a bad tile
+                    problem.set(e.toString());
                     Thread.sleep(10_000);
                 }
                 if (!busy) Thread.sleep(2000);

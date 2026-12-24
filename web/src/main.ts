@@ -3,9 +3,9 @@ import 'cesium/Build/Cesium/Widgets/widgets.css';
 import '@fontsource-variable/rubik';
 import './style.css';
 import {seconds, setUpControls} from './controls';
-import {Hotbar, setUpLoadingBar} from './hotbar';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
+import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {PlayersLayer} from './players';
 import {PHONE, Quality} from './quality';
@@ -131,17 +131,18 @@ for (const place of PLACES) {
   };
   document.querySelector('#places')!.append(button);
 }
-const hotbar = new Hotbar(layers, () => camera.positionCartographic.height, saveView);
-players.onCount = count => hotbar.setCount(players, count);
-setUpControls(viewer, text => hotbar.say(text), (lon, lat) => {
+const messages = new Messages();
+setUpControls(viewer, text => messages.say(text), (lon, lat) => {
   card.close();
   flyAbove(lon, lat, 600);
 });
+const panel = new LayerPanel(layers, () => camera.positionCartographic.height, saveView);
+players.onCount = count => panel.setCount(players, count);
 const seeHeight = () => {
   const far = camera.positionCartographic.height > FAR;
   document.body.toggleAttribute('data-far', far);
   scene.globe.maximumScreenSpaceError = far && !PHONE ? 1 : 2; // the whole planet is only a few tiles, so it can be sharp
-  hotbar.refresh();
+  panel.refresh();
 };
 seeHeight();
 camera.percentageChanged = 0.1;
@@ -167,10 +168,10 @@ async function refresh() {
       await ground.update(manifest);
       groundTime = Date.now();
     }
-    hotbar.setProblem('');
+    messages.setProblem('');
   } catch (error) {
     console.error(error);
-    hotbar.setProblem('The builds cannot be loaded. Trying again.');
+    messages.setProblem('The builds cannot be loaded. Trying again.');
   }
 }
 await refresh();

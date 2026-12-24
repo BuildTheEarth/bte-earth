@@ -36,12 +36,12 @@ const cramped = page => page.evaluate(() => [...document.querySelectorAll('butto
   .filter(([, r]) => r.height < 42 || r.width < 42).map(([b]) => b.ariaLabel || b.textContent).concat(document.documentElement.scrollWidth > innerWidth ? ['page too wide'] : []));
 
 const fingers = async () => {
-  const page = await open(phone, '#4.3528,50.8435,500,0,-38/players'), card = page.locator('#place'), hud = page.locator('#hud');
+  const page = await open(phone, '#4.3528,50.8435,500,0,-38/players'), card = page.locator('#place'), controls = page.locator('#controls');
   await page.waitForTimeout(1000);
   await page.touchscreen.tap(70, 260);
   await until(page, 'phone: a tap opens the sheet', () => card.isVisible());
   assert.deepEqual(await cramped(page), []);
-  assert.equal(await hud.evaluate(e => getComputedStyle(e).visibility), 'hidden');
+  assert.equal(await controls.evaluate(e => getComputedStyle(e).visibility), 'hidden');
   const swipe = async distance => {
     const box = await card.boundingBox(), touch = (type, y) => card.locator('.handle').dispatchEvent(type, {pointerId: 1, pointerType: 'touch', isPrimary: true, bubbles: true, clientX: 200, clientY: y});
     await card.evaluate(e => e.setPointerCapture = () => {}); // made-up touches cannot be captured
@@ -67,23 +67,36 @@ const fingers = async () => {
   assert.deepEqual(await cramped(page), []);
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
+  await page.getByRole('button', {name: 'Layers'}).tap();
+  assert.equal(await page.getByRole('switch').count(), 3);
+  assert.deepEqual(await cramped(page), []);
+  const box = await page.locator('#layers').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 320);
   console.log('ok: phone: everything fits a small phone and is large enough for fingers');
 };
 
 const mouse = async () => {
-  const page = await open({viewport: {width: 1000, height: 640}}, ''), status = page.locator('#status'), layer = name => page.locator('#layers button', {hasText: name});
+  const page = await open({viewport: {width: 1000, height: 640}}, '');
   await until(page, 'computer: opens on the whole planet with places to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
-  await page.keyboard.press('2');
-  assert.equal(await layer('Roads').getAttribute('aria-pressed'), 'true');
-  assert.match(await status.textContent(), /Zoom in to see roads/);
+  const layers = page.getByRole('button', {name: 'Layers'}), roads = page.getByRole('switch', {name: /Roads/});
+  await layers.click();
+  await roads.click();
+  assert.equal(await roads.getAttribute('aria-checked'), 'true');
+  assert.match(await roads.textContent(), /Zoom in to see them/);
   assert.match(page.url(), /roads/);
-  await page.keyboard.press('2');
-  assert.match(await status.textContent(), /Roads off/);
+  await roads.click();
+  assert.equal(await roads.getAttribute('aria-checked'), 'false');
+  assert.doesNotMatch(page.url(), /roads/);
+  await page.keyboard.press('Escape');
+  assert.equal(await roads.isVisible(), false);
+  await layers.click();
+  await page.mouse.click(700, 100);
+  assert.equal(await roads.isVisible(), false);
+  console.log('ok: computer: the layers sheet switches layers and closes with Escape or a click on the map');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('/');
   await page.keyboard.type('22');
   assert.equal(await page.getByRole('combobox').inputValue(), '22');
-  assert.equal(await layer('Roads').getAttribute('aria-pressed'), 'false');
-  console.log('ok: computer: number keys switch layers, but not while typing');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', {name: 'Uccle'}).click();
