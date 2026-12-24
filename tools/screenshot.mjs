@@ -11,7 +11,7 @@ await page.waitForFunction(() => window.bteEarth, null, {timeout: 30_000});
 const start = Date.now();
 await page.waitForFunction(() => {
   const {viewer, world} = window.bteEarth;
-  const ready = viewer.scene.globe.tilesLoaded && [...world.cells.values()].every(c => c.tileset.tilesLoaded);
+  const ready = viewer.imageryLayers.length > 0 && viewer.scene.globe.tilesLoaded && [...world.cells.values()].every(c => c.tileset.tilesLoaded);
   window.quiet = ready ? (window.quiet ?? 0) + 1 : 0;
   return window.quiet > 6;
 }, null, {timeout: 45_000, polling: 400}).catch(() => console.log('not fully loaded after 45 s'));

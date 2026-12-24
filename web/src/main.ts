@@ -1,8 +1,8 @@
-import {Cartesian3, Math as CesiumMath, ImageryLayer, Viewer} from 'cesium';
+import {Cartesian3, Color, Math as CesiumMath, Viewer} from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './style.css';
 import {LayerController, LAYERS} from './layers';
-import {createImagery, createTerrain} from './terrain';
+import {Ground} from './terrain';
 import {MinecraftWorld} from './world';
 
 const PLACES = [
@@ -11,15 +11,16 @@ const PLACES = [
   {name: 'Sonian Forest', view: [4.4195, 50.7722, 330, 0, -32]},
   {name: 'Coastal polder', view: [2.93, 51.1665, 260, 0, -32]},
 ];
-const REFRESH_SECONDS = 15;
+const REFRESH_SECONDS = 15, GROUND_REFRESH_MINUTES = 5;
 
 const viewer = new Viewer('globe', {
-  baseLayer: new ImageryLayer(createImagery()), terrainProvider: createTerrain(),
+  baseLayer: false,
   animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
   navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false,
   creditContainer: 'credits', msaaSamples: 4,
 });
 const {scene, camera} = viewer;
+scene.globe.baseColor = Color.fromCssColorString('#2f4f9e'); // while the first pictures load
 scene.globe.depthTestAgainstTerrain = true;
 scene.globe.showGroundAtmosphere = true;
 scene.screenSpaceCameraController.minimumZoomDistance = 3;
@@ -80,12 +81,18 @@ camera.moveEnd.addEventListener(() => {
 layers.forEach(l => l.update());
 
 // --- world ---
-const world = new MinecraftWorld(scene);
+const world = new MinecraftWorld(scene), ground = new Ground(viewer);
+let groundTime = 0;
 const status = document.querySelector<HTMLOutputElement>('#status')!;
 let failed = false;
 async function refresh() {
   try {
-    await world.refresh();
+    const manifest = await world.refresh();
+    // redrawing the planet is heavier than swapping a changed cell, and only matters from far away
+    if (Date.now() - groundTime > GROUND_REFRESH_MINUTES * 60_000) {
+      await ground.update(manifest);
+      groundTime = Date.now();
+    }
     failed = false;
   } catch (error) {
     console.error(error);

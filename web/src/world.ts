@@ -3,7 +3,7 @@ import {
   UniformType, type Scene,
 } from 'cesium';
 
-interface Manifest {
+export interface Manifest {
   version: number;
   textures: {uri: string; columns: number; rows: number; names: string};
   cells: {id: string; uri: string; center: [number, number]}[];
@@ -53,7 +53,7 @@ export class MinecraftWorld {
   constructor(private readonly scene: Scene) {}
 
   /** Loads the world, or swaps only the cells that changed since the last call. */
-  async refresh(): Promise<number> {
+  async refresh(): Promise<Manifest> {
     const response = await fetch('/tiles/manifest.json');
     if (!response.ok) throw new Error(`World manifest: ${response.status}`);
     const manifest: Manifest = await response.json();
@@ -86,6 +86,6 @@ export class MinecraftWorld {
       tileset.initialTilesLoaded.addEventListener(swap);
       setTimeout(swap, 10_000);
     }));
-    return changed.length;
+    return manifest;
   }
 }
