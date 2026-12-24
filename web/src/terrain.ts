@@ -6,7 +6,7 @@ import {SoftGlobe} from './soft';
 const SIZE = 256, SAMPLES = 65;
 /** Closer than this, the ground is made of blocks. */
 const MAX_HEIGHT_LEVEL = 13, MAX_IMAGE_LEVEL = 13;
-const tilingScheme = new WebMercatorTilingScheme();
+export const tilingScheme = new WebMercatorTilingScheme();
 
 /** Pictures and heights come after the blocks around the camera, unless that is so high up that there are none. */
 let priority = 0;
@@ -57,7 +57,7 @@ export class Ground {
   private shown = new Map<string, Group>();
   private textures = '';
   private layer?: ImageryLayer;
-  private readonly soft: SoftGlobe;
+  readonly soft: SoftGlobe;
 
   constructor(private readonly viewer: Viewer) {
     this.soft = new SoftGlobe(viewer.scene);

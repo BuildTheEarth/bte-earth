@@ -15,9 +15,12 @@ uniform vec3 u_grow;
 out vec2 v_uv;
 flat out vec3 v_color;
 flat out int v_layer;
-void place(vec3 p) {
+out vec2 v_ground;
+// "into" moves from a side into its block, to find the road that it belongs to
+void place(vec3 p, bool paved, vec2 into) {
   // starts in the shape of the coarser blocks that it replaces and grows into its own
   if (u_grow.z < 1.0) p = mix(floor(p / u_grow.xyx + 0.5) * u_grow.xyx, p, u_grow.z);
+  v_ground = paved ? (p.xz + into) / 128.0 : vec2(-1.0); // follows the corner while it moves
   gl_Position = czm_modelViewProjection * vec4(u_east * p.x + u_up * p.y + u_south * p.z + u_twist * p.x * p.z, 1.0);
 }`;
 
@@ -62,7 +65,10 @@ void main() {
   v_uv = uv;
   v_color = color.rgb;
   v_layer = int(layer.x + 0.5);
-  place(axis == 0 ? vec3(plane, at.y, at.x) : axis == 1 ? vec3(at.x, plane, at.y) : vec3(at, plane));
+  // roads lie on top, and go down small steps in the ground
+  float into = positive ? -0.5 : 0.5;
+  place(axis == 0 ? vec3(plane, at.y, at.x) : axis == 1 ? vec3(at.x, plane, at.y) : vec3(at, plane),
+    axis != 1 || positive, axis == 0 ? vec2(into, 0.0) : axis == 1 ? vec2(0.0) : vec2(0.0, into));
 }`;
 
 /** One quad of any shape per instance, such as plants and stairs. */
@@ -77,7 +83,7 @@ void main() {
   v_uv = (i == 0 ? uv1.xy : i == 1 ? uv1.zw : i == 2 ? uv2.xy : uv2.zw) / 128.0;
   v_color = color.rgb;
   v_layer = int(layer.x + 0.5);
-  place(vec3(p.x / 256.0 - 1.0, p.y / 32.0, p.z / 256.0 - 1.0));
+  place(vec3(p.x / 256.0 - 1.0, p.y / 32.0, p.z / 256.0 - 1.0), false, vec2(0.0));
 }`;
 
 /**
@@ -89,7 +95,10 @@ const fragment = (columns: number, discards: boolean) => `
 in vec2 v_uv;
 flat in vec3 v_color;
 flat in int v_layer;
+in vec2 v_ground;
 uniform sampler2D u_blocks;
+uniform sampler2D u_roads;
+uniform float u_road;
 uniform vec2 u_fade;
 uniform float u_cutoff;
 uniform vec3 u_haze;
@@ -103,15 +112,20 @@ void main() {
     float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
     if ((noise < u_fade.x) != (u_fade.y > 0.0)) discard;
   }` : ''}
-  vec2 dx = dFdx(v_uv) * 16.0, dy = dFdy(v_uv) * 16.0, uv = fract(v_uv);
+  vec2 dx = dFdx(v_uv) * 16.0, dy = dFdy(v_uv) * 16.0, uv = fract(v_uv), gx = dFdx(v_ground), gy = dFdy(v_ground);
   float lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, 4.0);
   int level = int(lod);
   ivec2 square = ivec2(v_layer % ${columns}, v_layer / ${columns});
   vec4 c = texel(square, uv, level);
   if (level < 4) c = mix(c, texel(square, uv, level + 1), lod - float(level));
   ${discards ? 'if (c.a < u_cutoff) discard;' : ''}
+  c.rgb *= v_color;
+  if (u_road > 0.0 && v_ground.x >= 0.0) {
+    vec4 road = textureGrad(u_roads, v_ground, gx, gy) * u_road; // already multiplied by its strength
+    c = vec4(c.rgb * (1.0 - road.a) + road.rgb, max(c.a, road.a));
+  }
   float haze = u_thin / gl_FragCoord.w;
-  out_FragColor = vec4(mix(u_haze, c.rgb * v_color, exp(-haze * haze)), c.a);
+  out_FragColor = vec4(mix(u_haze, c.rgb, exp(-haze * haze)), c.a);
 }`;
 
 /** Makes everything drawn after it cover the globe, whose shape is too coarse near the camera. */
@@ -139,6 +153,8 @@ export class BlockLook {
   readonly haze = new Cartesian3(0.66, 0.78, 0.92);
   /** How much of it there is per metre. From high up one looks through less of it. */
   thin = 0;
+  /** How strongly roads are painted on the ground. */
+  roads = 0;
 
   constructor(private columns = 32) {}
 
@@ -183,7 +199,11 @@ export class BlockLook {
 
 /** One tile in the memory of the graphics card. */
 export class GpuTile {
-  readonly bytes: number;
+  bytes: number;
+  /** Where it is, to find the roads there. */
+  square?: {x: number; z: number; level: number; build: boolean};
+  /** Roads on it: still to be asked for (undefined), on their way, there, or none. */
+  roads?: 'waiting' | 'none' | {picture?: ImageBitmap; texture?: any; since: number};
   readonly sphere: BoundingSphere;
   readonly matrix: Matrix4;
   readonly axes: Cartesian3[];
@@ -192,7 +212,7 @@ export class GpuTile {
   /** Number of items that show it; it must not be removed before. */
   users = 0;
   /** Upward faces, to look up heights. */
-  private readonly tops: DataView;
+  readonly tops: DataView;
   private rects?: any;
   private quads?: any;
   private readonly arrays = new Map<string, any>();
@@ -240,6 +260,27 @@ export class GpuTile {
     this.pending = undefined;
   }
 
+  /** Sends the picture with roads to the graphics card. */
+  uploadRoads(context: any, now: number): number {
+    const {roads} = this;
+    if (typeof roads !== 'object' || !roads.picture) return 0;
+    const {picture} = roads, bytes = picture.width * picture.height * 16 / 3;
+    roads.texture = new Texture({context, source: picture, flipY: false, preMultiplyAlpha: false,
+      sampler: new Sampler({minificationFilter: TextureMinificationFilter.LINEAR_MIPMAP_LINEAR, magnificationFilter: TextureMagnificationFilter.LINEAR, maximumAnisotropy: 8})});
+    roads.texture.generateMipmap();
+    picture.close();
+    roads.picture = undefined;
+    roads.since = now;
+    this.bytes += bytes;
+    return bytes;
+  }
+
+  /** How strongly its roads are painted: they fade in, unless they came together with the tile. */
+  roadStrength(now: number): number {
+    const {roads} = this;
+    return typeof roads === 'object' && roads.texture ? Math.max(0, Math.min(1, (now - roads.since) / 300)) : 0;
+  }
+
   /** The faces from this one on. */
   array(context: any, corners: any, kind: 'rects' | 'quads', first: number) {
     const key = kind + first;
@@ -264,6 +305,11 @@ export class GpuTile {
     this.rects?.destroy();
     this.quads?.destroy();
     this.rects = this.quads = undefined;
+    if (typeof this.roads === 'object') {
+      this.roads.picture?.close();
+      this.roads.texture?.destroy();
+    }
+    this.roads = 'none';
   }
 }
 
@@ -273,6 +319,7 @@ export class Item {
   readonly fade = new Cartesian2(1, 0);
   /** Size of the coarser blocks whose shape it has, in cells and vertical units, and how much of its own shape it has. */
   readonly grow = new Cartesian3(1, 1, 1);
+  private road = 0;
   private commands: {command: any; kind: number; part: 'sides' | 'top' | 'all' | 'quads'}[] = [];
   private readonly sphere: BoundingSphere;
   private readonly clip: Cartesian4;
@@ -288,13 +335,13 @@ export class Item {
     const {mesh, axes} = this.tile, {shared} = look;
     const size = new Cartesian2(mesh.cell, mesh.unit);
     const add = (kind: number, part: 'sides' | 'top' | 'all' | 'quads') => {
-      const cutoff = kind === 1 ? 0.5 : 0;
+      const cutoff = kind === 1 ? 0.5 : 0, bare = kind === 1; // no roads on leaves
       const command = new DrawCommand({
         boundingVolume: this.sphere, modelMatrix: this.tile.matrix, primitiveType: PrimitiveType.TRIANGLE_STRIP, count: 4, owner: this,
         pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : shared!.solid,
         uniformMap: {
           u_east: () => axes[0], u_up: () => axes[1], u_south: () => axes[2], u_twist: () => axes[3], u_clip: () => this.clip, u_size: () => size,
-          u_blocks: () => look.blocks, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_haze: () => look.haze, u_thin: () => look.thin,
+          u_blocks: () => look.blocks, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_thin: () => look.thin,
         },
       });
       this.commands.push({command, kind, part});
@@ -315,6 +362,7 @@ export class Item {
   draw(frameState: any, look: BlockLook, camera: Cartesian3) {
     const {tile} = this, {mesh} = tile, {context} = frameState, shared = look.shared!;
     if (!this.commands.length) this.build(look);
+    this.road = look.roads && look.roads * tile.roadStrength(performance.now());
     // which sides can be seen, in the order of SIDES
     const seen = SIDES.map(side => {
       const at = [camera.x, camera.y, camera.z][side >> 1], [lo, hi] = side >> 1 === 1 ? [mesh.lo, mesh.hi] : [0, tile.size];

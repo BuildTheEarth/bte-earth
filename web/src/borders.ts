@@ -1,4 +1,4 @@
-import {ArcType, Cartesian3, Color, Credit, GeometryInstance, GroundPolylineGeometry, GroundPolylinePrimitive, Material, Math as CesiumMath, PolylineMaterialAppearance, PrimitiveCollection, WebMercatorTilingScheme, type Viewer} from 'cesium';
+import {ArcType, Cartesian3, Color, GeometryInstance, GroundPolylineGeometry, GroundPolylinePrimitive, Material, Math as CesiumMath, PolylineMaterialAppearance, PrimitiveCollection, WebMercatorTilingScheme, type Viewer} from 'cesium';
 import type {Layer} from './layers';
 
 /** One square of the map with the borders in it. */
@@ -39,7 +39,6 @@ export class BordersLayer implements Layer {
     viewer.scene.primitives.add(this.drawn);
     viewer.scene.preRender.addEventListener(() => this.fade());
     viewer.camera.changed.addEventListener(() => this.update());
-    viewer.creditDisplay.addStaticCredit(new Credit('Borders: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://openmaptiles.org">OpenMapTiles</a>, <a href="https://openfreemap.org">OpenFreeMap</a>'));
   }
 
   /** How many squares are still being loaded for the current view. */

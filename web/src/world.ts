@@ -139,6 +139,8 @@ export class MinecraftWorld {
   private readonly items = new Map<string, Drawn>();
   /** By the key of the square. */
   private readonly changes = new Map<string, Change>();
+  private roads = false;
+  private painted = 0; // time of the last frame with roads
   private readonly calm = !seconds(1);
   private readonly uploads: {node: Node; tile: GpuTile; name: string}[] = [];
   private readonly gone: GpuTile[] = [];
@@ -167,6 +169,27 @@ export class MinecraftWorld {
   isDestroyed() { return false; }
   destroy() {}
   updateHeight() { return () => {}; }
+
+  /** Paints roads on the ground, or takes them off. */
+  showRoads(show: boolean) {
+    this.roads = show;
+    this.dirty = true;
+  }
+
+  /** Has the roads on a tile drawn. */
+  private async pave(tile: GpuTile, priority: number) {
+    if (tile.roads || !tile.square) return;
+    tile.roads = 'waiting';
+    const {x, z, level, build} = tile.square, tops = build ? tile.tops.buffer.slice(0) as ArrayBuffer : undefined;
+    try {
+      const picture = await pool.run({kind: 'roads', x, z, level, size: PHONE ? 256 : 512, tops, unit: tile.mesh.unit}, x >> 12, z >> 12, priority);
+      if (tile.roads !== 'waiting') picture?.close(); // no longer needed
+      else tile.roads = picture ? {picture, since: 0} : 'none';
+    } catch (error) {
+      console.error(error);
+      setTimeout(() => tile.roads = tile.roads === 'waiting' ? undefined : tile.roads, 5000);
+    }
+  }
 
   setDetail(pixels: number) {
     this.detail = pixels;
@@ -428,8 +451,22 @@ export class MinecraftWorld {
       node.lo = lo;
       node.hi = hi;
       node.final = final;
-      if (tile) this.uploads.push({node, tile, name});
-      else {
+      if (tile) {
+        const add = () => {
+          if (waiting) this.uploads.push({node, tile, name});
+          waiting = false;
+          this.dirty = true;
+        };
+        let waiting = true;
+        tile.square = {x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, build: cell.kind === 'build'};
+        if (!this.roads) add();
+        else {
+          // if there is something to look at, it waits a moment for its roads, so that they do not blink
+          void this.pave(tile, priority).then(add);
+          if (node.gpu || cell.root.gpu) setTimeout(add, 1200);
+          else add();
+        }
+      } else {
         if (node.gpu) this.gone.push(node.gpu);
         node.gpu = undefined;
         node.empty = true;
@@ -573,6 +610,7 @@ export class MinecraftWorld {
       const {node, tile, name} = this.uploads.shift()!;
       if (this.cells.get(node.cell.id) !== node.cell || !node.name) continue;
       tile.upload(context);
+      tile.uploadRoads(context, -Infinity);
       sent += tile.bytes;
       this.bytes += tile.bytes;
       if (node.gpu) this.gone.push(node.gpu);
@@ -609,6 +647,18 @@ export class MinecraftWorld {
       for (const {item} of arriving) {
         item.fade.x = shown;
         if (item.grow.x > 1) item.grow.z = smooth((dissolve - DISSOLVE_MS * 0.6) / GROW_MS);
+      }
+    }
+    // roads fade in and out; tiles that were there before get theirs now
+    this.look.roads = Math.max(0, Math.min(1, this.look.roads + (this.roads ? 1 : -1) * (now - this.painted) / 250));
+    this.painted = now;
+    let sent = 0;
+    if (this.roads) for (const {item: {tile}} of this.items.values()) {
+      if (!tile.roads) void this.pave(tile, 1000 * tile.mesh.cell);
+      else if (sent < UPLOAD_BYTES) {
+        const bytes = tile.uploadRoads(context, now);
+        sent += bytes;
+        this.bytes += bytes;
       }
     }
     if (this.items.size) frameState.commandList.push(coverGlobe);

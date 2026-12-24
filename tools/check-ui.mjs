@@ -82,7 +82,6 @@ const mouse = async () => {
   await layers.click();
   await roads.click();
   assert.equal(await roads.getAttribute('aria-checked'), 'true');
-  assert.match(await roads.textContent(), /Zoom in to see them/);
   assert.match(page.url(), /roads/);
   const borders = page.getByRole('switch', {name: /Borders/});
   assert.equal(await borders.getAttribute('aria-checked'), 'false');
@@ -140,7 +139,18 @@ const loading = async () => {
   await until(page, 'the bar goes away when everything is loaded', async () => !await bar.isVisible() && await page.evaluate(() => window.bteEarth.world.waiting() === 0), 60);
 };
 
-const jobs = {fingers, shared, mouse, loading}, chosen = process.argv.slice(2);
+const roads = async () => {
+  const page = await open({viewport: {width: 600, height: 400}}, '#3.7215,51.0505,500,0,-60', true), roads = page.getByRole('switch', {name: /Roads/});
+  await until(page, 'roads: the ground is there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 40);
+  await page.getByRole('button', {name: 'Layers'}).click();
+  await roads.click();
+  await until(page, 'roads: painted on ground that was there before', () => page.evaluate(() => [...bteEarth.world.items.values()].some(d => d.item.tile.roads?.texture && d.item.road === 1)));
+  await until(page, 'roads: streets have their names', () => page.evaluate(() => ['Onderbergen', 'Voldersstraat', 'Veldstraat', 'Korenmarkt'].filter(n => bteEarth.roads.names.visible().includes(n)).length > 1));
+  await roads.click();
+  await until(page, 'roads: gone again', () => page.evaluate(() => !bteEarth.roads.names.visible().length && [...bteEarth.world.items.values()].every(d => !d.item.road)));
+};
+
+const jobs = {fingers, shared, mouse, loading, roads}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
