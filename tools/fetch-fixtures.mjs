@@ -1,5 +1,6 @@
 // Downloads OpenStreetMap features and elevation for the test areas in areas.json.
 // Usage: node fetch-fixtures.mjs [YYYYMMDD]   (date of a Protomaps daily build)
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import {PMTiles} from 'pmtiles';
 import {VectorTile} from '@mapbox/vector-tile';
@@ -9,7 +10,7 @@ import bte from 'bte-projection';
 const Pbf = PbfModule.PbfReader ?? PbfModule.default;
 const {BTE_PROJECTION} = bte;
 const build = process.argv[2] ?? new Date(Date.now() - 864e5).toISOString().slice(0, 10).replaceAll('-', '');
-const out = new URL('../data/fixtures/', import.meta.url).pathname;
+const out = fileURLToPath(new URL('../data/fixtures/', import.meta.url));
 const areas = JSON.parse(fs.readFileSync(new URL('areas.json', import.meta.url)));
 const planet = new PMTiles(`https://build.protomaps.com/${build}.pmtiles`);
 const LAYERS = ['buildings', 'roads', 'water', 'landuse', 'landcover', 'places'];

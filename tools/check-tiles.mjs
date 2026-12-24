@@ -1,10 +1,11 @@
 // Decodes every tile with the official meshopt decoder and checks that all vertices and indices are valid.
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {MeshoptDecoder} from 'meshoptimizer';
 
 await MeshoptDecoder.ready;
-const dir = process.argv[2] ?? new URL('../data/tiles/', import.meta.url).pathname;
+const dir = process.argv[2] ?? fileURLToPath(new URL('../data/tiles/', import.meta.url));
 let tiles = 0, triangles = 0;
 for (const name of fs.readdirSync(`${dir}/tiles`, {recursive: true}).filter(f => f.endsWith('.glb'))) {
   const glb = zlib.gunzipSync(fs.readFileSync(`${dir}/tiles/${name}`));
