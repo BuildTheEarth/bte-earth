@@ -1,0 +1,15 @@
+:root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; }
+html, body, #globe { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; }
+#panel { position: absolute; top: 12px; left: 12px; width: 210px; padding: 14px 16px; border-radius: 8px; background: #11161de6; color: #e8edf2; }
+#panel h1 { margin: 0; font-size: 18px; }
+#panel h2 { margin: 14px 0 6px; font-size: 13px; color: #9fb0c0; }
+#panel .note { margin: 2px 0 0; font-size: 12px; color: #9fb0c0; }
+#places { display: grid; gap: 4px; }
+#places button { padding: 6px 10px; border: 0; border-radius: 5px; background: #26313d; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#places button:hover { background: #34424f; }
+#layers label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+#layers label.locked { color: #9fb0c0; cursor: default; }
+:focus-visible { outline: 2px solid #6db3f2; outline-offset: 2px; }
+#status { position: absolute; right: 12px; bottom: 34px; padding: 4px 10px; border-radius: 5px; background: #11161de6; color: #e8edf2; font-variant-numeric: tabular-nums; }
+#credits { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 12px; background: #11161db0; color: #c5d0da; font-size: 11px; }
+#credits a { color: inherit; }
