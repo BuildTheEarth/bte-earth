@@ -4,9 +4,9 @@ import http from 'node:http';
 import path from 'node:path';
 import {createApp, DAY, fail, FOREVER, sendFile} from './app.ts';
 
-const {TILES_DIR, CACHE_DIR, WEB_DIR, ROADS_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2'} = process.env;
+const {TILES_DIR, CACHE_DIR, WEB_DIR, ROADS_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2', CACHE_GB = '50'} = process.env;
 if (!TILES_DIR || !CACHE_DIR || !WEB_DIR) {
-  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: ROADS_DIR, PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES.');
+  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: ROADS_DIR, PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB.');
   process.exit(2);
 }
 
@@ -33,7 +33,7 @@ if (cluster.isPrimary) {
 } else serve();
 
 function serve() {
-  const app = createApp({tiles: path.resolve(TILES_DIR!), cache: path.resolve(CACHE_DIR!), roads: ROADS_DIR && path.resolve(ROADS_DIR), players: PLAYERS_URL, areas: AREAS_FILE && path.resolve(AREAS_FILE)});
+  const app = createApp({tiles: path.resolve(TILES_DIR!), cache: path.resolve(CACHE_DIR!), cacheLimit: Number(CACHE_GB) * 1e9 || undefined, roads: ROADS_DIR && path.resolve(ROADS_DIR), players: PLAYERS_URL, areas: AREAS_FILE && path.resolve(AREAS_FILE)});
   const web = path.resolve(WEB_DIR!);
   const server = http.createServer({keepAliveTimeout: 65_000}, (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405);

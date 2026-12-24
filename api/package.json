@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "overview": "node src/build-overview.ts",
-    "places": "node src/build-places.ts",
+    "places": "node src/build-places.ts", "prepare-ground": "node src/prepare.ts",
     "test": "node --test",
     "check": "tsc --noEmit"
   },
