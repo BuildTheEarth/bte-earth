@@ -2,6 +2,7 @@ import {BoundingSphere, Cartesian3, Cartographic, Intersect, Math as CesiumMath,
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
 import {BlockLook, coverGlobe, GpuTile, Item, type Clip} from './blocks';
+import {seconds} from './controls';
 import {frameOf, inverse} from './frame';
 import {pool} from './jobs';
 import {PHONE} from './quality';
@@ -40,7 +41,9 @@ const TILE = 128, CELL = 4096, TOP = 5;
 const RANGE = 12_000;
 /** What was loaded stays until it is this much farther away, so that small moves do not load it again. */
 const KEEP = 1.15;
-const FADE_MS = 220;
+/** A change of detail: blocks take the shape of coarser ones (only when those replace them), dissolve, and grow into their own shape. */
+const SHRINK_MS = 250, DISSOLVE_MS = 250, GROW_MS = 400;
+const smooth = (t: number) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const CACHE_BYTES = (PHONE ? 128 : 640) << 20;
 /** What one frame may send to the graphics card, so that the map stays smooth while it loads. */
 const UPLOAD_BYTES = (PHONE ? 2 : 6) << 20;
@@ -93,7 +96,27 @@ interface Cell {
 
 interface Wanted {node: Node; priority: number}
 /** A tile to draw, or the part of it that fills in for something that is still missing. */
-interface Choice {tile: GpuTile; clip?: [number, number, number, number]; key: string}
+interface Choice {
+  tile: GpuTile;
+  clip?: [number, number, number, number];
+  key: string;
+  /** The square that it covers. */
+  on: Node;
+}
+interface Drawn {item: Item; on: Node}
+/** A square whose blocks are being replaced. Others can change at the same time, but it only changes again after this. */
+interface Change {arriving: Drawn[]; leaving: Drawn[]; start: number; shrinks: boolean; end: number}
+
+const squareKey = (cell: Cell, level: number, x: number, z: number) => `${cell.id}/${level}/${x}/${z}`;
+const keyOf = (n: Node) => squareKey(n.cell, n.level, n.x, n.z);
+/** Keys of a square and all larger ones around it. */
+function* around(n: Node) {
+  for (let up = 0; n.level + up <= TOP; up++) yield squareKey(n.cell, n.level + up, n.x >> up, n.z >> up);
+}
+const overlap = (a: Node, b: Node) => {
+  const [small, large] = a.level < b.level ? [a, b] : [b, a], up = large.level - small.level;
+  return small.x >> up === large.x && small.z >> up === large.z;
+};
 
 let ids = 0;
 const tileIds = new WeakMap<GpuTile, number>();
@@ -113,10 +136,10 @@ export class MinecraftWorld {
   private listing = 0;
   private running?: Promise<void>;
   private again = false;
-  private items = new Map<string, Item>();
-  private leaving: Item[] = [];
-  private fading = false;
-  private fadeStart = 0;
+  private readonly items = new Map<string, Drawn>();
+  /** By the key of the square. */
+  private readonly changes = new Map<string, Change>();
+  private readonly calm = !seconds(1);
   private readonly uploads: {node: Node; tile: GpuTile; name: string}[] = [];
   private readonly gone: GpuTile[] = [];
   private bytes = 0;
@@ -157,7 +180,7 @@ export class MinecraftWorld {
 
   /** What is drawn at the moment, for the checks. */
   stats() {
-    const tiles = [...this.items.values()].map(i => i.tile);
+    const tiles = [...this.items.values()].map(i => i.item.tile);
     return {tiles: tiles.length, faces: tiles.reduce((n, t) => n + t.mesh.rectCounts.reduce((a, b) => a + b, 0) + t.mesh.quadCounts.reduce((a, b) => a + b, 0), 0),
       cells: this.cells.size, megabytes: this.bytes / 1e6, missing: this.missing, finest: Math.min(...tiles.map(t => t.mesh.cell))};
   }
@@ -298,7 +321,8 @@ export class MinecraftWorld {
       let cell = this.cells.get(id);
       if (!cell) {
         const frame = frameOf(x, 0, z, CELL, 1, 1);
-        if (!frame) continue;
+        // by the same measure as for forgetting it, or it would come and go with every look around
+        if (!frame || Cartesian3.distance(camera, this.point(frame, CELL / 2, 0, CELL / 2)) > RANGE * KEEP) continue;
         cell = this.make(id, 'ground', x, z, frame, 'v0');
         cell.holes = holes;
       } else if (cell.holes !== holes) {
@@ -458,7 +482,7 @@ export class MinecraftWorld {
     const finer = (node: Node, depth: number): Choice[] | undefined => {
       if (node.gpu) {
         node.used = time;
-        return [{tile: node.gpu, key: `${idOf(node.gpu)}`}];
+        return [{tile: node.gpu, key: `${idOf(node.gpu)}`, on: node}];
       }
       if (node.empty) return [];
       if (!depth || !node.children) return undefined;
@@ -509,7 +533,7 @@ export class MinecraftWorld {
         const root = node.cell.root;
         if (node !== root && !ready(root) && !wanted.some(w => w.node === root)) want(root, order / 20, visible);
       }
-      if (node.gpu) return [{tile: node.gpu, key: `${idOf(node.gpu)}`}];
+      if (node.gpu) return [{tile: node.gpu, key: `${idOf(node.gpu)}`, on: node}];
       if (node.empty) return [];
       const below = finer(node, 2);
       if (below) return below;
@@ -532,9 +556,9 @@ export class MinecraftWorld {
 
   private part(node: Node, above: Node): Choice {
     above.used = this.clock;
-    if (node === above) return {tile: above.gpu!, key: `${idOf(above.gpu!)}`};
+    if (node === above) return {tile: above.gpu!, key: `${idOf(above.gpu!)}`, on: node};
     const clip = this.square(node, above);
-    return {tile: above.gpu!, clip, key: `${idOf(above.gpu!)}:${clip}`};
+    return {tile: above.gpu!, clip, key: `${idOf(above.gpu!)}:${clip}`, on: node};
   }
 
   // ---------------------------------------------------------------- drawing
@@ -556,12 +580,11 @@ export class MinecraftWorld {
       this.dirty = true;
     }
 
-    const progress = this.fading ? Math.min(1, (now - this.fadeStart) / FADE_MS) : 1;
-    if (this.fading && progress === 1) {
-      this.fading = false;
-      this.leaving.forEach(i => i.release());
-      this.leaving = [];
-      for (const i of this.items.values()) i.fade.y = 0;
+    for (const [key, change] of this.changes) if (now >= change.end) {
+      for (const {item} of change.leaving) item.release();
+      for (const {item} of change.arriving) item.fade.y = 0;
+      this.changes.delete(key);
+      this.dirty = true; // it may have to change again
     }
     {
       const {seen} = this, moved = !seen || seen.detail !== this.detail || !Cartesian3.equals(position, seen.position) || !Cartesian3.equals(direction, seen.direction);
@@ -570,45 +593,90 @@ export class MinecraftWorld {
         this.selected = now;
         this.seen = {position: position.clone(), direction: direction.clone(), detail: this.detail};
         const {choices, wanted} = this.select(frameState);
-        // a change that is running is finished first, but loading goes on
-        if (this.fading) this.dirty = true;
-        else this.exchange(choices, now);
+        this.exchange(choices, now);
         this.wanted = wanted.sort((a, b) => a.priority - b.priority);
         this.start();
         this.clean();
       }
     }
 
-    const at = this.fading ? Math.min(1, (now - this.fadeStart) / FADE_MS) : 1, camera = position;
-    if (this.items.size) frameState.commandList.push(coverGlobe);
-    for (const list of [this.items.values(), this.leaving]) for (const item of list) {
-      item.fade.x = at;
-      const p = item.tile.toLocal(camera.x, camera.y, camera.z);
-      item.draw(frameState, this.look, new Cartesian3(p[0], p[1], p[2]));
+    for (const {arriving, leaving, start, shrinks} of this.changes.values()) {
+      const time = now - start, dissolve = time - (shrinks ? SHRINK_MS * 0.8 : 0), shown = smooth(dissolve / DISSOLVE_MS);
+      for (const {item} of leaving) {
+        item.fade.x = shown;
+        if (item.grow.x > 1) item.grow.z = 1 - smooth(time / SHRINK_MS);
+      }
+      for (const {item} of arriving) {
+        item.fade.x = shown;
+        if (item.grow.x > 1) item.grow.z = smooth((dissolve - DISSOLVE_MS * 0.6) / GROW_MS);
+      }
     }
+    if (this.items.size) frameState.commandList.push(coverGlobe);
+    const draw = ({item}: Drawn) => {
+      const p = item.tile.toLocal(position.x, position.y, position.z);
+      item.draw(frameState, this.look, new Cartesian3(p[0], p[1], p[2]));
+    };
+    this.items.forEach(draw);
+    for (const {leaving} of this.changes.values()) leaving.forEach(draw);
   }
 
+  /** Starts to replace what is drawn by what was chosen, square by square. */
   private exchange(choices: Map<string, Choice>, now: number) {
-    const next = new Map<string, Item>();
-    let changed = false;
-    for (const [key, c] of choices) {
-      let item = this.items.get(key);
-      if (!item) {
-        item = new Item(c.tile, c.clip as Clip | undefined);
-        item.fade.y = 1;
-        changed = true;
+    const arriving = [...choices.values()].filter(c => !this.items.has(c.key)), leaving = [...this.items].filter(([key]) => !choices.has(key));
+    if (!arriving.length && !leaving.length) return;
+    // squares inside each other change together, as the largest of them
+    const squares = new Set([...arriving, ...leaving.map(([, d]) => d)].map(d => keyOf(d.on)));
+    const largest = (n: Node) => {
+      let best = '';
+      for (const key of around(n)) if (squares.has(key)) best = key;
+      return best;
+    };
+    const groups = new Map<string, {arriving: Choice[]; leaving: [string, Drawn][]; busy: boolean}>();
+    const group = (n: Node) => {
+      const key = largest(n);
+      let g = groups.get(key);
+      if (!g) groups.set(key, g = {arriving: [], leaving: [], busy: false});
+      if (!g.busy) for (const k of around(n)) if (this.changes.has(k)) g.busy = true;
+      return g;
+    };
+    for (const c of arriving) group(c.on).arriving.push(c);
+    for (const l of leaving) group(l[1].on).leaving.push(l);
+    // a smaller square inside may still be changing
+    for (const change of this.changes.values()) for (const {on} of [...change.arriving, ...change.leaving]) for (const k of around(on)) {
+      const g = groups.get(k);
+      if (g) g.busy = true;
+    }
+
+    for (const [key, g] of groups) {
+      if (g.busy) continue;
+      const change: Change = {arriving: [], leaving: g.leaving.map(([, d]) => d), start: now, shrinks: false, end: 0};
+      for (const [k] of g.leaving) this.items.delete(k);
+      let grows = false;
+      /** How much coarser the blocks on the other side of the change are. */
+      const coarser = (d: Drawn, others: Drawn[]) => {
+        const mesh = d.item.tile.mesh;
+        let wide = 1, high = 1;
+        if (!this.calm) for (const o of others) if (o.item.tile.mesh.cell > mesh.cell * wide && overlap(d.on, o.on)) {
+          wide = o.item.tile.mesh.cell / mesh.cell;
+          high = Math.max(1, o.item.tile.mesh.unit / mesh.unit);
+        }
+        d.item.grow.x = wide;
+        d.item.grow.y = high;
+        return wide > 1;
+      };
+      for (const c of g.arriving) {
+        const drawn = {item: new Item(c.tile, c.clip as Clip | undefined), on: c.on};
+        drawn.item.fade.y = 1;
+        change.arriving.push(drawn);
+        this.items.set(c.key, drawn);
+        if (coarser(drawn, change.leaving)) grows = true;
       }
-      next.set(key, item);
-    }
-    for (const [key, item] of this.items) if (!next.has(key)) {
-      item.fade.y = -1;
-      this.leaving.push(item);
-      changed = true;
-    }
-    this.items = next;
-    if (changed) {
-      this.fading = true;
-      this.fadeStart = now;
+      for (const d of change.leaving) {
+        d.item.fade.y = -1;
+        if (coarser(d, change.arriving)) change.shrinks = true;
+      }
+      change.end = now + (change.shrinks ? SHRINK_MS * 0.8 : 0) + (grows ? DISSOLVE_MS * 0.6 + GROW_MS : DISSOLVE_MS);
+      this.changes.set(key, change);
     }
   }
 

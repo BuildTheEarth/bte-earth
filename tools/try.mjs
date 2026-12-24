@@ -41,7 +41,14 @@ const program = (name, heap, args) => [`-Xmx${heap}`, '-Djava.awt.headless=true'
 const client = () => at('data/minecraft', fs.readdirSync(at('data/minecraft')).find(f => /^client-.*\.jar$/.test(f)));
 
 fs.mkdirSync(at('data'), {recursive: true});
-for (const folder of ['tools', 'api', 'web']) step(`Installing packages for ${folder}`, () => fs.existsSync(at(folder, 'node_modules/.package-lock.json')), () => run('npm', ['install', '--no-audit', '--no-fund'], at(folder), true));
+for (const folder of ['tools', 'api', 'web']) {
+  // again after an update that needs other packages
+  const wanted = fs.readFileSync(at(folder, 'package-lock.json'), 'utf8'), installed = at(folder, 'node_modules/.installed');
+  step(`Installing packages for ${folder}`, () => fs.existsSync(installed) && fs.readFileSync(installed, 'utf8') === wanted, () => {
+    run('npm', ['ci', '--no-audit', '--no-fund'], at(folder), true);
+    fs.writeFileSync(installed, wanted);
+  });
+}
 step('Building the programs', () => false, () => run(windows ? 'gradlew.bat' : './gradlew', ['-q', ':testworld:installDist', ':worker:installDist', ':ingest:installDist', ':plugin:jar'], root, windows));
 once('minecraft', 'Downloading the Minecraft client', () => run(process.execPath, [at('tools/fetch-minecraft.mjs'), '--accept-eula']));
 if (!live) {

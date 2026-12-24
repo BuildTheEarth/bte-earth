@@ -68,7 +68,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers'}).tap();
-  assert.equal(await page.getByRole('switch').count(), 3);
+  assert.equal(await page.getByRole('switch').count(), 4);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -84,6 +84,13 @@ const mouse = async () => {
   assert.equal(await roads.getAttribute('aria-checked'), 'true');
   assert.match(await roads.textContent(), /Zoom in to see them/);
   assert.match(page.url(), /roads/);
+  const borders = page.getByRole('switch', {name: /Borders/});
+  assert.equal(await borders.getAttribute('aria-checked'), 'false');
+  await borders.click();
+  assert.match(page.url(), /borders/);
+  await until(page, 'computer: borders appear', () => page.evaluate(() => [...bteEarth.borders.squares.values()].some(s => s.lines?.length && s.strength === 1)));
+  await borders.click();
+  await until(page, 'computer: borders disappear', () => page.evaluate(() => [...bteEarth.borders.squares.values()].every(s => !s.strength)));
   await roads.click();
   assert.equal(await roads.getAttribute('aria-checked'), 'false');
   assert.doesNotMatch(page.url(), /roads/);

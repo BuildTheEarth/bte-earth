@@ -1,6 +1,7 @@
 import {Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
 import type {Group, Manifest} from './world';
 import {pool} from './jobs';
+import {SoftGlobe} from './soft';
 
 const SIZE = 256, SAMPLES = 65;
 /** Closer than this, the ground is made of blocks. */
@@ -56,8 +57,10 @@ export class Ground {
   private shown = new Map<string, Group>();
   private textures = '';
   private layer?: ImageryLayer;
+  private readonly soft: SoftGlobe;
 
   constructor(private readonly viewer: Viewer) {
+    this.soft = new SoftGlobe(viewer.scene);
     // map tiles end at 85 degrees; ice covers the rest
     viewer.scene.preRender.addEventListener(() => priority = viewer.camera.positionCartographic.height > 10_000 ? 0 : 3000);
     const ice = Color.fromCssColorString('#eef6f8');
@@ -79,6 +82,7 @@ export class Ground {
     this.viewer.terrainProvider = createTerrain();
     const old = this.layer;
     this.layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery() as unknown as ImageryProvider);
+    this.soft.add(this.layer);
     // the old picture stays below until the new one has had time to load
     if (old) setTimeout(() => this.viewer.imageryLayers.remove(old), 10_000);
     return true;

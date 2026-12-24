@@ -115,7 +115,7 @@ Not tried: Folia, Minecraft 26.3 with a player online, real vanish plugins, Bedr
 
 The page has its own loader and renderer for blocks (`web/src/world.ts`, `blocks.ts`); Cesium still draws the globe, the camera and the layers.
 
-- Each place goes straight to the detail it needs, nearest first. Places left behind are dropped from the queue. Until something has arrived, the best known version is shown, and levels dissolve into each other over 0.2 s.
+- Each place goes straight to the detail it needs, nearest first. Places left behind are dropped from the queue. Until something has arrived, the best known version is shown, and levels change into each other (see below).
 - Tiles have their own format (`TileWriter`): 16 instead of 104 bytes per face on the graphics card, about half the download. There are six levels instead of four.
 - The ground between the builds is made in the visitor's browser from one 21 KB file per square, which replaced two files of about 100 KB.
 - The server prepares the next zoom level in quiet moments. The first visit to a region is still slower, because its data is downloaded then.
@@ -124,6 +124,17 @@ The page has its own loader and renderer for blocks (`web/src/world.ts`, `blocks
 Measured with `tools/check-loading.mjs` at 50 Mbit/s and 40 ms, without drawing, on a 4-core machine without a graphics card, before and after: opening the city 5.9 s and 4.1 s, moving 700 m 1.6 s and 0.9 to 2.0 s, a valley without builds 2.7 s and 1.0 to 2.0 s. A mountain region the server had never prepared: 14.8 s and 7.4 s.
 
 Not tried: a real graphics card or phone. The software renderer needs about as long per frame as before.
+
+### Changes of detail
+
+- Finer blocks appear in the shape of the coarser ones they replace, dissolve in within 0.25 s and then grow into their own shape in 0.4 s. Going back, they shrink first. This happens in the vertex shader (`u_grow` in `blocks.ts`).
+- Each square changes by itself, so one that is ready does not wait for another (`exchange` in `world.ts`).
+- On the globe, a sharper picture fades in over the coarser one in 0.35 s (`soft.ts`). This hooks into private parts of Cesium, so check it after every Cesium update.
+- The shape of the globe's ground still changes at once. With "reduce motion" switched on, blocks only dissolve.
+
+## Borders layer
+
+Countries, regions, provinces and municipalities, off by default. From space only countries show; towns appear from about 15 km. The server takes them from OpenFreeMap's tiles when somebody looks, keeps them for 60 days and sends only the lines (`api/src/borders.ts`). Borders at sea are left out. The source's "disputed" mark is not used, because it also covers undisputed borders such as Belgium and the Netherlands.
 
 ## Phase 3: whole planet, every team
 

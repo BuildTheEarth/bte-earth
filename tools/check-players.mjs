@@ -33,6 +33,7 @@ try {
   });
   await page.waitForTimeout(4000);
   const {screen} = (await state())[near.name], height = () => page.evaluate(() => window.bteEarth.viewer.camera.positionCartographic.height);
+  await page.keyboard.press('Escape'); // the sheet would cover the player
   await page.mouse.click(screen.x, screen.y - 15);
   await until('a click flies to the player', async () => Math.abs(await height() - 151.6) < 1);
   await page.getByRole('button', {name: 'Layers'}).click();
