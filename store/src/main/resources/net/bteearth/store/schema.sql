@@ -48,6 +48,7 @@ create index if not exists tiles_uri on tiles (uri);
 create table if not exists cells (
     id text primary key,
     uri text not null,
+    map text not null,
     lon float8 not null,
     lat float8 not null
 );

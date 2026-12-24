@@ -5,7 +5,7 @@ import {
 
 interface Manifest {
   version: number;
-  textures: {uri: string; columns: number; rows: number};
+  textures: {uri: string; columns: number; rows: number; names: string};
   cells: {id: string; uri: string; center: [number, number]}[];
 }
 
@@ -29,7 +29,7 @@ function blockShader(manifest: Manifest) {
     },
     fragmentShaderText: `
       void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-        vec2 uv = fsInput.attributes.texCoord_0 / 256.0;
+        vec2 uv = fsInput.attributes.texCoord_0 / (fsInput.attributes.color_0.a < 0.75 ? 32.0 : 256.0);
         int layer = int(fsInput.attributes.layer + 0.5);
         vec2 dx = dFdx(uv) * 16.0, dy = dFdy(uv) * 16.0;
         int lod = int(clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + 0.5, 0.0, 4.0));

@@ -106,7 +106,6 @@ final class LiveConverter implements AutoCloseable {
             run(keys, k -> {
                 Made m = k.level() == 0 ? files.detailed(meshers.get(), k, offset) : coarse(info.id(), k, offset);
                 if (m != null) made.put(k, m);
-                if (k.level() == TOP) return;
                 Path file = gridFile(info.id(), k);
                 if (m == null) Files.deleteIfExists(file);
                 else m.half().save(file);
@@ -203,11 +202,14 @@ final class LiveConverter implements AutoCloseable {
                 }
             }
         }
-        Cell cell = files.writeCell(id, cx, cz, tiles, offset);
-        try (var s = c.prepareStatement("select uri from cells where id = ?")) {
+        Cell cell = files.writeCell(id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k)), offset);
+        try (var s = c.prepareStatement("select uri, map from cells where id = ?")) {
             Database.set(s, id);
             try (ResultSet r = s.executeQuery()) {
-                if (r.next() && (cell == null || !r.getString(1).equals(cell.uri()))) discard(c, r.getString(1));
+                if (r.next()) {
+                    if (cell == null || !r.getString(1).equals(cell.uri())) discard(c, r.getString(1));
+                    if (cell == null || !r.getString(2).equals(cell.map())) discard(c, r.getString(2));
+                }
             }
         }
         if (cell == null) {
@@ -216,8 +218,8 @@ final class LiveConverter implements AutoCloseable {
                 s.executeUpdate();
             }
         } else {
-            try (var s = c.prepareStatement("insert into cells (id, uri, lon, lat) values (?, ?, ?, ?) on conflict (id) do update set uri = excluded.uri, lon = excluded.lon, lat = excluded.lat")) {
-                Database.set(s, id, cell.uri(), cell.lon(), cell.lat());
+            try (var s = c.prepareStatement("insert into cells (id, uri, map, lon, lat) values (?, ?, ?, ?, ?) on conflict (id) do update set uri = excluded.uri, map = excluded.map, lon = excluded.lon, lat = excluded.lat")) {
+                Database.set(s, id, cell.uri(), cell.map(), cell.lon(), cell.lat());
                 s.executeUpdate();
             }
         }
@@ -232,8 +234,8 @@ final class LiveConverter implements AutoCloseable {
         try (Connection c = database.transaction()) {
             Database.lock(c, "manifest");
             List<Cell> cells = new ArrayList<>();
-            try (var s = c.createStatement(); ResultSet r = s.executeQuery("select id, uri, lon, lat from cells order by id")) {
-                while (r.next()) cells.add(new Cell(r.getString(1), r.getString(2), r.getDouble(3), r.getDouble(4)));
+            try (var s = c.createStatement(); ResultSet r = s.executeQuery("select id, uri, map, lon, lat from cells order by id")) {
+                while (r.next()) cells.add(new Cell(r.getString(1), r.getString(2), r.getString(3), r.getDouble(4), r.getDouble(5)));
             }
             files.writeManifest(cells);
         }
@@ -270,7 +272,7 @@ final class LiveConverter implements AutoCloseable {
             List<String> old = new ArrayList<>();
             // Identical tiles share a file, so it goes only when nothing uses it any more.
             try (var s = c.prepareStatement("delete from garbage where since <= now() - ? * interval '1 minute' returning uri, "
-                    + "exists (select 1 from tiles t where t.uri = garbage.uri) or exists (select 1 from cells x where x.uri = garbage.uri)")) {
+                    + "exists (select 1 from tiles t where t.uri = garbage.uri) or exists (select 1 from cells x where garbage.uri in (x.uri, x.map))")) {
                 Database.set(s, minutes);
                 try (ResultSet r = s.executeQuery()) {
                     while (r.next()) if (!r.getBoolean(2)) old.add(r.getString(1));

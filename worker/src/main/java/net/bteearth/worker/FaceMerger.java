@@ -96,6 +96,8 @@ final class FaceMerger {
             int c = flip ? 3 - i : i;
             int da = c == 1 || c == 2 ? w : 0, db = c >= 2 ? h : 0;
             float pa = a + da, pb = b + db;
+            pa += da == 0 ? -GlbWriter.OVERLAP : GlbWriter.OVERLAP;
+            pb += db == 0 ? -GlbWriter.OVERLAP : GlbWriter.OVERLAP;
             p[i * 3] = k.axis == 0 ? plane : pa;
             p[i * 3 + 1] = k.axis == 1 ? plane : pb;
             p[i * 3 + 2] = k.axis == 0 ? pa : k.axis == 1 ? pb : plane;

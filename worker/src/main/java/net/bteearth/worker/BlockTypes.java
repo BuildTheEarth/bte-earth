@@ -54,10 +54,10 @@ final class BlockTypes {
 
     /**
      * @param faces     every face of the block, none hidden
-     * @param cellColor colour seen from afar, as stored in {@link CellGrid}
+     * @param look      look from afar, as stored in {@link CellGrid}
      * @param solid     whether it counts as solid from afar
      */
-    record Template(Face[] faces, int cellColor, boolean solid) {}
+    record Template(Face[] faces, long look, boolean solid) {}
 
     /**
      * @param side     0..5 (axis * 2 + positive) if the face lies on the block's border, otherwise -1
@@ -118,7 +118,8 @@ final class BlockTypes {
 
         float[] pos = TileModelAccess.positions(model), uvs = TileModelAccess.uvs(model), tint = TileModelAccess.colors(model);
         int[] materials = TileModelAccess.materials(model);
-        float[] top = new float[4], other = new float[4];
+        // texture and tint of the first top and side face, preferring faces without holes, such as dirt behind a grass overlay
+        int[] top = {-1, 0, 9}, side = {-1, 0, 9};
         boolean solid = false;
         List<Face> faces = new ArrayList<>();
         // BlueMap always writes a quad as the triangles (0, 1, 2) and (0, 2, 3)
@@ -140,12 +141,12 @@ final class BlockTypes {
             boolean positive = (axis == 0 ? nx : axis == 1 ? ny : nz) > 0;
             boolean aligned = Math.max(ax, Math.max(ay, az)) / length > 0.999f;
 
-            float[] target = aligned && axis == 1 && positive ? top : other;
-            target[0] += c.r * tint[f * 3];
-            target[1] += c.g * tint[f * 3 + 1];
-            target[2] += c.b * tint[f * 3 + 2];
-            target[3]++;
-
+            int[] seen = aligned && axis == 1 && positive ? top : side;
+            if (kind < seen[2] && (seen == top || axis != 1 || seen[0] < 0)) {
+                seen[0] = world.atlas.solid[materials[f]];
+                seen[1] = rgb;
+                seen[2] = axis == 1 && seen == side ? 8 : kind;
+            }
             if (!aligned) {
                 float light = (ax * Shade.factor(0, true) + ay * Shade.factor(1, ny > 0) + az * Shade.factor(2, true)) / (ax + ay + az);
                 faces.add(new Face(-1, -1, axis, 0, corner, uv, Shade.scale(rgb, light), materials[f], kind));
@@ -153,14 +154,16 @@ final class BlockTypes {
             }
             rgb = Shade.apply(rgb, axis, positive);
             float plane = corner[axis];
-            int side = (positive ? plane > 0.999f : plane < 0.001f) ? axis * 2 + (positive ? 1 : 0) : -1;
-            int look = look(corner, uv, axis, positive, plane, materials[f], rgb, kind);
-            solid |= look >= 0;
-            faces.add(new Face(side, look, axis, Math.round(plane * 16), corner, uv, rgb, materials[f], kind));
+            int border = (positive ? plane > 0.999f : plane < 0.001f) ? axis * 2 + (positive ? 1 : 0) : -1;
+            int lookId = look(corner, uv, axis, positive, plane, materials[f], rgb, kind);
+            solid |= lookId >= 0;
+            faces.add(new Face(border, lookId, axis, Math.round(plane * 16), corner, uv, rgb, materials[f], kind));
         }
-        float[] seen = top[3] > 0 ? top : other;
-        int cell = seen[3] == 0 ? CellGrid.HIDDEN : 0xFF000000 | rgb(seen[0] / seen[3], seen[1] / seen[3], seen[2] / seen[3]);
-        return new Template(faces.toArray(Face[]::new), cell, solid);
+        if (top[0] < 0) top = side;
+        if (side[0] < 0) side = top;
+        boolean tintTop = top[1] != 0xFFFFFF, tintSide = side[1] != 0xFFFFFF;
+        long look = top[0] < 0 ? CellGrid.HIDDEN : CellGrid.look(top[0], tintTop, side[0], tintSide, tintTop ? top[1] : side[1]);
+        return new Template(faces.toArray(Face[]::new), look, solid);
     }
 
     private static int rgb(float r, float g, float b) {
