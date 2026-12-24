@@ -14,7 +14,14 @@ final class TilesetBuilder {
     private final Map<Key, Tile> tiles = new ConcurrentHashMap<>();
     private final Map<Key, CellGrid> grids = new ConcurrentHashMap<>();
 
+    private final Offset offset;
+
     TilesetBuilder(BlockWorld world, TileFiles files) {
+        this(world, files, Offset.NONE);
+    }
+
+    TilesetBuilder(BlockWorld world, TileFiles files, Offset offset) {
+        this.offset = offset;
         this.world = world;
         this.files = files;
     }
@@ -26,15 +33,15 @@ final class TilesetBuilder {
             keys.add(new Key(0, r.getX() * perRegion + i % perRegion, r.getY() * perRegion + i / perRegion));
 
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            ThreadLocal<TileMesher> meshers = ThreadLocal.withInitial(() -> new TileMesher(world));
-            run(pool, keys, k -> keep(k, files.detailed(meshers.get(), k, Offset.NONE)));
+            ThreadLocal<TileMesher> meshers = ThreadLocal.withInitial(() -> new TileMesher(world, (x, z) -> false));
+            run(pool, keys, k -> keep(k, files.detailed(meshers.get(), k, offset)));
             for (int level = 1; level < TileFiles.LEVELS; level++) {
                 Set<Key> parents = new HashSet<>();
                 for (Key k : grids.keySet()) if (k.level() == level - 1) parents.add(k.parent());
                 run(pool, parents, k -> {
                     CellGrid[] parts = new CellGrid[4];
                     for (int i = 0; i < 4; i++) parts[i] = grids.remove(k.child(i));
-                    keep(k, files.coarse(k, parts, Offset.NONE));
+                    keep(k, files.coarse(k, parts, offset));
                 });
             }
         }
@@ -47,7 +54,7 @@ final class TilesetBuilder {
         List<Cell> index = new ArrayList<>();
         for (var e : cells.entrySet()) {
             String[] position = e.getKey().split("_");
-            index.add(files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), grids::get, Offset.NONE));
+            index.add(files.writeCell(e.getKey(), Integer.parseInt(position[0]), Integer.parseInt(position[1]), e.getValue(), grids::get, offset));
         }
         files.writeManifest(index);
     }

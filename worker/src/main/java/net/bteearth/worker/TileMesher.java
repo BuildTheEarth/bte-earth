@@ -1,5 +1,6 @@
 package net.bteearth.worker;
 
+import java.io.IOException;
 import de.bluecolored.bluemap.core.world.BlockState;
 import de.bluecolored.bluemap.core.world.Chunk;
 import de.bluecolored.bluemap.core.world.block.Block;
@@ -24,19 +25,27 @@ final class TileMesher {
     /** Shortcut for this tile only: chunks hold their own copies of equal states. */
     private final Map<BlockState, BlockTypes.Type> recent = new IdentityHashMap<>();
 
+    private final Hidden hidden;
+
     private int minX, minZ, baseY, height;
     private final Chunk[] chunks = new Chunk[(WIDTH / 16) * (WIDTH / 16)];
     /** Block type ids, 0 = not read yet. Buried blocks are never read. */
     private int[] blocks;
     private boolean[] open;
 
-    TileMesher(BlockWorld world) {
+    /** Tells which chunks to leave out because another world shows that place. */
+    interface Hidden {
+        boolean test(int chunkX, int chunkZ) throws IOException;
+    }
+
+    TileMesher(BlockWorld world, Hidden hidden) {
         this.world = world;
+        this.hidden = hidden;
         this.types = new BlockTypes(world, looks);
     }
 
-    /** @return null when no chunk in the tile is generated */
-    Result mesh(int tileX, int tileZ) {
+    /** @return null when the tile has no chunks to show */
+    Result mesh(int tileX, int tileZ) throws IOException {
         minX = tileX * SIZE - MARGIN;
         minZ = tileZ * SIZE - MARGIN;
         recent.clear();
@@ -110,11 +119,12 @@ final class TileMesher {
         return next.leaves && type.leaves || next == type && type.hidesItself;
     }
 
-    private boolean loadChunks() {
+    private boolean loadChunks() throws IOException {
         boolean any = false;
         int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, n = WIDTH / 16;
         for (int cz = 0; cz < n; cz++) for (int cx = 0; cx < n; cx++) {
             Chunk c = world.world.getChunk((minX >> 4) + cx, (minZ >> 4) + cz);
+            if (c.isGenerated() && hidden.test((minX >> 4) + cx, (minZ >> 4) + cz)) c = Chunk.EMPTY_CHUNK;
             chunks[cz * n + cx] = c;
             if (c == Chunk.ERRORED_CHUNK && world.strict) throw new IllegalStateException("Cannot read chunk " + ((minX >> 4) + cx) + ", " + ((minZ >> 4) + cz));
             if (!c.isGenerated()) continue;
