@@ -1,87 +1,106 @@
-import {Credit, CustomHeightmapTerrainProvider, Event, WebMercatorTilingScheme, type ImageryProvider} from 'cesium';
+import {Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
+import type {Manifest} from './world';
+import type {Reply, Request, Setup} from './ground.worker';
 
-const SIZE = 256, SAMPLES = 65, MAX_LEVEL = 14;
-/** The globe sits slightly below the real ground so it never shows through the 3D tiles. */
-const SINK = 4;
+const SIZE = 256, SAMPLES = 65, MAX_HEIGHT_LEVEL = 14, MAX_IMAGE_LEVEL = 21;
 const tilingScheme = new WebMercatorTilingScheme();
-const heights = new Map<string, Promise<Float32Array>>();
 
-function loadHeights(x: number, y: number, z: number): Promise<Float32Array> {
-  const key = `${z}/${x}/${y}`;
-  let result = heights.get(key);
-  if (!result) {
-    result = decode(key);
-    result.catch(() => heights.delete(key));
-    heights.set(key, result);
-    if (heights.size > 200) heights.delete(heights.keys().next().value!);
+/** Spreads drawing work over background threads. The same place always goes to the same thread, which has its data at hand. */
+class Pool {
+  private readonly workers: Worker[];
+  private readonly waiting = new Map<number, {resolve: (value: any) => void; reject: (error: Error) => void}>();
+  private next = 0;
+
+  constructor(count: number) {
+    this.workers = Array.from({length: count}, () => {
+      const w = new Worker(new URL('./ground.worker.ts', import.meta.url), {type: 'module'});
+      w.onmessage = ({data}: MessageEvent<Reply>) => {
+        const job = this.waiting.get(data.id);
+        this.waiting.delete(data.id);
+        if (data.error === undefined) job?.resolve(data.result);
+        else job?.reject(new Error(data.error));
+      };
+      w.onerror = event => {
+        for (const job of this.waiting.values()) job.reject(new Error(`Ground worker: ${event.message}`));
+        this.waiting.clear();
+      };
+      return w;
+    });
   }
-  return result;
+
+  private send(worker: Worker, request: Request): Promise<any> {
+    return new Promise((resolve, reject) => {
+      this.waiting.set(request.id, {resolve, reject});
+      worker.postMessage(request);
+    });
+  }
+
+  async setup(setup: Setup) {
+    await Promise.all(this.workers.map(w => this.send(w, {id: this.next++, kind: 'setup', setup})));
+  }
+
+  run(kind: 'image' | 'heights', x: number, y: number, z: number) {
+    const shift = Math.max(0, z - 13), i = ((x >> shift) * 7 + (y >> shift) * 13 + Math.min(z, 13)) % this.workers.length;
+    return this.send(this.workers[i], {id: this.next++, kind, x, y, z, samples: SAMPLES});
+  }
 }
 
-async function decode(key: string): Promise<Float32Array> {
-  const response = await fetch(`/elevation/${key}.png`);
-  if (!response.ok) throw new Error(`Elevation ${key}: ${response.status}`);
-  const image = await createImageBitmap(await response.blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
-  const context = new OffscreenCanvas(SIZE, SIZE).getContext('2d', {willReadFrequently: true})!;
-  context.drawImage(image, 0, 0);
-  const {data} = context.getImageData(0, 0, SIZE, SIZE);
-  const out = new Float32Array(SIZE * SIZE);
-  for (let i = 0; i < out.length; i++) out[i] = data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768;
-  return out;
-}
+const pool = new Pool(Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
 
-export function createTerrain() {
+function createTerrain() {
   const provider = new CustomHeightmapTerrainProvider({
     width: SAMPLES, height: SAMPLES, tilingScheme,
     credit: new Credit('Elevation: Mapzen terrain tiles'),
-    callback: async (x, y, level) => {
-      const source = await loadHeights(x, y, level);
-      const out = new Float32Array(SAMPLES * SAMPLES);
-      for (let r = 0; r < SAMPLES; r++) for (let c = 0; c < SAMPLES; c++) {
-        const px = Math.round(c * (SIZE - 1) / (SAMPLES - 1)), py = Math.round(r * (SIZE - 1) / (SAMPLES - 1));
-        out[r * SAMPLES + c] = Math.max(source[py * SIZE + px], 0) - SINK;
-      }
-      return out;
-    },
+    callback: (x, y, level) => pool.run('heights', x, y, level),
   });
   // No finer data exists; without this Cesium would keep asking for deeper tiles.
-  provider.getTileDataAvailable = (_x, _y, level) => level <= MAX_LEVEL;
+  provider.getTileDataAvailable = (_x, _y, level) => level <= MAX_HEIGHT_LEVEL;
   return provider;
 }
 
-/** Placeholder for the baked Minecraft-style Earth: block colours chosen from elevation alone. */
-export class BlockEarthImagery {
+/** The planet drawn as Minecraft blocks, for everywhere without converted chunks. */
+class BlockEarthImagery {
   readonly tilingScheme = tilingScheme;
   readonly rectangle = tilingScheme.rectangle;
   readonly tileWidth = SIZE;
   readonly tileHeight = SIZE;
   readonly minimumLevel = 0;
-  readonly maximumLevel = MAX_LEVEL;
+  readonly maximumLevel = MAX_IMAGE_LEVEL;
   readonly errorEvent = new Event();
   readonly hasAlphaChannel = false;
-  readonly credit = undefined;
+  readonly credit = new Credit('Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021), CC BY 4.0');
   readonly proxy = undefined;
   readonly tileDiscardPolicy = undefined;
   getTileCredits() { return []; }
   pickFeatures() { return undefined; }
-
-  async requestImage(x: number, y: number, level: number): Promise<HTMLCanvasElement> {
-    const h = await loadHeights(x, y, level);
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
-    const context = canvas.getContext('2d')!, image = context.createImageData(SIZE, SIZE);
-    const metres = 156543 / 2 ** level;
-    for (let i = 0; i < h.length; i++) {
-      const px = i % SIZE, py = i >> 8, height = h[i];
-      const [r, g, b] = height <= 0 ? [52, 84, 168] : height < 2 ? [219, 207, 163] : height < 1700 ? [107, 158, 72] : height < 2600 ? [126, 126, 126] : [240, 246, 248];
-      const slope = height <= 0 ? 0 : (height - h[Math.max(0, py - 1) * SIZE + Math.max(0, px - 1)]) / metres;
-      const grain = ((Math.imul(px * 374761393 + py * 668265263, 1274126177) >>> 24) / 255 - 0.5) * 0.1;
-      const light = 1 + Math.max(-0.35, Math.min(0.25, slope * 2)) + grain;
-      image.data.set([r * light, g * light, b * light, 255], i * 4);
-    }
-    context.putImageData(image, 0, 0);
-    return canvas;
+  requestImage(x: number, y: number, level: number): Promise<ImageBitmap> {
+    return pool.run('image', x, y, level);
   }
 }
 
-export const createImagery = () => new BlockEarthImagery() as unknown as ImageryProvider;
+/** The planet below and around the converted worlds. */
+export class Ground {
+  private shown = '';
+  private layer?: ImageryLayer;
+
+  constructor(private readonly viewer: Viewer) {
+    // map tiles end at 85 degrees; ice covers the rest
+    const ice = Color.fromCssColorString('#eef6f8');
+    viewer.entities.add({rectangle: {coordinates: Rectangle.fromDegrees(-180, 84.9, 180, 90), height: 0, material: ice}});
+    viewer.entities.add({rectangle: {coordinates: Rectangle.fromDegrees(-180, -90, 180, -84.9), height: 2700, material: ice}});
+  }
+
+  /** Redraws the planet if the worlds on it changed. */
+  async update(manifest: Manifest) {
+    const setup: Setup = {textures: manifest.textures.uri, names: manifest.textures.names, columns: manifest.textures.columns, cells: manifest.cells.map(c => c.uri)};
+    const key = JSON.stringify(setup);
+    if (key === this.shown) return;
+    await pool.setup(setup);
+    this.shown = key;
+    this.viewer.terrainProvider = createTerrain();
+    const old = this.layer;
+    this.layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery() as unknown as ImageryProvider);
+    // the old picture stays below until the new one has had time to load
+    if (old) setTimeout(() => this.viewer.imageryLayers.remove(old), 10_000);
+  }
+}

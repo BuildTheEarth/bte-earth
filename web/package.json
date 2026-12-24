@@ -1,6 +1,20 @@
 {
-  "name": "bte-earth-web", "private": true, "type": "module",
-  "scripts": {"dev": "vite", "build": "tsc --noEmit && vite build", "check": "tsc --noEmit"},
-  "dependencies": {"cesium": "^1.148.1"},
-  "devDependencies": {"typescript": "^5.9.0", "vite": "^8.4.0", "@types/node": "^22.0.0"}
+  "name": "bte-earth-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "bte-projection": "1.3.2",
+    "buffer": "^6.0.3",
+    "cesium": "^1.148.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.0"
+  }
 }
