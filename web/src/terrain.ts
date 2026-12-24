@@ -1,5 +1,5 @@
 import {Cartographic, Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
-import type {Manifest} from './world';
+import type {Group, Manifest} from './world';
 import type {Reply, Request, Setup} from './ground.worker';
 
 const SIZE = 256, SAMPLES = 65, MAX_HEIGHT_LEVEL = 14, MAX_IMAGE_LEVEL = 21;
@@ -89,7 +89,8 @@ class BlockEarthImagery {
 
 /** The planet below and around the converted worlds. */
 export class Ground {
-  private shown = '';
+  private shown = new Map<string, Group>();
+  private textures = '';
   private layer?: ImageryLayer;
 
   constructor(private readonly viewer: Viewer) {
@@ -99,17 +100,24 @@ export class Ground {
     viewer.entities.add({rectangle: {coordinates: Rectangle.fromDegrees(-180, -90, 180, -84.9), height: 2700, material: ice}});
   }
 
-  /** Redraws the planet if the worlds on it changed. */
-  async update(manifest: Manifest) {
-    const setup: Setup = {textures: manifest.textures.uri, names: manifest.textures.names, columns: manifest.textures.columns, cells: manifest.cells.map(c => c.uri)};
-    const key = JSON.stringify(setup);
-    if (key === this.shown) return;
+  /**
+   * Redraws the planet if the worlds on it changed.
+   * @param near whether changes in a group are worth redrawing everything
+   * @return whether it was redrawn
+   */
+  async update(manifest: Manifest, near: (group: Group) => boolean): Promise<boolean> {
+    const now = new Map(manifest.groups.map(g => [g.uri, g]));
+    const changed = manifest.textures.uri !== this.textures || [...now.values()].some(g => !this.shown.has(g.uri) && near(g)) || [...this.shown.values()].some(g => !now.has(g.uri) && near(g));
+    if (!changed) return false;
+    const setup: Setup = {textures: manifest.textures.uri, names: manifest.textures.names, columns: manifest.textures.columns, overview: manifest.overview, groups: manifest.groups.map(g => g.uri)};
     await pool.setup(setup);
-    this.shown = key;
+    this.shown = now;
+    this.textures = manifest.textures.uri;
     this.viewer.terrainProvider = createTerrain();
     const old = this.layer;
     this.layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery() as unknown as ImageryProvider);
     // the old picture stays below until the new one has had time to load
     if (old) setTimeout(() => this.viewer.imageryLayers.remove(old), 10_000);
+    return true;
   }
 }

@@ -70,6 +70,28 @@ Not tried: real players online, other plugins such as WorldEdit or Multiverse, a
 - The plugin (0.4.0) reports its version, first sync, unreadable chunks and its last problem every minute. The worker leaves a heartbeat in the database.
 - Tested by breaking each part on purpose, with a stand-in for Discord. Not tried: a real Discord channel, or weeks of running.
 
+## Load test
+
+Everything ran on one machine with 4 cores, including the tools that made the load, so expect better numbers on real hardware. The planet-sized world had 20,000 cells of 4 x 4 km, made of copies of the test tiles.
+
+| | Before | After |
+| --- | --- | --- |
+| Opening the planet | 20,029 requests, 181 MB, 1,675 MB of memory | 177 requests, 2.8 MB, 19 MB of memory |
+| 400 visitors arriving at once (after: with nginx) | page complete after 6.9 s, slowest 5% 12.7 s | 1.5 s, slowest 5% 2.3 s |
+| 1,000 visitors arriving at once (with nginx) | not tried | 5.7 s, slowest 5% 9.3 s; no failures, 3,700 requests/s |
+| Finding overlaps after a world of 500,000 tiles moves | more than 45 s | 3 s |
+
+- The world is published in groups of 32 x 32 cells. Browsers load groups and builds within 25 km of the camera (12 km on phones). Farther away builds are part of the picture on the ground: exact up to level 11, 16 x 16 colours per cell above that, and one colour per cell for the whole planet. The one for the whole planet is at most 10 minutes old.
+- Builds are spread over 4,096 folders, because one folder cannot hold the tens of millions of files a planet needs.
+- The web server kept a file open for every visitor who left during a download, and would have stopped working after some thousands. Fixed.
+- 20 servers doing their first sync at once: 5,000 to 6,000 chunks/s, nothing refused. The converter handles about 15 tiles/s (0.24 km2/s, 16 core-seconds/km2) on 4 cores, so a first sync waits for processors: about 4.5 core-hours per 1,000 km2, more for detailed builds. New edits go first and waited at most 25 s during this.
+- With 10 million waiting tiles the converter finds its next work in 1 ms and a round of the monitor takes 0.6 s.
+- The internet connection is the next limit. A visitor who keeps moving used 2 to 3 Mbit/s here, so 1 Gbit/s serves roughly 400 of them without a CDN.
+
+- An edit still reaches an open map in about 15 s (`tools/check-live.mjs`).
+
+Not tried: `deploy/nginx.conf` with HTTPS and HTTP/2 (only plain HTTP), a world of terabytes on real disks, visitors over a real network, many hours of load.
+
 ## Search and place links
 
 - Search covers 162,648 towns in many languages and about 28,000 claims. Each search took 6 to 74 ms on this machine.
@@ -111,10 +133,9 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 ## Known limits
 
 - `/bteearth hide` applies per server, so someone who plays on several has to use it on each.
-- Every browser downloads the whole manifest and the index of every cell; with many thousands of cells both need splitting.
 - Roads come from the downloaded test data and only exist in the test areas.
 - Open maps redraw the planet's ground at most every 5 minutes after a change; the builds themselves update within 15 s.
 
 ## Next
 
-Try the plugin on one real team server, then split the manifest.
+Try the plugin on one real team server.

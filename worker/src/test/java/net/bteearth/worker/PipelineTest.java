@@ -38,7 +38,7 @@ class PipelineTest {
     void setUp() throws Exception {
         String address = System.getenv("TEST_DATABASE_URL");
         try (var c = java.sql.DriverManager.getConnection(address); var s = c.createStatement()) {
-            s.execute("drop table if exists services, alerts, garbage, cells, tiles, dirty_tiles, source_tiles, areas, worlds, servers cascade");
+            s.execute("drop table if exists services, alerts, garbage, overview, groups, cells, tiles, dirty_tiles, source_tiles, areas, worlds, servers cascade");
         }
         database = new Database(address);
         archive = new Archive(folder.resolve("archive"));
@@ -100,12 +100,11 @@ class PipelineTest {
     /** Files reachable from the manifest. */
     private static Set<String> published(Path tiles) throws IOException {
         Set<String> out = new TreeSet<>();
-        var uri = java.util.regex.Pattern.compile("\"uri\": ?\"(?:\\.\\./)?((?:cells|tiles)/[^\"]+)\"");
-        var m = uri.matcher(Files.readString(tiles.resolve("manifest.json")));
-        while (m.find()) {
-            out.add(m.group(1));
-            var t = uri.matcher(Files.readString(tiles.resolve(m.group(1))));
-            while (t.find()) out.add(t.group(1));
+        var uri = java.util.regex.Pattern.compile("\"(?:uri|map|overview)\": ?\"(?:\\.\\./)?((?:groups|cells|tiles|maps|overview)[/.][^\"]+)\"");
+        Deque<String> open = new ArrayDeque<>(List.of("manifest.json"));
+        while (!open.isEmpty()) {
+            var m = uri.matcher(Files.readString(tiles.resolve(open.pop())));
+            while (m.find()) if (out.add(m.group(1)) && m.group(1).endsWith(".json")) open.add(m.group(1));
         }
         for (String f : out) assertTrue(Files.exists(tiles.resolve(f)), f);
         return out;
@@ -175,21 +174,23 @@ class PipelineTest {
             // replaced files stay for open browsers, then go
             for (String f : before) assertTrue(Files.exists(folder.resolve("live").resolve(f)));
             a.cleanUp(0);
-            try (var files = Files.list(folder.resolve("live/tiles"))) {
-                assertEquals(after, files.map(f -> "tiles/" + f.getFileName()).collect(Collectors.toSet()));
+            Path live = folder.resolve("live");
+            try (var files = Files.walk(live)) {
+                Set<String> left = files.filter(Files::isRegularFile).map(f -> live.relativize(f).toString()).filter(f -> !f.startsWith("textures.") && !f.equals("manifest.json")).collect(Collectors.toSet());
+                assertEquals(published(live), left);
             }
             assertEquals(after, glb(published(folder.resolve("live"))));
 
             // moving the world converts it all again, at the new place
             database.putWorld(database.findServer(token), "my world", 1024, 0, 0);
             while (a.convertNext()) ;
-            assertTrue(Collections.disjoint(after, published(folder.resolve("live"))));
+            assertTrue(Collections.disjoint(after, glb(published(folder.resolve("live")))));
 
             // a deleted region disappears from the map
             Files.delete(file);
             sync();
             while (a.convertNext()) ;
-            assertEquals(Set.of(), published(folder.resolve("live")));
+            assertEquals(1, published(folder.resolve("live")).size(), "only the overview is left");
         }
     }
 

@@ -112,7 +112,7 @@ testworld/build/install/testworld/bin/testworld sync data/testworld/world data/l
 TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=web/dist node api/src/server.ts
 ```
 
-It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`, and put a proxy with HTTPS in front. `CACHE_DIR` must contain the overview made above and grows as visitors look around.
+It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`. It runs two processes of about 650 MB each; `PROCESSES` changes that. Put nginx in front with [deploy/nginx.conf](deploy/nginx.conf): it adds HTTPS and sends the builds straight from disk. `CACHE_DIR` must contain the overview made above and grows as visitors look around.
 
 ### Players
 
@@ -129,7 +129,7 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 - Search finds towns, claims by name, and coordinates, including a pasted `/tpll` command. Towns need the `places.gz` made by `npm run places` in `CACHE_DIR`.
 - Clicking the map shows the claim there, a `/tpll` command, and the build team with its server address. The team needs `AREAS_FILE` for the web server, such as `data/areas.geojson`. It is the same file given to `ingest set-areas`, so replace both together.
 - Claims, team names and addresses come from the BTE API and are refreshed every 1 to 6 hours. If the API is down, the last copy is used.
-- Expect the web server to use about 600 MB of memory, mostly for borders and town names.
+- Each process of the web server uses about 650 MB of memory, mostly for borders and town names.
 
 ### Monitoring
 
@@ -171,10 +171,26 @@ The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an em
 
 `check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the dev server's page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the dev server's page. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
 
+### Load tests
+
+Only run these against servers you own.
+
+```bash
+node tools/load-visitors.mjs http://127.0.0.1:8080 400 30
+```
+```bash
+node tools/check-scale.mjs http://127.0.0.1:8080
+```
+```bash
+testworld/build/install/testworld/bin/testworld load data/testworld/world http://127.0.0.1:8080 30 FILE_WITH_ONE_TOKEN_PER_LINE
+```
+
+`load-visitors` acts like many people using the map and reports how long they wait. `check-scale` reports what one browser downloads and how much memory it needs. `testworld load` acts like many servers doing their first sync while people build; it fills the map with copies, so use an empty database.
+
 ## Data credits
 
 Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL. Block textures belong to Mojang.
 
 ## Hosting tiles
 
-`tiles/*.glb` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever.
+`tiles/*/*.glb` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/` as well.

@@ -48,7 +48,7 @@ public final class IngestServer implements AutoCloseable {
     public IngestServer(InetSocketAddress address, Database database, Archive archive) throws IOException {
         this.database = database;
         this.archive = archive;
-        this.http = HttpServer.create(address, 0);
+        this.http = HttpServer.create(address, 1024);
         http.createContext("/", this::handle);
         http.setExecutor(threads);
         http.start();

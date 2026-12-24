@@ -12,7 +12,7 @@ function backend(): Plugin {
   return {
     name: 'bte-earth',
     configureServer(server) {
-      server.middlewares.use('/cesium', (req, res) => sendFile(res, cesium, req.url!));
+      server.middlewares.use('/cesium', (req, res) => void sendFile(req, res, cesium, req.url!));
       server.middlewares.use(createApp({tiles: path.resolve(process.env.TILES_DIR ?? path.join(data, 'tiles')), cache: path.join(data, 'cache'), roads: path.join(data, 'fixtures'), players: process.env.PLAYERS_URL, areas: path.join(data, 'areas.geojson')}));
     },
     writeBundle(options) {

@@ -227,14 +227,33 @@ public final class Database {
      * @param world only places that this world covers, or null for all
      */
     private static void convertOverlaps(Connection c, Integer world) throws SQLException {
-        String near = "b.%1$s between floor((a.%1$s * 128 + wa.offset_%1$s - wb.offset_%1$s - 16) / 128.0) and floor((a.%1$s * 128 + 143 + wa.offset_%1$s - wb.offset_%1$s) / 128.0)";
-        try (var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
-                + "select a.world_id, a.x, a.z, nextval('change_number'), false, now() from source_tiles a join worlds wa on wa.id = a.world_id "
-                + "where exists (select 1 from worlds wb join source_tiles b on b.world_id = wb.id where wb.id <> wa.id and (?::int is null or ?::int in (wa.id, wb.id)) and "
-                + near.formatted("x") + " and " + near.formatted("z") + ") order by a.world_id, a.x, a.z "
-                + "on conflict (world_id, x, z) do update set change = excluded.change, ready_at = excluded.ready_at, attempts = 0")) {
-            set(s, world, world);
-            s.executeUpdate();
+        // the area of every world on the common grid, to compare only worlds that are near each other
+        record Box(int id, int x, int z, long west, long east, long north, long south) {
+            boolean near(Box o) {
+                return west <= o.east + MARGIN && o.west <= east + MARGIN && north <= o.south + MARGIN && o.north <= south + MARGIN;
+            }
+        }
+        List<Box> boxes = new ArrayList<>();
+        try (var s = c.createStatement(); ResultSet r = s.executeQuery("select w.id, w.offset_x, w.offset_z, t.x0, t.x1, t.z0, t.z1 from worlds w "
+                + "join (select world_id, min(x) x0, max(x) x1, min(z) z0, max(z) z1 from source_tiles group by world_id) t on t.world_id = w.id order by w.id")) {
+            while (r.next()) {
+                long x = r.getInt(2), z = r.getInt(3);
+                boxes.add(new Box(r.getInt(1), r.getInt(2), r.getInt(3), r.getLong(4) * TILE + x, (r.getLong(5) + 1) * TILE + x, r.getLong(6) * TILE + z, (r.getLong(7) + 1) * TILE + z));
+            }
+        }
+        // the numbers are cast to int because the index on source_tiles is only used for those
+        String near = "b.%1$s between floor((a.%1$s * 128 + o.d%1$s - 16) / 128.0)::int and floor((a.%1$s * 128 + 143 + o.d%1$s) / 128.0)::int";
+        for (Box a : boxes) {
+            List<Box> others = boxes.stream().filter(b -> b.id != a.id && (world == null || world == a.id || world == b.id) && a.near(b)).toList();
+            if (others.isEmpty()) continue;
+            try (var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
+                    + "select a.world_id, a.x, a.z, nextval('change_number'), false, now() from source_tiles a where a.world_id = ? "
+                    + "and exists (select 1 from unnest(?::int[], ?::int[], ?::int[]) o (id, dx, dz) join source_tiles b on b.world_id = o.id and "
+                    + near.formatted("x") + " and " + near.formatted("z") + ") order by a.x, a.z "
+                    + "on conflict (world_id, x, z) do update set change = excluded.change, ready_at = excluded.ready_at, attempts = 0")) {
+                set(s, a.id, c.createArrayOf("int", others.stream().map(Box::id).toArray()), c.createArrayOf("int", others.stream().map(b -> a.x - b.x).toArray()), c.createArrayOf("int", others.stream().map(b -> a.z - b.z).toArray()));
+                s.executeUpdate();
+            }
         }
     }
 
