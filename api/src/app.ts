@@ -207,6 +207,12 @@ export function createApp(folders: Folders) {
       sendFeatures(res, url, [path.join(folders.cache, name)]);
       return true;
     }
+    if (p === '/api/health') {
+      const problems = await health();
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
+      res.end(JSON.stringify({problems}));
+      return true;
+    }
     if (p === '/api/search') {
       const query = (url.searchParams.get('q') ?? '').slice(0, 100);
       const results = search(places(path.join(folders.cache, 'places.gz')), (await claimDetails())?.index, query);
@@ -241,6 +247,23 @@ export function createApp(folders: Folders) {
       return true;
     }
     return false;
+  }
+
+  /** What visitors are missing right now, in words for the people who run the map. */
+  async function health(): Promise<string[]> {
+    const problems: string[] = [], cache = (name: string) => path.join(folders.cache, name);
+    if (!fs.existsSync(path.join(folders.tiles, 'manifest.json'))) problems.push('There are no converted builds to show');
+    if (!fs.existsSync(cache('landcover-overview.gz'))) problems.push('The overview of the planet is missing: run "npm run overview"');
+    if (!fs.existsSync(cache('places.gz'))) problems.push('Search has no towns: run "npm run places"');
+    if (!folders.areas || !fs.existsSync(folders.areas)) problems.push('Places show no build team: AREAS_FILE is missing');
+    await describe(0, 0); // starts a refresh of whatever is outdated
+    for (const name of ['claims.geojson', 'claim-details.json', ...folders.areas ? ['teams.json'] : []]) {
+      const hours = fs.existsSync(cache(name)) ? (Date.now() - fs.statSync(cache(name)).mtimeMs) / 3.6e6 : Infinity;
+      if (hours > 24) problems.push(`${name} could not be refreshed from the BTE API ${hours === Infinity ? 'yet' : `for ${Math.floor(hours)} hours`}`);
+    }
+    if (!folders.players) problems.push('Players are not shown: PLAYERS_URL is not set');
+    else await online().catch(() => problems.push('The list of players cannot be read'));
+    return problems;
   }
 
   // the team areas and claims take seconds to read: do that before the first visitor needs them

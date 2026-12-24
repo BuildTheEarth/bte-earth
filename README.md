@@ -131,6 +131,30 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 - Claims, team names and addresses come from the BTE API and are refreshed every 1 to 6 hours. If the API is down, the last copy is used.
 - Expect the web server to use about 600 MB of memory, mostly for borders and town names.
 
+### Monitoring
+
+The monitor looks at everything once a minute, tells a Discord channel when something breaks and when it works again, and serves a status page for staff. Run it beside the other services, and better on another machine that can reach the database.
+
+```bash
+STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/webhooks/... ingest/build/install/ingest/bin/ingest monitor
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | the same as for the other services |
+| `STATUS_PASSWORD` | required; the status page accepts any user name with it |
+| `HOST`, `PORT` | of the status page, default `127.0.0.1` and `8081`; put a proxy with HTTPS in front |
+| `INGEST_URL` | the upload service, default `http://127.0.0.1:8080` |
+| `WEB_URL` | the website; without it the website is not checked |
+| `DISCORD_WEBHOOK` | made in the channel's settings under Integrations; without it problems only show on the page. Keep it secret |
+| `ARCHIVE_DIR`, `TILES_DIR`, `WORK_DIR` | folders whose disk space is watched |
+| `PING_URL` | called after every round, for a service such as healthchecks.io that warns when the monitor itself stops |
+
+- It reports: a service, the website or the database that does not answer; a converter that stopped or is stuck; recent edits that wait longer than 10 minutes; tiles that failed 8 times; a team server that is silent for 15 minutes, cannot sync or has unreadable chunks; a disk with less than 10% or 100 GB free, whichever is smaller; claims or teams that could not be refreshed for a day; and missing search, area or overview files.
+- A problem must last two rounds before it is announced. Unsolved ones are repeated daily, except silent or failing team servers.
+- Servers need plugin 0.4.0 to show their own problems. Update the upload service before the plugins. `ingest revoke-server NAME` stops watching a server that is gone for good.
+- `/api/health` on the website lists what visitors are missing. It is public and holds no secrets.
+
 ## Check it
 
 ```bash
@@ -143,7 +167,7 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 (cd tools && node check-tiles.mjs && node check-position.mjs)
 ```
 
-The pipeline test only runs when `TEST_DATABASE_URL` points at an empty throwaway database, because it deletes the tables in it.
+The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an empty throwaway database, because they delete the tables in it.
 
 `check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the dev server's page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the dev server's page. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
 

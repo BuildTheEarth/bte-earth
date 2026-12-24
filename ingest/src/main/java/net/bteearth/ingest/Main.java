@@ -7,7 +7,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Objects;
 
-/** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST and PORT. */
+/** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST and PORT. Monitor describes its own. */
 public final class Main {
     public static void main(String[] args) throws Exception {
         Database database = new Database(setting("DATABASE_URL"));
@@ -17,6 +17,8 @@ public final class Main {
             var server = new IngestServer(address, database, new Archive(Path.of(setting("ARCHIVE_DIR"))));
             Runtime.getRuntime().addShutdownHook(new Thread(server::close));
             System.out.println("Listening on " + address);
+        } else if (command.equals("monitor") && args.length == 1) {
+            Monitor.start(database, System.getenv());
         } else if (command.equals("add-server") && args.length == 2) {
             System.out.println(database.addServer(args[1]));
         } else if (command.equals("set-team") && args.length == 3) {
@@ -28,7 +30,7 @@ public final class Main {
         } else if (command.equals("convert-again") && args.length == 1) {
             System.out.println("Queued " + database.convertAgain() + " tiles");
         } else {
-            System.err.println("Usage: ingest [serve | add-server NAME | revoke-server NAME | set-team NAME TEAM_ID | set-areas FILE | convert-again]");
+            System.err.println("Usage: ingest [serve | monitor | add-server NAME | revoke-server NAME | set-team NAME TEAM_ID | set-areas FILE | convert-again]");
             System.exit(2);
         }
     }

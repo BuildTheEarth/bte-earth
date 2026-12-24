@@ -19,15 +19,13 @@
       </div>
       <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
       <p id="search-note" role="status" hidden></p>
+      <div id="loading" role="progressbar" aria-label="Loading the map" hidden><i></i></div>
     </div>
     <nav id="places" aria-label="Places to explore"></nav>
     <aside id="place" class="sheet" aria-label="Selected place" hidden></aside>
   </div>
-  <div id="hud">
-    <output id="status"></output>
-    <div id="loading" role="progressbar" aria-label="Loading the map" hidden><i></i></div>
-    <div id="layers" role="group" aria-label="Layers"></div>
-  </div>
+  <output id="status"></output>
+  <div id="layers" class="sheet" role="group" aria-label="Layers" hidden></div>
   <div id="controls" role="group" aria-label="View"></div>
   <div id="credits"></div>
   <script type="module" src="/src/main.ts"></script>

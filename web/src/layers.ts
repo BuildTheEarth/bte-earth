@@ -14,7 +14,7 @@ export interface LayerDefinition {
   id: string;
   name: string;
   icon: IconName;
-  /** Said when the layer is switched on. */
+  /** One line in the layers sheet. */
   hint?: string;
   defaultOn: boolean;
   /** The layer is hidden when the camera is higher than this many metres. */
@@ -28,7 +28,7 @@ const ROAD_WIDTHS: Record<string, number> = {highway: 5, major_road: 4, minor_ro
 
 export const LAYERS: LayerDefinition[] = [
   {
-    id: 'claims', name: 'Claims', icon: 'claims', hint: 'Claims: green is finished, orange is being built', defaultOn: true, maxHeight: 60_000,
+    id: 'claims', name: 'Claims', icon: 'claims', hint: 'Green is finished, orange is being built', defaultOn: true, maxHeight: 60_000,
     async load(w, s, e, n) {
       const source = await GeoJsonDataSource.load(`/api/claims?bbox=${[w, s, e, n].join(',')}`, {clampToGround: true});
       for (const entity of source.entities.values) {
@@ -41,7 +41,7 @@ export const LAYERS: LayerDefinition[] = [
     },
   },
   {
-    id: 'roads', name: 'Roads', icon: 'roads', defaultOn: false, maxHeight: 15_000,
+    id: 'roads', name: 'Roads', icon: 'roads', hint: 'From OpenStreetMap', defaultOn: false, maxHeight: 15_000,
     async load(w, s, e, n) {
       const source = await GeoJsonDataSource.load(`/api/roads?bbox=${[w, s, e, n].join(',')}`, {clampToGround: true});
       for (const entity of source.entities.values) {
