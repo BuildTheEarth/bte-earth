@@ -98,3 +98,32 @@ create table if not exists alerts (
     since timestamptz not null,
     told timestamptz not null
 );
+
+-- Added for large maps: cells are published in groups, so that a browser only loads what is near.
+-- origin is the north-west corner on the BTE grid; view is a 16 x 16 picture from above (RGB, black where empty);
+-- footprint has one bit for every full-detail tile that exists.
+alter table cells add column if not exists origin_x int;
+alter table cells add column if not exists origin_z int;
+alter table cells add column if not exists group_x int;
+alter table cells add column if not exists group_z int;
+alter table cells add column if not exists view bytea;
+alter table cells add column if not exists footprint bytea;
+create index if not exists cells_group on cells (group_x, group_z);
+
+create table if not exists groups (
+    x int not null,
+    z int not null,
+    -- cells changed since the group's file was written
+    changed boolean not null,
+    uri text,
+    lon float8,
+    lat float8,
+    radius float8,
+    primary key (x, z)
+);
+
+-- The file with one colour for every cell on the planet; at most one row.
+create table if not exists overview (
+    uri text not null,
+    made timestamptz not null
+);

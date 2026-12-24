@@ -13,10 +13,14 @@ final class FakeServer {
 
     private FakeServer() {}
 
+    static boolean solid(String block) {
+        return !SEE_THROUGH.matcher(block).find();
+    }
+
     static void sync(Path world, Path state, String url, String token) throws Exception {
         try (HttpUploader uploader = new HttpUploader(url, token, new RateLimiter(0))) {
             uploader.register("world", 0, 0, 0);
-            var stripper = new ChunkStripper(name -> !SEE_THROUGH.matcher(name).find());
+            var stripper = new ChunkStripper(FakeServer::solid);
             var sync = new WorldSync("world", world.resolve("region"), state, stripper, uploader, new RateLimiter(0), System.err::println);
             while (true) {
                 var p = sync.pass(5000);

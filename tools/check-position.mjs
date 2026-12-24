@@ -23,7 +23,7 @@ function toBlock([x, y, z]) {
 
 let tiles = 0, worst = 0, worstHeight = 0, inside = 0;
 const world = JSON.parse(fs.readFileSync(`${dir}/manifest.json`));
-for (const cell of world.cells) {
+for (const cell of world.groups.flatMap(g => JSON.parse(fs.readFileSync(`${dir}/${g.uri}`)).cells)) {
   const [cx, cz] = cell.id.split('_').map(Number);
   const visit = node => {
     if (node.children?.length) return node.children.forEach(visit);

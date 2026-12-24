@@ -6,7 +6,7 @@ import {MeshoptDecoder} from 'meshoptimizer';
 await MeshoptDecoder.ready;
 const dir = process.argv[2] ?? new URL('../data/tiles/', import.meta.url).pathname;
 let tiles = 0, triangles = 0;
-for (const name of fs.readdirSync(`${dir}/tiles`)) {
+for (const name of fs.readdirSync(`${dir}/tiles`, {recursive: true}).filter(f => f.endsWith('.glb'))) {
   const glb = zlib.gunzipSync(fs.readFileSync(`${dir}/tiles/${name}`));
   const jsonLength = glb.readUInt32LE(12);
   const gltf = JSON.parse(glb.subarray(20, 20 + jsonLength));

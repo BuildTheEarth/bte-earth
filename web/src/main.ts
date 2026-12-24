@@ -165,8 +165,8 @@ async function refresh() {
     const manifest = await world.refresh();
     // redrawing the planet is heavier than swapping a changed cell, and only matters from far away
     if (Date.now() - groundTime > GROUND_REFRESH_MINUTES * 60_000) {
-      await ground.update(manifest);
-      groundTime = Date.now();
+      // the picture reaches much farther than the builds; changes beyond that are seen after flying there
+      if (await ground.update(manifest, g => world.distance(g.center) < 300_000 + g.radius * 1000)) groundTime = Date.now();
     }
     messages.setProblem('');
   } catch (error) {
@@ -175,6 +175,9 @@ async function refresh() {
   }
 }
 await refresh();
+const loadNear = () => void world.update().catch(error => console.error(error)); // the next refresh tries again and tells the visitor
+camera.changed.addEventListener(loadNear);
+camera.moveEnd.addEventListener(loadNear);
 if (shared) {
   const untouched = camera.positionWC.clone();
   // once the sheet has its size and the ground has settled, unless the visitor already moved on
