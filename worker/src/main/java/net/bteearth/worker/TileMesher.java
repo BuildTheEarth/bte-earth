@@ -116,6 +116,7 @@ final class TileMesher {
         for (int cz = 0; cz < n; cz++) for (int cx = 0; cx < n; cx++) {
             Chunk c = world.world.getChunk((minX >> 4) + cx, (minZ >> 4) + cz);
             chunks[cz * n + cx] = c;
+            if (c == Chunk.ERRORED_CHUNK && world.strict) throw new IllegalStateException("Cannot read chunk " + ((minX >> 4) + cx) + ", " + ((minZ >> 4) + cz));
             if (!c.isGenerated()) continue;
             any |= cx >= MARGIN / 16 && cz >= MARGIN / 16 && cx < n - MARGIN / 16 && cz < n - MARGIN / 16;
             min = Math.min(min, c.getMinY(0, 0));
