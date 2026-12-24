@@ -52,15 +52,23 @@ create table if not exists dirty_tiles (
 );
 create index if not exists dirty_tiles_order on dirty_tiles (live desc, ready_at);
 
+-- Tiles of map format 3 and older are all replaced.
+do $$ begin
+    if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'tiles' and column_name = 'base_y') then
+        insert into garbage (uri) select distinct uri from tiles on conflict do nothing;
+        drop table tiles;
+    end if;
+end $$;
+
+-- lo and hi are the lowest and highest point in blocks.
 create table if not exists tiles (
     world_id int not null references worlds,
     level smallint not null,
     x int not null,
     z int not null,
     uri text not null,
-    base_y int not null,
-    lo float8[] not null,
-    hi float8[] not null,
+    lo float8 not null,
+    hi float8 not null,
     primary key (world_id, level, x, z)
 );
 create index if not exists tiles_uri on tiles (uri);
@@ -108,6 +116,11 @@ alter table cells add column if not exists group_x int;
 alter table cells add column if not exists group_z int;
 alter table cells add column if not exists view bytea;
 alter table cells add column if not exists footprint bytea;
+-- what a browser needs to show a cell before it knows its other tiles; see TileFiles.Root
+alter table cells add column if not exists top text;
+alter table cells add column if not exists lo int;
+alter table cells add column if not exists hi int;
+alter table cells add column if not exists frame float8[];
 create index if not exists cells_group on cells (group_x, group_z);
 
 create table if not exists groups (

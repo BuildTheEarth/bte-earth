@@ -47,10 +47,15 @@ once('minecraft', 'Downloading the Minecraft client', () => run(process.execPath
 if (!live) {
   once('fixtures', 'Downloading map data for the test world', () => run(process.execPath, [at('tools/fetch-fixtures.mjs')]));
   once('world', 'Building the test world', () => run(java, program('testworld', '2g', ['data/fixtures', 'data/testworld'])));
-  once('tiles', 'Converting it for the map', () => run(java, program('worker', '4g', ['data/testworld/world', 'data/tiles', client()])));
+  once('tiles-4', 'Converting it for the map', () => {
+    fs.rmSync(at('data/tiles'), {recursive: true, force: true}); // from an earlier version
+    run(java, program('worker', '4g', ['data/testworld/world', 'data/tiles', client()]));
+  });
 }
 for (const [file, script, title] of [['places.gz', 'build-places.ts', 'Preparing the town search'], ['landcover-overview.gz', 'build-overview.ts', 'Preparing the planet between the builds (about 5 minutes, only this once)']])
   step(title, () => fs.existsSync(at('data/cache', file)), () => run(process.execPath, [at('api/src', script)], at('api')));
+
+step('Building the page', () => false, () => run(process.execPath, [at('web/node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], at('web')));
 
 const running = [];
 function start(command, args, env = {}, folder = root) {
@@ -66,7 +71,7 @@ function finish(code) {
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => finish(0));
 
-const web = {};
+const web = {TILES_DIR: at('data/tiles'), CACHE_DIR: at('data/cache'), ROADS_DIR: at('data/fixtures'), AREAS_FILE: at('data/areas.geojson'), WEB_DIR: at('web/dist'), PORT: '5173', HOST: 'localhost', PROCESSES: '1'};
 if (live) {
   const env = {DATABASE_URL: database, ARCHIVE_DIR: at('data/try/archive'), TILES_DIR: at('data/try/tiles'), WORK_DIR: at('data/try/work'), HOST: '127.0.0.1', PORT: '8090'};
   for (const name of ['ARCHIVE_DIR', 'TILES_DIR', 'WORK_DIR']) fs.mkdirSync(env[name], {recursive: true});
@@ -98,4 +103,4 @@ interval: 10
 3. Run "bteearth reload", then "save-all" whenever you want the map to see your changes.
 4. Open http://localhost:5173/#4.3437,50.8385,900,0,-40/players for the world's block 0, 0.`);
 } else console.log('\n== Open http://localhost:5173/#4.3530,50.8435,330,0,-28/ for the test city in Brussels. Ctrl+C stops the map.');
-start(process.execPath, [at('web/node_modules/vite/bin/vite.js'), '--strictPort'], web, at('web'));
+start(process.execPath, [at('api/src/server.ts')], web);

@@ -1,37 +1,39 @@
-// Decodes every tile with the official meshopt decoder and checks that all vertices and indices are valid.
+// Reads every tile the way the map does, and checks that all faces lie inside it and that the cells list exactly the tiles that exist.
+// Usage: node check-tiles.mjs [TILES_DIR]
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import {MeshoptDecoder} from 'meshoptimizer';
+import {QUAD_BYTES, readTile, RECT_BYTES, SIDES} from '../web/src/mesh.ts';
 
-await MeshoptDecoder.ready;
-const dir = process.argv[2] ?? fileURLToPath(new URL('../data/tiles/', import.meta.url));
-let tiles = 0, triangles = 0;
-for (const name of fs.readdirSync(`${dir}/tiles`, {recursive: true}).filter(f => f.endsWith('.glb'))) {
-  const glb = zlib.gunzipSync(fs.readFileSync(`${dir}/tiles/${name}`));
-  const jsonLength = glb.readUInt32LE(12);
-  const gltf = JSON.parse(glb.subarray(20, 20 + jsonLength));
-  const bin = glb.subarray(28 + jsonLength);
-  if (glb.length !== glb.readUInt32LE(8)) throw new Error(`${name}: wrong length`);
-  const views = gltf.bufferViews.map(v => {
-    const e = v.extensions.EXT_meshopt_compression, out = new Uint8Array(e.count * e.byteStride);
-    MeshoptDecoder.decodeGltfBuffer(out, e.count, e.byteStride, bin.subarray(e.byteOffset, e.byteOffset + e.byteLength), e.mode);
-    return new DataView(out.buffer);
+const dir = process.argv[2] ?? fileURLToPath(new URL('../data/tiles/', import.meta.url)), SIZE = 128;
+const listed = new Set();
+for (const g of JSON.parse(fs.readFileSync(`${dir}/manifest.json`)).groups) for (const c of JSON.parse(fs.readFileSync(`${dir}/${g.uri}`)).cells) {
+  const levels = JSON.parse(fs.readFileSync(`${dir}/${c.uri}`));
+  if (levels.length !== 6 || levels[0][2] !== c.top) throw new Error(`${c.id}: the list does not start with the tile that the group names`);
+  levels.forEach((list, i) => {
+    for (let k = 0; k < list.length; k += 5) {
+      if (list[k] >= 2 ** i || list[k + 1] >= 2 ** i || list[k + 3] > list[k + 4]) throw new Error(`${c.id}: impossible tile ${list.slice(k, k + 5)}`);
+      listed.add(list[k + 2]);
+    }
   });
-  for (const p of gltf.meshes[0].primitives) {
-    const pos = gltf.accessors[p.attributes.POSITION], idx = gltf.accessors[p.indices];
-    const lo = [65535, 65535, 65535], hi = [0, 0, 0];
-    for (let i = 0; i < pos.count; i++) for (let k = 0; k < 3; k++) {
-      const v = views[pos.bufferView].getUint16(i * 20 + k * 2, true);
-      lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v);
+}
+let tiles = 0, faces = 0;
+for (const name of listed) {
+  const data = zlib.gunzipSync(fs.readFileSync(`${dir}/tiles/${name.slice(0, 3)}/${name}.tile`)), m = readTile(new Uint8Array(data).buffer), view = new DataView(m.rects);
+  const bad = text => { throw new Error(`${name}: ${text}`); };
+  let row = 0;
+  m.rectCounts.forEach((count, group) => {
+    const side = SIDES[group % 6], axis = side >> 1;
+    for (let i = 0; i < count; i++, row++) {
+      const at = row * RECT_BYTES, plane = view.getUint16(at, true) / 16, b = view.getUint16(at + 2, true), a = view.getUint8(at + 4), w = view.getUint8(at + 5) + 1, h = view.getUint8(at + 6) + 1;
+      if ((view.getUint8(at + 7) & 7) !== side) bad('a face is in the wrong group');
+      if (a + w > SIZE) bad('a face is too wide');
+      const [lo, hi] = axis === 1 ? [plane, plane] : [b, b + h];
+      if (lo < m.lo - 0.001 || hi > m.hi + 0.001 || (axis === 1 ? b + h : plane) > SIZE) bad('a face lies outside');
     }
-    if (`${lo}|${hi}` !== `${pos.min}|${pos.max}`) throw new Error(`${name}: positions decode to ${lo}|${hi}, expected ${pos.min}|${pos.max}`);
-    for (let i = 0; i < idx.count; i++) {
-      const expected = Math.floor(i / 6) * 4 + [0, 1, 2, 0, 2, 3][i % 6];
-      if (views[idx.bufferView].getUint32(i * 4, true) !== expected) throw new Error(`${name}: bad index ${i}`);
-    }
-    triangles += idx.count / 3;
-  }
+  });
+  if (row * RECT_BYTES !== m.rects.byteLength || m.quads.byteLength !== m.quadCounts.reduce((a, b) => a + b) * QUAD_BYTES) bad('wrong number of faces');
+  faces += row + m.quads.byteLength / QUAD_BYTES;
   tiles++;
 }
-console.log(`${tiles} tiles valid, ${triangles} triangles`);
+console.log(`${tiles} tiles valid, ${faces} faces`);

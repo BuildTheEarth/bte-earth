@@ -14,7 +14,7 @@ try {
   const page = await browser.newPage({viewport: {width: 320, height: 240}});
   await page.goto('http://localhost:5173/#4.3525,50.80,9000,0,-60/');
   await page.waitForFunction(() => window.bteEarth, null, {timeout: 20_000});
-  const state = () => page.evaluate(() => ({uris: [...window.bteEarth.world.cells.values()].map(c => c.uri), primitives: window.bteEarth.viewer.scene.primitives.length}));
+  const state = () => page.evaluate(() => ({uris: [...window.bteEarth.world.cells.values()].filter(c => c.kind === 'build').map(c => c.uri), primitives: window.bteEarth.viewer.scene.primitives.length}));
   const before = await state();
   fs.copyFileSync(dir + cell.uri, dir + copy);
   cell.uri = copy;
@@ -22,7 +22,7 @@ try {
   group.uri = groupCopy;
   delete group.list;
   fs.writeFileSync(file, JSON.stringify(manifest));
-  await page.waitForFunction(uri => [...window.bteEarth.world.cells.values()].some(c => c.uri === uri), copy, {timeout: 25_000});
+  await page.waitForFunction(uri => [...window.bteEarth.world.cells.values()].filter(c => c.kind === 'build').some(c => c.uri === uri), copy, {timeout: 25_000});
   await page.waitForTimeout(11_000);
   const after = await state();
   const changed = after.uris.filter(u => !before.uris.includes(u)).length;

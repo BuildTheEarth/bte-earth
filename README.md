@@ -190,7 +190,7 @@ STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/
 
 The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an empty throwaway database, because they delete the tables in it.
 
-`check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the dev server's page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the dev server's page. `check-players` tests the players layer against the dev server with a made-up list. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
+`check-tiles` reads every tile like the map does and checks its faces and the lists of tiles. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the page. `check-players` tests the players layer against the page with a made-up list. With the live system, fake server and page running, `check-live` raises a tower and times how long the open map takes to show it.
 
 ### Load tests
 
@@ -203,10 +203,13 @@ node tools/load-visitors.mjs http://127.0.0.1:8080 400 30
 node tools/check-scale.mjs http://127.0.0.1:8080
 ```
 ```bash
+node tools/check-loading.mjs http://127.0.0.1:8080 50 40
+```
+```bash
 testworld/build/install/testworld/bin/testworld load data/testworld/world http://127.0.0.1:8080 30 FILE_WITH_ONE_TOKEN_PER_LINE
 ```
 
-`load-visitors` acts like many people using the map and reports how long they wait. `check-scale` reports what one browser downloads and how much memory it needs. `testworld load` acts like many servers doing their first sync while people build; it fills the map with copies, so use an empty database.
+`load-visitors` acts like many people using the map and reports how long they wait. `check-scale` reports what one browser downloads and how much memory it needs. `check-loading` measures how long the map takes to get sharp on a line of 50 Mbit/s with 40 ms delay. `testworld load` acts like many servers doing their first sync while people build; it fills the map with copies, so use an empty database.
 
 ## Data credits
 
@@ -214,4 +217,4 @@ Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, con
 
 ## Hosting tiles
 
-`tiles/*/*.glb` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/` as well.
+`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/` as well.
