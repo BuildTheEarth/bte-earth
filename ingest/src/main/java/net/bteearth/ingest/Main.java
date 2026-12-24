@@ -19,12 +19,16 @@ public final class Main {
             System.out.println("Listening on " + address);
         } else if (command.equals("add-server") && args.length == 2) {
             System.out.println(database.addServer(args[1]));
+        } else if (command.equals("set-team") && args.length == 3) {
+            System.out.println(database.setTeam(args[1], args[2]) ? "Linked" : "No such server");
+        } else if (command.equals("set-areas") && args.length == 2) {
+            System.out.println("Stored " + database.setAreas(Path.of(args[1])) + " areas");
         } else if (command.equals("revoke-server") && args.length == 2) {
             System.out.println(database.revokeServer(args[1]) ? "Revoked" : "No such server");
         } else if (command.equals("convert-again") && args.length == 1) {
             System.out.println("Queued " + database.convertAgain() + " tiles");
         } else {
-            System.err.println("Usage: ingest [serve | add-server NAME | revoke-server NAME | convert-again]");
+            System.err.println("Usage: ingest [serve | add-server NAME | revoke-server NAME | set-team NAME TEAM_ID | set-areas FILE | convert-again]");
             System.exit(2);
         }
     }

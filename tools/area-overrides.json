@@ -1,0 +1,12 @@
+{
+  "comment": "Staff decisions about who owns which land. Everything else follows the country codes in the BTE API; where areas overlap, the smallest one wins.",
+  "teams": {
+    "BTE New York City": {"relations": {"New York City": 175905}},
+    "Build New Jersey": {"codes": ["US-NJ"]},
+    "BTE Theme Parks": {"codes": []},
+    "Military Builders": {"codes": []},
+    "Administrative Team": {"codes": ["AQ"]}
+  },
+  "relations": {"AQ": 2186646},
+  "manual": []
+}

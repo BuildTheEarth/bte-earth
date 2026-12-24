@@ -2,7 +2,9 @@ create table if not exists servers (
     id int generated always as identity primary key,
     name text not null unique,
     token_hash bytea not null unique,
-    revoked boolean not null default false
+    revoked boolean not null default false,
+    -- id of the build team in the BTE API
+    team text
 );
 
 create table if not exists worlds (
@@ -16,6 +18,25 @@ create table if not exists worlds (
 );
 
 create sequence if not exists change_number;
+
+-- Which land belongs to which team. Replaced as a whole by "ingest set-areas".
+create table if not exists areas (
+    id int primary key,
+    team text not null,
+    name text not null,
+    manual boolean not null,
+    km2 float8 not null,
+    shape bytea not null,
+    version bigint not null
+);
+
+-- All full-detail tiles that ever had chunks, including those hidden behind another team's world.
+create table if not exists source_tiles (
+    world_id int not null references worlds,
+    x int not null,
+    z int not null,
+    primary key (world_id, x, z)
+);
 
 -- The job queue: full-detail tiles whose chunks changed. x and z count 128-block tiles.
 create table if not exists dirty_tiles (

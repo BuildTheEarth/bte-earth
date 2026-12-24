@@ -8,7 +8,14 @@ const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'applicati
 const FOREVER = 'public, max-age=31536000, immutable', DAY = 'public, max-age=86400';
 
 function sendFile(res: ServerResponse, base: string, url: string, headers: Record<string, string> = {}) {
-  const file = path.normalize(path.join(base, decodeURIComponent(url.split('?')[0])));
+  let name: string;
+  try {
+    name = decodeURIComponent(url.split('?')[0]);
+  } catch {
+    return fail(res, 400);
+  }
+  if (name.includes('\0')) return fail(res, 400);
+  const file = path.normalize(path.join(base, name));
   if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return fail(res, 404);
   res.writeHead(200, {'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', ...headers});
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -104,7 +111,8 @@ export function createApp(folders: Folders) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-    const url = new URL(req.url!, 'http://x'), p = url.pathname;
+    // a path such as //host would otherwise be read as another server's address
+    const url = new URL(`http://x${req.url!.startsWith('/') ? req.url : '/'}`), p = url.pathname;
     if (p.startsWith('/tiles/')) {
       // everything except the manifest has its content hash in the name
       sendFile(res, folders.tiles, p.slice(6), {'Cache-Control': p === '/tiles/manifest.json' ? 'no-cache' : FOREVER, ...p.endsWith('.glb') && {'Content-Encoding': 'gzip'}});

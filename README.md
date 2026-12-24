@@ -10,9 +10,10 @@ A 3D globe showing everything built by BuildTheEarth teams. Minecraft servers se
 | `store/` | PostgreSQL job queue and the chunk archive |
 | `ingest/` | Receives chunks from the plugins |
 | `worker/` | Converts chunks into 3D Tiles with four levels of detail |
-| `web/` | The globe (CesiumJS), with toggleable layers |
+| `api/` | Web server for the page, the tiles, the planet's ground data and the layers |
+| `web/` | The globe (CesiumJS), with toggleable layers; draws the planet between the builds as blocks |
 | `testworld/` | Generates a Minecraft world and resource pack to test with |
-| `tools/` | Downloads test data, checks tiles, takes screenshots |
+| `tools/` | Downloads test data, Minecraft's textures and team borders, checks tiles, takes screenshots |
 
 ## Run it
 
@@ -24,8 +25,19 @@ Needs Java 25 (set `JAVA_HOME` to it) and Node 22 or newer.
 ```bash
 ./gradlew :testworld:installDist :worker:installDist && testworld/build/install/testworld/bin/testworld data/fixtures data/testworld
 ```
+The look of the blocks comes from the official Minecraft client. This downloads it from Mojang into the ignored `data/` folder; it must never be added to the repository. Read the [EULA](https://www.minecraft.net/eula) first.
+
 ```bash
-worker/build/install/worker/bin/worker data/testworld/world data/tiles data/testworld/resourcepack
+node tools/fetch-minecraft.mjs --accept-eula
+```
+```bash
+worker/build/install/worker/bin/worker data/testworld/world data/tiles data/minecraft/client-26.3.jar
+```
+
+Prepare the zoomed-out view of the planet once. This reads a small part of about 2,650 files and takes a few minutes:
+
+```bash
+(cd api && npm install && npm run overview)
 ```
 ```bash
 (cd web && npm install && npm run dev)
@@ -33,7 +45,7 @@ worker/build/install/worker/bin/worker data/testworld/world data/tiles data/test
 
 The date passed to `fetch-fixtures.mjs` is a Protomaps daily build; old builds are removed, so use a recent one.
 
-To convert a real world, pass its folder instead of `data/testworld/world`, and list its resource packs from highest to lowest priority after the output folder. `--region X,Z` converts a single region file. Minecraft 1.13 and newer are supported.
+To convert a real world, pass its folder instead of `data/testworld/world`, and list its resource packs from highest to lowest priority after the output folder, with the Minecraft client last. `--region X,Z` converts a single region file. Minecraft 1.13 and newer are supported.
 
 ## Run the live system
 
@@ -58,6 +70,24 @@ ingest/build/install/ingest/bin/ingest
 worker/build/install/worker/bin/worker serve RESOURCE_PACK...
 ```
 
+### Team areas
+
+Where worlds overlap, each chunk comes from the team that owns the land. If that team has no chunk there, the next team's is shown.
+
+```bash
+node tools/build-areas.mjs
+```
+```bash
+ingest/build/install/ingest/bin/ingest set-areas data/areas.geojson
+```
+```bash
+ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
+```
+
+`TEAM_ID` is the team's `id` in the BTE API. Areas follow the country codes in that API, with borders from OpenStreetMap. Where areas overlap the smallest wins, so a city beats its state and a state beats its country. `tools/area-overrides.json` holds exceptions, including areas drawn by hand, which beat everything. After either command only the overlapping places are converted again.
+
+### Other commands
+
 `ingest add-server NAME` prints a token for a team server, `ingest revoke-server NAME` blocks it, and `ingest convert-again` rebuilds every tile, for example after `WORK_DIR` was lost or the renderer changed.
 
 Teams put `plugin/build/libs/BteEarth.jar` in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent.
@@ -67,6 +97,17 @@ Without a Minecraft server, this stands in for one:
 ```bash
 testworld/build/install/testworld/bin/testworld sync data/testworld/world data/live/state http://127.0.0.1:8080 TOKEN
 ```
+
+### Serve the map
+
+```bash
+(cd web && npm run build)
+```
+```bash
+TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=web/dist node api/src/server.ts
+```
+
+It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`, and put a proxy with HTTPS in front. `CACHE_DIR` must contain the overview made above and grows as visitors look around.
 
 ## Check it
 
@@ -80,6 +121,10 @@ testworld/build/install/testworld/bin/testworld sync data/testworld/world data/l
 The pipeline test only runs when `TEST_DATABASE_URL` points at an empty throwaway database, because it deletes the tables in it.
 
 `check-tiles` decodes every tile with the official decoder. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. With the live system, fake server and dev server running, `check-live` raises a tower and times how long the open map takes to show it.
+
+## Data credits
+
+Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Borders and roads: © OpenStreetMap contributors, ODbL. Block textures belong to Mojang.
 
 ## Hosting tiles
 

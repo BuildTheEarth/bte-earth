@@ -12,9 +12,11 @@ public final class Database {
     /** The worker looks one chunk beyond a tile, so a chunk also affects tiles one chunk away. */
     private static final int MARGIN = 16;
 
+    private static final String SELECT_WORLD = "select w.id, w.name, w.offset_x, w.offset_y, w.offset_z, s.team from worlds w join servers s on s.id = w.server_id";
+
     private final String url;
 
-    public record World(int id, String name, int offsetX, int offsetY, int offsetZ) {}
+    public record World(int id, String name, int offsetX, int offsetY, int offsetZ, String team) {}
 
     /** @param url a jdbc:postgresql: address, including user and password */
     public Database(String url) throws SQLException, IOException {
@@ -99,6 +101,27 @@ public final class Database {
         }
     }
 
+    /** Links a server to a build team, which decides where its worlds come first. */
+    public boolean setTeam(String server, String team) throws SQLException {
+        try (Connection c = transaction(); var s = c.prepareStatement("update servers set team = ? where name = ?")) {
+            set(s, team, server);
+            boolean found = s.executeUpdate() > 0;
+            convertOverlaps(c, null);
+            c.commit();
+            return found;
+        }
+    }
+
+    /** @return the number of areas */
+    public int setAreas(java.nio.file.Path geojson) throws SQLException, IOException {
+        try (Connection c = transaction()) {
+            int n = Areas.replace(c, geojson);
+            convertOverlaps(c, null);
+            c.commit();
+            return n;
+        }
+    }
+
     // --- worlds ---
 
     /** Adds a world or updates its place. Moving a world converts all of it again. */
@@ -112,11 +135,13 @@ public final class Database {
                     s.executeUpdate();
                 }
             } else if (before.offsetX != x || before.offsetY != y || before.offsetZ != z) {
+                convertOverlaps(c, before.id);
                 try (var s = c.prepareStatement("update worlds set offset_x = ?, offset_y = ?, offset_z = ? where id = ?")) {
                     set(s, x, y, z, before.id);
                     s.executeUpdate();
                 }
                 convertAgain(c, before.id);
+                convertOverlaps(c, before.id);
             }
             c.commit();
         }
@@ -129,14 +154,14 @@ public final class Database {
     }
 
     private static World findWorld(Connection c, int server, String name) throws SQLException {
-        try (var s = c.prepareStatement("select id, name, offset_x, offset_y, offset_z from worlds where server_id = ? and name = ?")) {
+        try (var s = c.prepareStatement(SELECT_WORLD + " where w.server_id = ? and w.name = ?")) {
             set(s, server, name);
             return world(s);
         }
     }
 
     public static World findWorld(Connection c, int id) throws SQLException {
-        try (var s = c.prepareStatement("select id, name, offset_x, offset_y, offset_z from worlds where id = ?")) {
+        try (var s = c.prepareStatement(SELECT_WORLD + " where w.id = ?")) {
             set(s, id);
             return world(s);
         }
@@ -144,7 +169,19 @@ public final class Database {
 
     private static World world(PreparedStatement s) throws SQLException {
         try (ResultSet r = s.executeQuery()) {
-            return r.next() ? new World(r.getInt(1), r.getString(2), r.getInt(3), r.getInt(4), r.getInt(5)) : null;
+            return r.next() ? world(r) : null;
+        }
+    }
+
+    private static World world(ResultSet r) throws SQLException {
+        return new World(r.getInt(1), r.getString(2), r.getInt(3), r.getInt(4), r.getInt(5), r.getString(6));
+    }
+
+    public static List<World> worlds(Connection c) throws SQLException {
+        try (var s = c.createStatement(); ResultSet r = s.executeQuery(SELECT_WORLD + " order by w.id")) {
+            List<World> out = new ArrayList<>();
+            while (r.next()) out.add(world(r));
+            return out;
         }
     }
 
@@ -153,10 +190,26 @@ public final class Database {
     /** Queues every existing tile of a world, for example after an improvement to the renderer. */
     public static int convertAgain(Connection c, int world) throws SQLException {
         try (var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
-                + "select world_id, x, z, nextval('change_number'), false, now() from tiles where world_id = ? and level = 0 "
+                + "select world_id, x, z, nextval('change_number'), false, now() from source_tiles where world_id = ? "
                 + "on conflict (world_id, x, z) do update set change = excluded.change, ready_at = excluded.ready_at, attempts = 0")) {
             set(s, world);
             return s.executeUpdate();
+        }
+    }
+
+    /**
+     * Queues all tiles where two worlds cover the same place.
+     * @param world only places that this world covers, or null for all
+     */
+    private static void convertOverlaps(Connection c, Integer world) throws SQLException {
+        String near = "b.%1$s between floor((a.%1$s * 128 + wa.offset_%1$s - wb.offset_%1$s - 16) / 128.0) and floor((a.%1$s * 128 + 143 + wa.offset_%1$s - wb.offset_%1$s) / 128.0)";
+        try (var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
+                + "select a.world_id, a.x, a.z, nextval('change_number'), false, now() from source_tiles a join worlds wa on wa.id = a.world_id "
+                + "where exists (select 1 from worlds wb join source_tiles b on b.world_id = wb.id where wb.id <> wa.id and (?::int is null or ?::int in (wa.id, wb.id)) and "
+                + near.formatted("x") + " and " + near.formatted("z") + ") order by a.world_id, a.x, a.z "
+                + "on conflict (world_id, x, z) do update set change = excluded.change, ready_at = excluded.ready_at, attempts = 0")) {
+            set(s, world, world);
+            s.executeUpdate();
         }
     }
 
@@ -183,14 +236,18 @@ public final class Database {
                 for (int z = Math.floorDiv(chunk[1] * 16 - MARGIN, TILE); z <= Math.floorDiv(chunk[1] * 16 + 15 + MARGIN, TILE); z++)
                     tiles.add((long) x << 32 | z & 0xFFFFFFFFL);
         // During the first sync neighbouring regions arrive one after the other. Waiting a little avoids double work.
-        try (var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
+        try (var known = c.prepareStatement("insert into source_tiles (world_id, x, z) values (?, ?, ?) on conflict do nothing");
+             var s = c.prepareStatement("insert into dirty_tiles (world_id, x, z, change, live, ready_at) "
                 + "values (?, ?, ?, nextval('change_number'), ?, now() + ? * interval '1 second') "
                 + "on conflict (world_id, x, z) do update set change = excluded.change, live = dirty_tiles.live or excluded.live, "
                 + "ready_at = case when dirty_tiles.live then least(dirty_tiles.ready_at, excluded.ready_at) else excluded.ready_at end, attempts = 0")) {
             for (long t : tiles) {
+                Database.set(known, world, (int) (t >> 32), (int) t);
+                known.addBatch();
                 set(s, world, (int) (t >> 32), (int) t, live, live ? 0 : 30);
                 s.addBatch();
             }
+            known.executeBatch();
             s.executeBatch();
         }
     }

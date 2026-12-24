@@ -38,7 +38,7 @@ class PipelineTest {
     void setUp() throws Exception {
         String address = System.getenv("TEST_DATABASE_URL");
         try (var c = java.sql.DriverManager.getConnection(address); var s = c.createStatement()) {
-            s.execute("drop table if exists garbage, cells, tiles, dirty_tiles, worlds, servers cascade");
+            s.execute("drop table if exists garbage, cells, tiles, dirty_tiles, source_tiles, areas, worlds, servers cascade");
         }
         database = new Database(address);
         archive = new Archive(folder.resolve("archive"));
@@ -170,6 +170,97 @@ class PipelineTest {
             while (a.convertNext()) ;
             assertEquals(Set.of(), published(folder.resolve("live")));
         }
+    }
+
+    /** Sends a test world as it looks after leaving out some chunks. */
+    private Path upload(String server, String token, RegionWriter content, int offsetX, java.util.function.BiPredicate<Integer, Integer> keep) throws Exception {
+        Path world = folder.resolve(server);
+        Path file = content.write(Files.createDirectories(world.resolve("region")));
+        only(file, keep);
+        try (var uploader = new HttpUploader(url, token, new RateLimiter(0))) {
+            uploader.register("world", offsetX, 0, 0);
+            new WorldSync("world", world.resolve("region"), folder.resolve("state-" + server), new ChunkStripper(n -> false), uploader, new RateLimiter(0), m -> {}).pass(60_000);
+        }
+        sql("update dirty_tiles set ready_at = now()");
+        return world;
+    }
+
+    /** Empties all chunks that the test on x and z (0 to 31) refuses. */
+    private static void only(Path file, java.util.function.BiPredicate<Integer, Integer> keep) throws IOException {
+        byte[][] packed = new byte[RegionFile.CHUNKS][];
+        int[] times = new int[RegionFile.CHUNKS];
+        try (RegionFile r = new RegionFile(file)) {
+            for (int i = 0; i < RegionFile.CHUNKS; i++) if (keep.test(i % 32, i / 32)) {
+                packed[i] = r.packed(i);
+                times[i] = r.timestamp(i) + 1;
+            }
+        }
+        RegionFile.write(file, packed, times);
+    }
+
+    private Set<String> direct(Path source, int offsetX, java.util.function.BiPredicate<Integer, Integer> keep) throws Exception {
+        Path copy = Files.createTempDirectory(folder, "copy"), region = Files.createDirectories(copy.resolve("region")), out = Files.createTempDirectory(folder, "direct");
+        for (Path f : Files.list(source.resolve("region")).toList()) only(Files.copy(f, region.resolve(f.getFileName())), keep);
+        BlockWorld world = new BlockWorld(copy, resources, false);
+        new TilesetBuilder(world, new TileFiles(resources, out, u -> {}), new TileFiles.Offset(offsetX, 0, 0)).build(world.regions(), 4);
+        return glb(published(out));
+    }
+
+    @Test
+    void overlappingWorldsAreSplitByTeamArea() throws Exception {
+        // the same place in two worlds, one of which is stored 512 blocks further west
+        RegionWriter other = new RegionWriter(6000, -10210, -64, 64);
+        for (int x = 0; x < 512; x++) for (int z = 0; z < 512; z++) for (int y = -64; y < 30; y++) other.set(x, y, z, "minecraft:bricks");
+        String second = database.addServer("second");
+        database.setTeam("team", "team-a");
+        database.setTeam("second", "team-b");
+
+        // team A owns the whole region; team B owns the smaller part east of the middle
+        int x0 = 6001 * 512, z0 = -10210 * 512;
+        database.setAreas(areas(new int[]{x0 - 100, z0 - 100, x0 + 612, z0 + 612}, new int[]{x0 + 256, z0 - 50, x0 + 562, z0 + 562}));
+        // team B has no chunks in the last three rows
+        Path a = upload("team", token, blocks, 0, (x, z) -> true);
+        try (LiveConverter converter = converter()) {
+            while (converter.convertNext()) ;
+            assertEquals(direct(a, 0, (x, z) -> true), glb(published(folder.resolve("live"))));
+
+            Path b = upload("second", second, other, 512, (x, z) -> z < 29);
+            while (converter.convertNext()) ;
+            Set<String> expected = new TreeSet<>(direct(a, 0, (x, z) -> x < 16 || z >= 29));
+            expected.addAll(direct(b, 512, (x, z) -> x >= 16 && z < 29));
+            assertEquals(expected, glb(published(folder.resolve("live"))));
+
+            // the border moves four chunks to the east
+            database.setAreas(areas(new int[]{x0 - 100, z0 - 100, x0 + 612, z0 + 612}, new int[]{x0 + 320, z0 - 50, x0 + 562, z0 + 562}));
+            while (converter.convertNext()) ;
+            expected = new TreeSet<>(direct(a, 0, (x, z) -> x < 20 || z >= 29));
+            expected.addAll(direct(b, 512, (x, z) -> x >= 20 && z < 29));
+            assertEquals(expected, glb(published(folder.resolve("live"))));
+
+            // team B moves its world away: team A is complete again
+            database.putWorld(database.findServer(second), "world", 512 + 4096, 0, 0);
+            while (converter.convertNext()) ;
+            expected = new TreeSet<>(direct(a, 0, (x, z) -> true));
+            expected.addAll(direct(b, 512 + 4096, (x, z) -> z < 29));
+            assertEquals(expected, glb(published(folder.resolve("live"))));
+        }
+    }
+
+    /** Rectangles in block coordinates, for team-a, team-b, ... */
+    private Path areas(int[]... rectangles) throws IOException {
+        var features = new StringJoiner(",");
+        char team = 'a';
+        for (int[] r : rectangles) {
+            var points = new StringJoiner(",", "[", "]");
+            // many points per side, because straight lines on the globe are bent in block coordinates
+            for (int side = 0; side < 4; side++) for (int i = 0; i < 20; i++) {
+                double t = i / 20.0, x = side == 0 ? r[0] + t * (r[2] - r[0]) : side == 1 ? r[2] : side == 2 ? r[2] - t * (r[2] - r[0]) : r[0];
+                double z = side == 0 ? r[1] : side == 1 ? r[1] + t * (r[3] - r[1]) : side == 2 ? r[3] : r[3] - t * (r[3] - r[1]);
+                points.add(Arrays.toString(net.bteearth.projection.BteProjection.toGeo(x, z)));
+            }
+            features.add("{\"properties\":{\"team\":\"team-" + team++ + "\",\"name\":\"\",\"manual\":false,\"km2\":" + (r[2] - r[0]) + "},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[" + points + "]}}");
+        }
+        return Files.writeString(folder.resolve("areas.geojson"), "{\"features\":[" + features + "]}");
     }
 
     @Test
