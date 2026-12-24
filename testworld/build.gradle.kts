@@ -7,5 +7,6 @@ application {
 
 dependencies {
     implementation(project(":projection"))
+    implementation(project(":sync"))
     implementation("com.google.code.gson:gson:2.8.9")
 }
