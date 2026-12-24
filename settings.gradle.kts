@@ -1,2 +1,2 @@
 rootProject.name = "bte-earth"
-include("projection", "worker", "testworld")
+include("projection", "sync", "store", "ingest", "worker", "plugin", "testworld")

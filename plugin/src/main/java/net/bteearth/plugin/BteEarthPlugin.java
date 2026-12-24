@@ -1,0 +1,110 @@
+package net.bteearth.plugin;
+
+import net.bteearth.sync.*;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+
+/**
+ * Collects the settings on the main thread, then leaves all work to one background thread.
+ * That thread only reads saved files and never touches the running game.
+ */
+public final class BteEarthPlugin extends JavaPlugin {
+    private SyncThread thread;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        // worlds of other plugins, such as Multiverse, are loaded once the server has started
+        getServer().getGlobalRegionScheduler().run(this, t -> start());
+    }
+
+    @Override
+    public void onDisable() {
+        stop();
+    }
+
+    private void stop() {
+        if (thread == null) return;
+        thread.shutDown();
+        thread = null;
+    }
+
+    private void start() {
+        stop();
+        reloadConfig();
+        var config = getConfig();
+        String url = config.getString("url", ""), token = config.getString("token", "");
+        ConfigurationSection worlds = config.getConfigurationSection("worlds");
+        if (url.isBlank() || token.isBlank() || worlds == null || worlds.getKeys(false).isEmpty()) {
+            getLogger().warning("Not syncing yet: set url, token and worlds in " + getDataFolder().toPath().resolve("config.yml") + ", then run /bteearth reload");
+            return;
+        }
+
+        List<SyncThread.Source> sources = new ArrayList<>();
+        for (String name : worlds.getKeys(false)) {
+            World world = getServer().getWorld(name);
+            if (world == null) {
+                getLogger().warning("World " + name + " is listed in config.yml but not loaded");
+                continue;
+            }
+            Path regions = regionFolder(world);
+            if (regions == null) {
+                getLogger().warning("No region files found for world " + name);
+                continue;
+            }
+            String w = name + ".";
+            sources.add(new SyncThread.Source(name, regions, worlds.getInt(w + "x"), worlds.getInt(w + "y"), worlds.getInt(w + "z")));
+        }
+        if (sources.isEmpty()) return;
+
+        Set<String> opaque = new HashSet<>();
+        for (Material m : Material.values()) if (!m.isLegacy() && m.isBlock() && m.isOccluding()) opaque.add(m.getKey().toString());
+        try {
+            var uploader = new HttpUploader(url, token, new RateLimiter(config.getDouble("max-upload") * 1e6));
+            thread = new SyncThread(sources, uploader, new ChunkStripper(opaque::contains), new RateLimiter(config.getDouble("max-disk-read") * 1e6),
+                    getDataFolder().toPath().resolve("state"), Math.max(10, config.getInt("interval", 60)), getLogger());
+            thread.start();
+        } catch (IllegalArgumentException e) {
+            getLogger().warning("Not syncing: " + e.getMessage());
+        }
+    }
+
+    /** Minecraft 26.1 moved every dimension to its own folder below "dimensions". */
+    private static Path regionFolder(World world) {
+        Path folder = world.getWorldFolder().toPath().toAbsolutePath().normalize();
+        NamespacedKey key = world.getKey();
+        List<Path> candidates = new ArrayList<>();
+        for (Path root = folder; root != null && candidates.size() < 4; root = root.getParent())
+            candidates.add(root.resolve("dimensions").resolve(key.getNamespace()).resolve(key.getKey()));
+        switch (world.getEnvironment()) {
+            case NETHER -> candidates.add(folder.resolve("DIM-1"));
+            case THE_END -> candidates.add(folder.resolve("DIM1"));
+            default -> {}
+        }
+        candidates.add(folder);
+        return candidates.stream().map(p -> p.resolve("region")).filter(Files::isDirectory).findFirst().orElse(null);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
+            getServer().getGlobalRegionScheduler().run(this, t -> {
+                start();
+                sender.sendMessage(thread == null ? "BTE Earth is not syncing. See the server log." : "BTE Earth settings reloaded.");
+            });
+            return true;
+        }
+        if (args.length > 0) return false;
+        sender.sendMessage(thread == null ? "BTE Earth is not syncing. See the server log." : thread.status());
+        return true;
+    }
+}
