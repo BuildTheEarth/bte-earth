@@ -69,7 +69,8 @@ final class CellGrid {
 
     /** Draws the visible cells as plain coloured cubes, in units of one cell. */
     MeshBuffer mesh(int plainTexture) {
-        FaceMerger merger = new FaceMerger(size, height);
+        FaceMerger.Looks looks = new FaceMerger.Looks();
+        FaceMerger merger = new FaceMerger(size, height, looks);
         for (int y = 0; y < height; y++) for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
             int c = get(x, y, z);
             if (c == EMPTY || c == HIDDEN) continue;
@@ -84,7 +85,7 @@ final class CellGrid {
                 int color = Shade.apply(c & 0xF8F8F8 | 0x040404, axis, positive);
                 int plane = (axis == 0 ? x : axis == 1 ? y : z) + (positive ? 1 : 0);
                 int a = axis == 0 ? z : x, b = axis == 1 ? z : y;
-                merger.add(plane * 16, a, b, new FaceMerger.Look(axis, positive, plainTexture, color, MeshBuffer.OPAQUE, 0, 0, 0, 0));
+                merger.add(plane * 16, a, b, looks.id(new FaceMerger.Look(axis, positive, plainTexture, color, MeshBuffer.OPAQUE, 0, 0, 0, 0)));
             }
         }
         MeshBuffer out = new MeshBuffer();

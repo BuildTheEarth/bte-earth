@@ -1,11 +1,5 @@
 package net.bteearth.worker;
 
-import de.bluecolored.bluemap.core.map.hires.ArrayTileModel;
-import de.bluecolored.bluemap.core.map.hires.TileModelAccess;
-import de.bluecolored.bluemap.core.map.hires.TileModelView;
-import de.bluecolored.bluemap.core.map.hires.block.BlockStateModelRenderer;
-import de.bluecolored.bluemap.core.resources.pack.resourcepack.texture.Texture;
-import de.bluecolored.bluemap.core.util.math.Color;
 import de.bluecolored.bluemap.core.world.BlockState;
 import de.bluecolored.bluemap.core.world.Chunk;
 import de.bluecolored.bluemap.core.world.block.Block;
@@ -21,76 +15,100 @@ final class TileMesher {
     /** Extra blocks around the tile that are searched for ways into enclosed spaces. */
     private static final int MARGIN = 16;
     private static final int WIDTH = SIZE + 2 * MARGIN;
-    private static final byte UNKNOWN = 0, AIR = 1, SEE_THROUGH = 2, OPAQUE = 3;
 
     record Result(MeshBuffer mesh, int baseY, CellGrid halfGrid) {}
 
     private final BlockWorld world;
-    private final BlockStateModelRenderer renderer;
-    private final ArrayTileModel model = new ArrayTileModel(64);
-    private final TileModelView view = new TileModelView(model);
-    private final Map<BlockState, Byte> opacity = new IdentityHashMap<>();
-    private final Color color = new Color();
+    private final FaceMerger.Looks looks = new FaceMerger.Looks();
+    private final BlockTypes types;
+    /** Shortcut for this tile only: chunks hold their own copies of equal states. */
+    private final Map<BlockState, BlockTypes.Type> recent = new IdentityHashMap<>();
 
     private int minX, minZ, baseY, height;
     private final Chunk[] chunks = new Chunk[(WIDTH / 16) * (WIDTH / 16)];
-    private byte[] kinds;
+    /** Block type ids, 0 = not read yet. Buried blocks are never read. */
+    private int[] blocks;
     private boolean[] open;
 
     TileMesher(BlockWorld world) {
         this.world = world;
-        this.renderer = new BlockStateModelRenderer(world.resources, world.gallery, world.settings);
+        this.types = new BlockTypes(world, looks);
     }
 
     /** @return null when no chunk in the tile is generated */
     Result mesh(int tileX, int tileZ) {
         minX = tileX * SIZE - MARGIN;
         minZ = tileZ * SIZE - MARGIN;
+        recent.clear();
         if (!loadChunks()) return null;
         findOpenSpace();
 
-        FaceMerger merger = new FaceMerger(SIZE, height);
+        FaceMerger merger = new FaceMerger(SIZE, height, looks);
         MeshBuffer out = new MeshBuffer();
         CellGrid grid = new CellGrid(SIZE, height, baseY);
-        BlockNeighborhood block = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, world.settings, world.world.getDimensionType());
+        BlockNeighborhood surroundings = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, world.settings, world.world.getDimensionType());
 
-        for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) for (int y = 0; y < height; y++) {
-            int i = index(x + MARGIN, y, z + MARGIN);
-            byte kind = kinds[i];
-            if (kind == AIR && open[i]) continue;
-            if (!touchesOpenSpace(x + MARGIN, y, z + MARGIN)) {
-                grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
-                continue;
+        for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
+            Chunk chunk = chunkAt(x + MARGIN, z + MARGIN);
+            for (int y = 0; y < height; y++) {
+                int i = index(x + MARGIN, y, z + MARGIN);
+                if (!touchesOpenSpace(i, y)) {
+                    grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
+                    continue;
+                }
+                BlockTypes.Type type = type(x + MARGIN, y, z + MARGIN);
+                if (type.kind == BlockTypes.AIR) continue;
+                BlockTypes.Template template;
+                if (type.liquid) {
+                    surroundings.set(minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
+                    template = types.draw(surroundings);
+                } else {
+                    template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
+                }
+                place(type, template, x, y, z, i, merger, out);
+                if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.cellColor();
             }
-            if (kind == AIR) continue;
-            block.set(minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
-            model.clear();
-            renderer.render(block, view.initialize(), color);
-            boolean full = collectFaces(x, y, z, merger, out) || kind == OPAQUE;
-            if (full) grid.cells[grid.index(x, y, z)] = cellColor();
         }
         merger.emit(out);
         return new Result(out, baseY, grid.half());
     }
 
-    /** Colour of the last block seen from afar: its top if visible, otherwise the mean of its visible faces. */
-    private int cellColor() {
-        float[] c = topColor[3] > 0 ? topColor : sideColor;
-        if (c[3] == 0) return CellGrid.HIDDEN;
-        int rgb = 0xFF;
-        for (int i = 0; i < 3; i++) rgb = rgb << 8 | Math.clamp((int) (c[i] / c[3] * 255), 0, 255);
-        return rgb;
+    private void place(BlockTypes.Type type, BlockTypes.Template template, int x, int y, int z, int i, FaceMerger merger, MeshBuffer out) {
+        for (BlockTypes.Face f : template.faces()) {
+            if (f.side() >= 0 && isHidden(type, x, y, z, i, f.side())) continue;
+            if (f.look() >= 0) {
+                int axis = f.axis();
+                merger.add(f.offset16() + 16 * (axis == 0 ? x : axis == 1 ? y : z), axis == 0 ? z : x, axis == 1 ? z : y, f.look());
+                continue;
+            }
+            float dx = x, dz = z;
+            if (type.randomOffset) {
+                int h = Long.hashCode((minX + x) * 0x9E3779B97F4A7C15L ^ (minZ + z) * 0xC2B2AE3D27D4EB4FL);
+                dx += (h & 15) / 32f - 0.25f;
+                dz += (h >> 4 & 15) / 32f - 0.25f;
+            }
+            System.arraycopy(f.corners(), 0, corners, 0, 12);
+            for (int c = 0; c < 12; c += 3) {
+                corners[c] += dx;
+                corners[c + 1] += y;
+                corners[c + 2] += dz;
+            }
+            out.add(corners, f.uv(), f.color(), f.texture(), f.kind());
+        }
     }
 
-    private final float[] topColor = new float[4], sideColor = new float[4];
+    private final float[] corners = new float[12];
 
-    private void addCellColor(boolean top, Texture texture, float[] tint, int face) {
-        Color c = texture.getColorStraight();
-        float[] target = top ? topColor : sideColor;
-        target[0] += c.r * tint[face * 3];
-        target[1] += c.g * tint[face * 3 + 1];
-        target[2] += c.b * tint[face * 3 + 2];
-        target[3]++;
+    /** Whether the block next to the given side covers it, or the space there cannot be seen from outside. */
+    private boolean isHidden(BlockTypes.Type type, int x, int y, int z, int i, int side) {
+        int axis = side >> 1, d = (side & 1) == 1 ? 1 : -1;
+        int ny = y + (axis == 1 ? d : 0);
+        if (ny < 0) return true;
+        if (ny >= height) return false;
+        int n = i + d * (axis == 0 ? height : axis == 1 ? 1 : WIDTH * height);
+        if (!open[n]) return true; // opaque blocks are never open
+        BlockTypes.Type next = types.get(blocks[n]);
+        return next.leaves && type.leaves || next == type && type.hidesItself;
     }
 
     private boolean loadChunks() {
@@ -108,11 +126,11 @@ final class TileMesher {
         baseY = Math.floorDiv(min, 16) * 16;
         height = Math.floorDiv(max - baseY, 16) * 16 + 32; // always leaves open air on top
         int volume = WIDTH * WIDTH * height;
-        if (kinds == null || kinds.length < volume) {
-            kinds = new byte[volume];
+        if (blocks == null || blocks.length < volume) {
+            blocks = new int[volume];
             open = new boolean[volume];
         } else {
-            Arrays.fill(kinds, 0, volume, UNKNOWN);
+            Arrays.fill(blocks, 0, volume, 0);
             Arrays.fill(open, 0, volume, false);
         }
         return true;
@@ -129,17 +147,18 @@ final class TileMesher {
         return (z * WIDTH + x) * height + y;
     }
 
-    private byte kind(int x, int y, int z) {
+    private Chunk chunkAt(int x, int z) {
+        return chunks[(z >> 4) * (WIDTH / 16) + (x >> 4)];
+    }
+
+    private BlockTypes.Type type(int x, int y, int z) {
         int i = index(x, y, z);
-        if (kinds[i] != UNKNOWN) return kinds[i];
-        Chunk c = chunks[(z >> 4) * (WIDTH / 16) + (x >> 4)];
-        BlockState state = c.getBlockState(x & 15, baseY + y, z & 15);
-        Byte k = opacity.get(state);
-        if (k == null) {
-            k = state.isAir() ? AIR : world.resources.getBlockProperties(state).isCulling() ? OPAQUE : SEE_THROUGH;
-            opacity.put(state, k);
-        }
-        return kinds[i] = k;
+        if (blocks[i] != 0) return types.get(blocks[i]);
+        BlockState state = chunkAt(x, z).getBlockState(x & 15, baseY + y, z & 15);
+        BlockTypes.Type type = recent.get(state);
+        if (type == null) recent.put(state, type = types.of(state));
+        blocks[i] = type.id;
+        return type;
     }
 
     private int[] stack = new int[1 << 16];
@@ -162,107 +181,15 @@ final class TileMesher {
 
     private void visit(int x, int y, int z) {
         int i = index(x, y, z);
-        if (open[i] || kind(x, y, z) == OPAQUE) return;
+        if (open[i] || type(x, y, z).kind == BlockTypes.OPAQUE) return;
         open[i] = true;
         if (stackSize == stack.length) stack = Arrays.copyOf(stack, stackSize * 2);
         stack[stackSize++] = i;
     }
 
-    private boolean touchesOpenSpace(int x, int y, int z) {
-        int i = index(x, y, z), row = WIDTH * height;
+    private boolean touchesOpenSpace(int i, int y) {
+        int row = WIDTH * height;
         return open[i] || (y > 0 && open[i - 1]) || (y < height - 1 && open[i + 1])
                 || open[i - height] || open[i + height] || open[i - row] || open[i + row];
-    }
-
-    private final float[] corner = new float[12], cornerUv = new float[8];
-
-    /** Sorts the faces BlueMap produced for one block into mergeable and loose ones. */
-    private boolean collectFaces(int x, int y, int z, FaceMerger merger, MeshBuffer out) {
-        float[] pos = TileModelAccess.positions(model), uvs = TileModelAccess.uvs(model), tint = TileModelAccess.colors(model);
-        int[] materials = TileModelAccess.materials(model);
-        int fullSides = 0;
-        Arrays.fill(topColor, 0);
-        Arrays.fill(sideColor, 0);
-        // BlueMap always writes a quad as the triangles (0, 1, 2) and (0, 2, 3)
-        for (int f = 0; f + 1 < model.size(); f += 2) {
-            System.arraycopy(pos, f * 9, corner, 0, 9);
-            System.arraycopy(pos, f * 9 + 15, corner, 9, 3);
-            System.arraycopy(uvs, f * 6, cornerUv, 0, 6);
-            System.arraycopy(uvs, f * 6 + 10, cornerUv, 6, 2);
-            int material = materials[f];
-            Texture texture = world.textures.get(material);
-            int kind = texture.isHalfTransparent() ? MeshBuffer.TRANSLUCENT
-                    : texture.getColorStraight().a < 0.999f ? MeshBuffer.CUTOUT : MeshBuffer.OPAQUE;
-            int rgb = (int) (tint[f * 3] * 255) << 16 | (int) (tint[f * 3 + 1] * 255) << 8 | (int) (tint[f * 3 + 2] * 255);
-
-            float nx = cross(1, 2), ny = cross(2, 0), nz = cross(0, 1);
-            float ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (length < 1e-6f) continue;
-            int axis = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
-            boolean positive = (axis == 0 ? nx : axis == 1 ? ny : nz) > 0;
-            boolean aligned = Math.max(ax, Math.max(ay, az)) / length > 0.999f;
-
-            if (aligned) {
-                float plane = corner[axis];
-                // a face on the block's border is hidden when the space next to it is sealed off
-                if ((positive ? plane > 0.999f : plane < 0.001f) && isSealed(x, y, z, axis, positive ? 1 : -1)) continue;
-                addCellColor(axis == 1 && positive, texture, tint, f);
-                rgb = Shade.apply(rgb, axis, positive);
-                if (merge(x, y, z, axis, positive, plane, material, rgb, kind, merger)) {
-                    fullSides++;
-                    continue;
-                }
-            } else {
-                float light = (ax * Shade.factor(0, true) + ay * Shade.factor(1, ny > 0) + az * Shade.factor(2, true)) / (ax + ay + az);
-                rgb = Shade.scale(rgb, light);
-            }
-            for (int i = 0; i < 4; i++) {
-                corner[i * 3] += x;
-                corner[i * 3 + 1] += y;
-                corner[i * 3 + 2] += z;
-            }
-            out.add(corner, cornerUv, rgb, material, kind);
-        }
-        return fullSides > 0;
-    }
-
-    private float cross(int a, int b) {
-        return (corner[3 + a] - corner[a]) * (corner[6 + b] - corner[b]) - (corner[3 + b] - corner[b]) * (corner[6 + a] - corner[a]);
-    }
-
-    private boolean isSealed(int x, int y, int z, int axis, int d) {
-        int nx = x + MARGIN + (axis == 0 ? d : 0), ny = y + (axis == 1 ? d : 0), nz = z + MARGIN + (axis == 2 ? d : 0);
-        return ny < 0 || (ny < height && !open[index(nx, ny, nz)]);
-    }
-
-    /** Hands the face to the merger if it spans the whole block and maps the whole texture. */
-    private boolean merge(int x, int y, int z, int axis, boolean positive, float plane, int material, int rgb, int kind, FaceMerger merger) {
-        int ia = axis == 0 ? 2 : 0, ib = axis == 1 ? 2 : 1;
-        float u0 = 0, v0 = 0, uA = 0, vA = 0, uB = 0, vB = 0;
-        int seen = 0;
-        for (int i = 0; i < 4; i++) {
-            float a = corner[i * 3 + ia], b = corner[i * 3 + ib], p = corner[i * 3 + axis];
-            if (Math.abs(p - plane) > 0.001f || !isWhole(a) || !isWhole(b)) return false;
-            int c = Math.round(a) + 2 * Math.round(b);
-            if (Math.round(a) >> 1 != 0 || Math.round(b) >> 1 != 0) return false;
-            seen |= 1 << c;
-            float u = cornerUv[i * 2], v = cornerUv[i * 2 + 1];
-            if (c == 0) { u0 = u; v0 = v; }
-            else if (c == 1) { uA = u; vA = v; }
-            else if (c == 2) { uB = u; vB = v; }
-        }
-        if (seen != 15 || !isWhole(u0) || !isWhole(v0)) return false;
-        float ua = uA - u0, va = vA - v0, ub = uB - u0, vb = vB - v0;
-        if (!isWhole(ua) || !isWhole(va) || !isWhole(ub) || !isWhole(vb)) return false;
-        int blockA = axis == 0 ? z : x, blockB = axis == 1 ? z : y;
-        float offset = plane + (axis == 0 ? x : axis == 1 ? y : z);
-        if (Math.abs(offset * 16 - Math.round(offset * 16)) > 0.01f) return false;
-        merger.add(Math.round(offset * 16), blockA, blockB, new FaceMerger.Look(axis, positive, material, rgb, kind,
-                Math.round(ua), Math.round(ub), Math.round(va), Math.round(vb)));
-        return true;
-    }
-
-    private static boolean isWhole(float f) {
-        return Math.abs(f - Math.round(f)) < 0.001f;
     }
 }

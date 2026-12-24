@@ -2,8 +2,10 @@ package net.bteearth.worker;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -14,14 +16,33 @@ final class FaceMerger {
     /** Everything two faces must share to be merged. uv maps the in-plane axes to texture axes. */
     record Look(int axis, boolean positive, int texture, int color, int kind, int ua, int ub, int va, int vb) {}
 
+    /** Numbers looks from 1, so grids can store plain integers. Not thread-safe. */
+    static final class Looks {
+        private final Map<Look, Integer> ids = new HashMap<>();
+        private final List<Look> list = new ArrayList<>(Collections.singletonList(null));
+
+        int id(Look look) {
+            Integer id = ids.get(look);
+            if (id == null) {
+                ids.put(look, id = list.size());
+                list.add(look);
+            }
+            return id;
+        }
+
+        Look get(int id) {
+            return list.get(id);
+        }
+    }
+
     private record Plane(int axis, boolean positive, int offset16) {}
 
     private final int size, height;
-    private final Map<Look, Integer> ids = new HashMap<>();
-    private Look[] looks = new Look[64];
+    private final Looks looks;
     private final Map<Plane, int[]> planes = new HashMap<>();
 
-    FaceMerger(int size, int height) {
+    FaceMerger(int size, int height, Looks looks) {
+        this.looks = looks;
         this.size = size;
         this.height = height;
     }
@@ -30,16 +51,11 @@ final class FaceMerger {
      * @param axis     normal axis: 0 = x, 1 = y, 2 = z. In-plane axes are (z, y), (x, z) and (x, y).
      * @param offset16 plane position along the axis in 1/16 units
      */
-    void add(int offset16, int a, int b, Look look) {
-        int id = ids.computeIfAbsent(look, k -> {
-            int next = ids.size() + 1;
-            if (next == looks.length) looks = Arrays.copyOf(looks, next * 2);
-            looks[next] = k;
-            return next;
-        });
-        int[] grid = planes.computeIfAbsent(new Plane(look.axis, look.positive, offset16),
-                k -> new int[size * (look.axis == 1 ? size : height)]);
-        grid[b * size + a] = id;
+    void add(int offset16, int a, int b, int look) {
+        Look l = looks.get(look);
+        int[] grid = planes.computeIfAbsent(new Plane(l.axis, l.positive, offset16),
+                k -> new int[size * (l.axis == 1 ? size : height)]);
+        grid[b * size + a] = look;
     }
 
     void emit(MeshBuffer out) {
@@ -60,7 +76,7 @@ final class FaceMerger {
                 grow:
                 for (; b + h < rows; h++) for (int i = 0; i < w; i++) if (grid[(b + h) * size + a + i] != id) break grow;
                 for (int j = 0; j < h; j++) Arrays.fill(grid, (b + j) * size + a, (b + j) * size + a + w, 0);
-                quad(out, looks[id], e.getKey().offset16 / 16f, a, b, w, h);
+                quad(out, looks.get(id), e.getKey().offset16 / 16f, a, b, w, h);
                 a += w;
             }
         }
