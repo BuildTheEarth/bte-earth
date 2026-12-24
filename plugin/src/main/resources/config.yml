@@ -11,6 +11,13 @@ worlds:
 #    y: 0
 #    z: 0
 
+# Shows where players are on the map, only in the worlds above. Vanished, invisible and spectating players
+# are never shown. Everyone can hide themselves with /bteearth hide, and is told so the first time.
+players:
+  show: true
+  # Seconds between a move and showing it.
+  delay: 10
+
 # How often to look for saved changes, in seconds.
 interval: 60
 

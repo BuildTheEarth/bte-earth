@@ -1,6 +1,14 @@
 import {Cartesian2, Cartesian3, Cartographic, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, type Viewer} from 'cesium';
 
-/** A toggleable layer. Adding one to LAYERS is all it takes to show it in the panel. */
+/** What the panel needs to know about any layer. */
+export interface Layer {
+  readonly definition: {id: string; name: string; defaultOn: boolean};
+  enabled: boolean;
+  /** Called after the camera moved or the layer was switched on or off. */
+  update(): void;
+}
+
+/** A layer with map data around the camera. Adding one to LAYERS is all it takes to show it in the panel. */
 export interface LayerDefinition {
   id: string;
   name: string;
@@ -52,7 +60,7 @@ function lookingAt({camera, scene}: Viewer): Cartesian3 {
 }
 
 /** Keeps one layer's data in step with the camera. */
-export class LayerController {
+export class LayerController implements Layer {
   private source?: GeoJsonDataSource;
   private loadedAt?: Cartesian3;
   private loadedSize = 0;

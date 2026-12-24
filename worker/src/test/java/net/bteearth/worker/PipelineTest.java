@@ -124,6 +124,27 @@ class PipelineTest {
     }
 
     @Test
+    void listsPlayersAtTheirRealPlace() throws Exception {
+        try (var uploader = new HttpUploader(url, token, new RateLimiter(0)); var client = HttpClient.newHttpClient()) {
+            var list = HttpRequest.newBuilder(URI.create(url + "/v1/players")).build();
+            uploader.register("shifted", 1000, -50, 2000);
+            double[] block = net.bteearth.projection.BteProjection.fromGeo(4.35, 50.85);
+            String player = "{\"name\":\"%s\",\"skin\":\"%s\",\"world\":\"%s\",\"x\":" + (block[0] - 1000) + ",\"y\":120,\"z\":" + (block[1] - 2000) + "}";
+            uploader.sendPlayers("[" + player.formatted("Builder", "ab12", "shifted") + "," + player.formatted("Elsewhere", "", "unknown") + "," + player.formatted("Odd", "../x", "shifted") + "]");
+            String answer = client.send(list, HttpResponse.BodyHandlers.ofString()).body();
+            assertTrue(answer.contains("{\"name\":\"Builder\",\"skin\":\"ab12\",\"lon\":4.35,\"lat\":50.85,\"height\":70.0}"), answer);
+            assertFalse(answer.contains("Elsewhere") || answer.contains(".."), answer);
+            for (String bad : List.of("{", "{}", "[1]", "[{}]", "[null]", player.formatted("a", "", "shifted")))
+                assertThrows(IOException.class, () -> uploader.sendPlayers(bad), bad);
+            uploader.sendPlayers("[]");
+            assertEquals("{\"players\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
+            try (var stranger = new HttpUploader(url, "wrong", new RateLimiter(0))) {
+                assertThrows(IOException.class, () -> stranger.sendPlayers("[]"));
+            }
+        }
+    }
+
+    @Test
     void liveMapAlwaysMatchesTheWorld() throws Exception {
         Path file = blocks.write(world().resolve("region"));
         Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L));
