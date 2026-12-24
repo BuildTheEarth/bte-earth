@@ -10,11 +10,17 @@
   <aside id="panel">
     <h1>BTE Earth</h1>
     <p class="note">Prototype with a generated test world</p>
+    <div id="search">
+      <input type="text" role="combobox" aria-label="Search" aria-controls="results" aria-expanded="false" aria-autocomplete="list" placeholder="Town, claim or coordinates" autocomplete="off" spellcheck="false" maxlength="100">
+      <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
+      <p id="search-note" role="status" hidden></p>
+    </div>
     <h2>Go to</h2>
     <div id="places"></div>
     <h2>Layers</h2>
     <div id="layers"></div>
   </aside>
+  <aside id="place" aria-label="Selected place" hidden></aside>
   <output id="status"></output>
   <div id="credits"></div>
   <script type="module" src="/src/main.ts"></script>

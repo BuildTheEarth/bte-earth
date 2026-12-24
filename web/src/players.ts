@@ -1,4 +1,5 @@
-import {Billboard, BillboardCollection, Cartesian2, Cartesian3, Color, DistanceDisplayCondition, Ellipsoid, HorizontalOrigin, Label, LabelCollection, LabelStyle, NearFarScalar, ScreenSpaceEventHandler, ScreenSpaceEventType, VerticalOrigin, type Viewer} from 'cesium';
+import {Billboard, BillboardCollection, Cartesian2, Cartesian3, Color, DistanceDisplayCondition, HorizontalOrigin, Label, LabelCollection, LabelStyle, NearFarScalar, VerticalOrigin, type Viewer} from 'cesium';
+import {behindPlanet} from './horizon';
 import type {Layer} from './layers';
 
 interface Player {name: string; skin: string; lon: number; lat: number; height: number}
@@ -46,10 +47,6 @@ export class PlayersLayer implements Layer {
     scene.preRender.addEventListener(() => this.move());
     setInterval(() => this.update(), POLL_MS);
     document.addEventListener('visibilitychange', () => this.update());
-    new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cartesian2}) => {
-      const id = scene.pick(click.position)?.id, marker = typeof id === 'string' ? this.markers.get(id) : undefined;
-      if (marker) this.visit(marker);
-    }, ScreenSpaceEventType.LEFT_CLICK);
   }
 
   async update() {
@@ -142,21 +139,15 @@ export class PlayersLayer implements Layer {
     }
   }
 
-  private visit(m: Marker) {
+  /** Flies to the player whose marker was clicked. Returns false if it was something else. */
+  visit(picked: unknown): boolean {
+    const m = typeof picked === 'string' ? this.markers.get(picked) : undefined;
+    if (!m) return false;
     const pitch = -35 * Math.PI / 180, away = 90, north = away * Math.cos(pitch);
     this.viewer.camera.flyTo({
       destination: Cartesian3.fromDegrees(m.lon, m.lat - north / 111_320, m.height - away * Math.sin(pitch)),
       orientation: {heading: 0, pitch, roll: 0}, duration: 2,
     });
+    return true;
   }
-}
-
-/** Whether the line between two points passes through the planet, taken slightly smaller so that valleys count as open. */
-function behindPlanet(camera: Cartesian3, point: Cartesian3): boolean {
-  const scale = new Cartesian3(...(['x', 'y', 'z'] as const).map(k => 1 / (Ellipsoid.WGS84.radii[k] - 1000)));
-  const a = Cartesian3.multiplyComponents(camera, scale, new Cartesian3()), b = Cartesian3.multiplyComponents(point, scale, new Cartesian3());
-  const d = Cartesian3.subtract(b, a, new Cartesian3());
-  const t = -Cartesian3.dot(a, d) / Cartesian3.dot(d, d);
-  if (!(t > 0 && t < 1)) return false;
-  return Cartesian3.magnitudeSquared(Cartesian3.add(a, Cartesian3.multiplyByScalar(d, t, d), d)) < 1;
 }
