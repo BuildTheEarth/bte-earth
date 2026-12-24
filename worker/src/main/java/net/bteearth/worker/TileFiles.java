@@ -162,7 +162,7 @@ final class TileFiles {
         ImageIO.write(view, "png", png);
         String map = "maps/" + hash(png.toByteArray()) + ".png";
         write(map, png.toByteArray());
-        byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"extras\":{\"map\":\"" + map + "\",\"footprint\":\"" + HexFormat.of().formatHex(footprint) + "\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(lo, hi, place))
+        byte[] json = ("{\"asset\":{\"version\":\"1.1\"},\"extras\":{\"map\":\"" + map + "\",\"origin\":[" + (cx * CELL + o.x) + "," + (cz * CELL + o.z) + "],\"footprint\":\"" + HexFormat.of().formatHex(footprint) + "\"},\"geometricError\":4096,\"root\":{\"boundingVolume\":{\"box\":" + numbers(GlbWriter.boundingBox(lo, hi, place))
                 + "},\"geometricError\":2048,\"refine\":\"REPLACE\",\"children\":[" + children + "]}}").getBytes(StandardCharsets.UTF_8);
         String uri = "cells/" + id + "." + hash(json) + ".json";
         write(uri, json);

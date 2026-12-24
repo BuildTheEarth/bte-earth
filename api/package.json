@@ -1,0 +1,6 @@
+{
+  "name": "bte-earth-api", "private": true, "type": "module",
+  "scripts": {"start": "node src/server.ts", "overview": "node src/build-overview.ts", "check": "tsc --noEmit", "test": "node --test src/*.test.ts"},
+  "dependencies": {"geotiff": "^3.0.5"},
+  "devDependencies": {"typescript": "^5.9.0", "@types/node": "^22.0.0"}
+}
