@@ -21,7 +21,7 @@ Real builds have interiors and more detailed blocks, so expect larger numbers.
 Not done:
 - 30 fps on a mid-range laptop is not measured; the development machine has no graphics card. A street view draws about 1.9 million triangles.
 - No real team world or height datapack has been tried.
-- Live refresh of changed cells is written but not tested.
+- Live refresh swaps only the changed cell (`tools/check-refresh.mjs`, needs the dev server); not tried with a really re-converted world.
 
 ## Known limits
 
