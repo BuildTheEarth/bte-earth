@@ -59,10 +59,16 @@ Not tried: real players online, other plugins such as WorldEdit or Multiverse, a
 
 ## Interface
 
-- White sheets are for reading (search, place card); the dark hotbar and view buttons act on the map. Layers are hotbar slots with keys 1 to 3, the number of players online is their stack count, and the experience bar shows loading. Icons are our own pixel drawings in `web/src/icons.ts`, not Mojang's.
+- White sheets are for reading (search, place card); the dark view buttons act on the map. The first one opens a sheet with a switch per layer. The lower edge of the search box shows loading. Icons are our own pixel drawings in `web/src/icons.ts`, not Mojang's.
 - On phones the place card is a sheet that can be swiped down, and the map moves so the place stays visible above it.
 - Phones load coarser builds, keep less in memory and skip edge smoothing. On any device, detail drops while the map runs below 24 fps and comes back above 45 fps.
 - Tested with emulated phones only (390 and 320 pixels wide, and on its side). Not tried: real phones, Safari, battery use, screen readers.
+
+## Monitoring
+
+- `ingest monitor` checks every service once a minute, tells Discord about problems and serves a status page. README lists what it reports.
+- The plugin (0.4.0) reports its version, first sync, unreadable chunks and its last problem every minute. The worker leaves a heartbeat in the database.
+- Tested by breaking each part on purpose, with a stand-in for Discord. Not tried: a real Discord channel, or weeks of running.
 
 ## Search and place links
 

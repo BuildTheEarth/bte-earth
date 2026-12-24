@@ -75,7 +75,8 @@ public class BteEarthPlugin extends JavaPlugin {
         try {
             var uploader = new HttpUploader(url, token, new RateLimiter(config.getDouble("max-upload") * 1e6));
             thread = new SyncThread(sources, uploader, new ChunkStripper(opaque::contains), new RateLimiter(config.getDouble("max-disk-read") * 1e6),
-                    getDataFolder().toPath().resolve("state"), Math.max(10, config.getInt("interval", 60)), getLogger());
+                    getDataFolder().toPath().resolve("state"), Math.max(10, config.getInt("interval", 60)), getLogger(),
+                    getPluginMeta().getVersion(), getServer().getMinecraftVersion());
             thread.start();
             if (config.getBoolean("players.show")) {
                 Set<String> names = new HashSet<>();

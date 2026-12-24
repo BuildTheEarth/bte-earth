@@ -40,6 +40,11 @@ public final class HttpUploader implements Uploader, AutoCloseable {
         send(request("players").timeout(Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.ofString(json)));
     }
 
+    /** Tells the map how this server is doing. */
+    public void sendStatus(String json) throws IOException, InterruptedException {
+        send(request("status").timeout(Duration.ofSeconds(20)).POST(HttpRequest.BodyPublishers.ofString(json)));
+    }
+
     private static String name(String world) {
         return URLEncoder.encode(world, StandardCharsets.UTF_8).replace("+", "%20");
     }

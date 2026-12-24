@@ -1,0 +1,105 @@
+import {icon} from './icons';
+import type {Layer} from './layers';
+
+/** Short messages at the bottom of the map. */
+export class Messages {
+  private readonly box = document.querySelector<HTMLOutputElement>('#status')!;
+  private timer = 0;
+  private problem = '';
+
+  /** Shows a message for a moment. */
+  say(text: string) {
+    clearTimeout(this.timer);
+    this.box.textContent = text || this.problem;
+    if (text) this.timer = window.setTimeout(() => this.box.textContent = this.problem, 3500);
+  }
+
+  /** Shows a message until it is replaced by an empty one. */
+  setProblem(text: string) {
+    if (text === this.problem) return;
+    this.problem = text;
+    this.say('');
+  }
+}
+
+/** The button and sheet that switch layers on and off. */
+export class LayerPanel {
+  private readonly sheet = document.querySelector<HTMLElement>('#layers')!;
+  private readonly button: HTMLButtonElement;
+  private readonly rows = new Map<Layer, {row: HTMLButtonElement; note: HTMLElement; count?: number}>();
+
+  constructor(layers: Layer[], private readonly height: () => number, onChange: () => void) {
+    const button = this.button = document.createElement('button');
+    button.type = 'button';
+    button.ariaLabel = button.title = 'Layers';
+    button.setAttribute('aria-controls', 'layers');
+    button.append(icon('layers'));
+    button.onclick = () => this.open(this.sheet.hidden);
+    document.querySelector('#controls')!.prepend(button);
+
+    for (const layer of layers) {
+      const row = document.createElement('button'), text = document.createElement('span'), note = document.createElement('small'), knob = document.createElement('i');
+      const {name, icon: picture} = layer.definition;
+      row.type = 'button';
+      row.role = 'switch';
+      row.dataset.layer = layer.definition.id;
+      text.append(name, note);
+      row.append(icon(picture, picture === 'players' ? 4 : 3), text, knob);
+      row.onclick = () => {
+        layer.enabled = !layer.enabled;
+        layer.update();
+        this.refresh();
+        onChange();
+      };
+      this.sheet.append(row);
+      this.rows.set(layer, {row, note});
+    }
+    // choosing something on the map puts the sheet away
+    addEventListener('pointerdown', event => {
+      if (!this.sheet.hidden && !(event.target as Element).closest('#layers, #controls')) this.open(false);
+    });
+    addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || this.sheet.hidden) return;
+      event.stopImmediatePropagation(); // the place card stays open
+      this.open(false);
+      button.focus();
+    }, {capture: true});
+    this.open(false);
+    this.refresh();
+  }
+
+  private open(show: boolean) {
+    this.sheet.hidden = !show;
+    this.button.ariaExpanded = String(show);
+  }
+
+  refresh() {
+    for (const [layer, {row, note, count}] of this.rows) {
+      const {maxHeight = Infinity, hint = ''} = layer.definition;
+      row.ariaChecked = String(layer.enabled);
+      note.textContent = layer.enabled && this.height() > maxHeight ? 'Zoom in to see them' : layer.enabled && count !== undefined ? `${count} online` : hint;
+    }
+  }
+
+  setCount(layer: Layer, count: number | undefined) {
+    this.rows.get(layer)!.count = count;
+    this.refresh();
+  }
+}
+
+/** Fills the lower edge of the search box while the map loads. */
+export function setUpLoadingBar(waiting: () => number) {
+  const bar = document.querySelector<HTMLElement>('#loading')!, fill = bar.querySelector('i')!;
+  let most = 0, quiet = 0;
+  setInterval(() => {
+    const now = waiting();
+    quiet = now ? 0 : quiet + 1;
+    if (quiet > 2) most = 0; // a short pause is not the end
+    most = Math.max(most, now);
+    bar.hidden = most < 3;
+    if (!most) return;
+    const done = 1 - now / most;
+    fill.style.transform = `scaleX(${Math.max(0.04, done)})`;
+    bar.ariaValueNow = String(Math.round(done * 100));
+  }, 250);
+}

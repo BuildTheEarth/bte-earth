@@ -20,11 +20,12 @@ import java.util.regex.*;
  * Receives chunks from the plugins.
  * PUT /v1/worlds/NAME?x=&y=&z= announces a world, POST /v1/worlds/NAME/chunks?live= adds a ChunkBatch.
  * POST /v1/players replaces the players of a server, GET /v1/players lists everyone for the web server.
+ * POST /v1/status says how a plugin is doing.
  * A 2xx answer means the chunks are stored and queued. Run it behind a proxy that adds HTTPS.
  */
 public final class IngestServer implements AutoCloseable {
     private static final Pattern PATH = Pattern.compile("/v1/worlds/([^/]{1,300})(/chunks)?");
-    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_OFFSET = 60_000_000;
+    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_STATUS_BODY = 1 << 16, MAX_OFFSET = 60_000_000;
 
     private final Database database;
     private final Archive archive;
@@ -86,10 +87,22 @@ public final class IngestServer implements AutoCloseable {
     private void route(HttpExchange e) throws Exception {
         boolean forPlayers = e.getRequestURI().getRawPath().equals("/v1/players");
         Matcher m = PATH.matcher(e.getRequestURI().getRawPath());
-        if (!forPlayers && !m.matches()) throw new Refused(404, "Not found");
+        boolean forStatus = e.getRequestURI().getRawPath().equals("/v1/status");
+        if (!forPlayers && !forStatus && !m.matches()) throw new Refused(404, "Not found");
         String authorization = Objects.requireNonNullElse(e.getRequestHeaders().getFirst("Authorization"), "");
         Integer server = authorization.startsWith("Bearer ") ? database.findServer(authorization.substring(7)) : null;
         if (server == null) throw new Refused(401, "Unknown token");
+        if (forStatus) {
+            if (!e.getRequestMethod().equals("POST")) throw new Refused(405, "Not allowed");
+            byte[] body = e.getRequestBody().readNBytes(MAX_STATUS_BODY + 1);
+            if (body.length > MAX_STATUS_BODY) throw new Refused(413, "Status is too long");
+            try {
+                database.setReport(server, ServerReport.parse(new String(body, StandardCharsets.UTF_8)).toJson());
+            } catch (IOException x) {
+                throw new Refused(400, x.getMessage());
+            }
+            return;
+        }
         if (forPlayers) {
             if (!e.getRequestMethod().equals("POST")) throw new Refused(405, "Not allowed");
             byte[] body = e.getRequestBody().readNBytes(MAX_PLAYERS_BODY + 1);

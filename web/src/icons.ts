@@ -8,6 +8,7 @@ const ICONS = {
   claims: ['..byy.......', '..byyyyy....', '..byyyyyyyy.', '..byyyyyyyy.', '..bYyyyyyy..', '..bYYYyyyyy.', '..b..YYYYYY.', '..b.........', '..B.........', '..B.........', '.gggggg.....', 'gGggGgggg...'],
   roads: ['gggggkkggggg', 'gggGkkkkgggg', 'ggggkcckgggg', 'gGgkkcckkggg', 'gggkkkkkkgGg', 'ggGkkkkkkggg', 'ggkkkcckkkgg', 'ggkkkcckkkgg', 'gGkkkcckkkgg', 'gkkkkkkkkkkG', 'gkkkkcckkkkg', 'KkkkkcckkkkK'],
   players: ['.yyyyyy.', 'yyyYYyyy', 'yyyYYyyy', 'YYYYYYYY', 'ssssssss', 'scessecs', 'ssssssss', 'ssmmmmss'],
+  layers: ['.....##.....', '...######...', '.##########.', '############', '.##########.', '#..######..#', '###..##..###', '.####..####.', '#..######..#', '###..##..###', '.####..####.', '...######...'],
   search: ['..####....', '.######...', '##....##..', '##....##..', '##....##..', '##....##..', '.######...', '..######..', '......###.', '.......###'],
   close: ['##....##', '###..###', '.######.', '..####..', '..####..', '.######.', '###..###', '##....##'],
   plus: ['...##...', '...##...', '...##...', '########', '########', '...##...', '...##...', '...##...'],
