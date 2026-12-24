@@ -163,6 +163,12 @@ const smooth = (x: number, y: number) => {
   return (noise(ix, iy) * (1 - a) + noise(ix + 1, iy) * a) * (1 - b) + (noise(ix, iy + 1) * (1 - a) + noise(ix + 1, iy + 1) * a) * b;
 };
 
+/** Minecraft's cold, normal and warm water, blended so that the sea has no visible climate borders. */
+function waterTint(heat: number) {
+  const [a, b, f] = heat < 0.6 ? [[0x3D, 0x57, 0xD6], [0x3F, 0x76, 0xE4], heat / 0.6] as const : [[0x3F, 0x76, 0xE4], [0x44, 0xAF, 0xF5], (heat - 0.6) / 0.4] as const;
+  return a.reduce((rgb, v, i) => rgb << 8 | Math.round(v + (b[i] - v) * f), 0);
+}
+
 /** Every block the ground can consist of, for one climate. */
 function makePalette(heat: number) {
   const t = textures!;
@@ -177,7 +183,7 @@ function makePalette(heat: number) {
     paving: [block('stone_bricks'), block('andesite'), block('smooth_stone'), block('gravel'), block('light_gray_concrete')],
     roofs: [block('bricks'), block('deepslate_tiles'), block('terracotta')],
     sand: block('sand'), redSand: block('red_sand'), stone: block('stone'), gravel: block('gravel'), snow: block('snow'), ice: block('packed_ice'),
-    water: block('water_still', heat < 0.3 ? 0x3D57D6 : heat > 0.95 ? 0x44AFF5 : 0x3F76E4), mud: block('mud'), mangrove: block('mangrove_leaves', 0x92C648),
+    water: block('water_still', waterTint(heat)), mud: block('mud'), mangrove: block('mangrove_leaves', 0x92C648),
   };
 }
 const palettes = new Map<number, ReturnType<typeof makePalette>>();
@@ -191,9 +197,9 @@ const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.
  * @param slope height difference per block
  */
 function choose(cover: number, heat: number, lat: number, height: number, slope: number, x: number, z: number, far: boolean): Block {
-  const step = Math.round(heat * 20);
+  const step = Math.round(heat * 40);
   let p = palettes.get(step);
-  if (!p) palettes.set(step, p = makePalette(step / 20));
+  if (!p) palettes.set(step, p = makePalette(step / 40));
   const n = noise(x, z), patch = smooth(x / 11, z / 11);
   if (cover === 0) cover = height <= 0 ? WATER : Math.abs(lat) > 60 ? SNOW : height < 3 ? BARE : GRASS;
   if (slope > 1.1 && cover !== WATER && cover !== BUILT) return cover === SNOW && n < 0.5 ? p.snow : n < 0.8 ? p.stone : p.gravel;
