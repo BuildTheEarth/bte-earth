@@ -100,7 +100,7 @@ class PipelineTest {
     /** Files reachable from the manifest. */
     private static Set<String> published(Path tiles) throws IOException {
         Set<String> out = new TreeSet<>();
-        var uri = java.util.regex.Pattern.compile("\"(?:uri|map|overview)\": ?\"((?:groups|cells|maps|overview)[/.][^\"]+)\"");
+        var uri = java.util.regex.Pattern.compile("\"((?:groups|cells|maps|overview)[/.][^\"]+\\.(?:json|png|bin))\"");
         var tile = java.util.regex.Pattern.compile("\"([0-9a-f]{3})([0-9a-f]{17})\"");
         Deque<String> open = new ArrayDeque<>(List.of("manifest.json"));
         while (!open.isEmpty()) {
@@ -158,6 +158,16 @@ class PipelineTest {
             }));
             for (var j : jobs) j.get();
             assertEquals(expected(), tileFiles(published(folder.resolve("live"))));
+
+            // maps from before there were pictures for far away get them without converting anything
+            Set<String> whole = published(folder.resolve("live"));
+            sql("update groups set pictures = null");
+            try (LiveConverter c = converter()) {
+                assertFalse(c.convertNext());
+            }
+            Set<String> again = published(folder.resolve("live")); // the overview may be newer
+            for (Set<String> s : List.of(whole, again)) s.removeIf(f -> f.startsWith("overview"));
+            assertEquals(whole, again);
 
             // one new house near a tile corner
             Set<String> before = tileFiles(published(folder.resolve("live")));

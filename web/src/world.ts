@@ -21,6 +21,8 @@ export interface Group {
   center: [number, number];
   /** Kilometres from the center to the farthest cell. */
   radius: number;
+  /** The group from above, for the view from far away. */
+  far?: string;
 }
 
 /** A cell as its group lists it. */
@@ -260,7 +262,7 @@ export class MinecraftWorld {
       this.dirty = true;
     }));
     if (!before || before.overview !== manifest.overview || before.textures.uri !== uri || JSON.stringify(before.groups) !== JSON.stringify(manifest.groups))
-      jobs.push(pool.setup({textures: uri, names, columns, overview: manifest.overview, groups: manifest.groups.map(g => g.uri)}));
+      jobs.push(pool.setup({textures: uri, names, columns, overview: manifest.overview, groups: manifest.groups.map(({uri, far}) => ({uri, far}))}));
     // changed ground may only be made after the threads know what changed
     if (before) await Promise.all(jobs);
     this.manifest = manifest;
