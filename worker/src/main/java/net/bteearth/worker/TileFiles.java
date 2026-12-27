@@ -16,11 +16,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
 
 /**
  * Writes tiles and their index.
- * Output: tiles/ABC/HASH.tile, cells/ID.HASH.json, maps/HASH.png, groups/ID.HASH.json, heads/HASH.bin (the game's own heads), overview.HASH.bin and textures.HASH.png,
+ * Output: tiles/ABC/HASH.tile, cells/ID.HASH.json, maps/HASH.png (from above, of cells and of many cells at once), groups/ID.HASH.json, heads/HASH.bin (the game's own heads), overview.HASH.bin and textures.HASH.png,
  * which all never change once written, and manifest.json. The manifest lists groups and a group lists cells, so that nobody has to load the whole planet.
  * The .tile files, described in TileWriter, are stored gzip-compressed and must be served with "Content-Encoding: gzip".
  */
@@ -83,8 +84,9 @@ final class TileFiles {
         }
     }
 
-    /** @param radius kilometres from lon, lat to the farthest middle of a cell */
-    record Group(int x, int z, String uri, double lon, double lat, double radius) {}
+    /** @param radius   kilometres from lon, lat to the farthest middle of a cell
+     *  @param pictures files it uses besides its own: the picture of the whole group from above, then those of its parts */
+    record Group(int x, int z, String uri, double lon, double lat, double radius, List<String> pictures) {}
 
     /** Finds the grid of a last-level tile. */
     interface Grids {
@@ -106,12 +108,24 @@ final class TileFiles {
     private final TextureAtlas atlas;
     private final byte[] names;
     private final Guard guard;
+    private final FarPictures far;
     /** The manifest's part about textures, once their files are written. */
     private String textures;
 
     TileFiles(Resources resources, Path out, Guard guard) throws IOException {
         this.out = out;
         this.guard = guard;
+        this.far = new FarPictures(out, new FarPictures.Writer() {
+            @Override
+            public String write(byte[] png) throws IOException {
+                return picture(png);
+            }
+
+            @Override
+            public void keep(String uri) throws IOException {
+                guard.beforeWrite(uri);
+            }
+        });
         this.atlas = resources.atlas;
         this.names = resources.names;
         for (int i = 0; i < LEVELS; i++) stats[i] = new Stats();
@@ -213,12 +227,17 @@ final class TileFiles {
         }
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(view, "png", png);
-        String map = "maps/" + hash(png.toByteArray()) + ".png";
-        write(map, png.toByteArray());
+        String map = picture(png.toByteArray());
         byte[] json = levels.toString().replace(" ", "").getBytes(StandardCharsets.UTF_8);
         String uri = "cells/" + id + "." + hash(json) + ".json";
         write(uri, json);
         return new Cell(id, uri, map, m[0], m[1], cx * CELL + o.x, cz * CELL + o.z, shrink(view), footprint, new Root(top, (int) Math.floor(lo), (int) Math.ceil(hi), frame));
+    }
+
+    private String picture(byte[] png) throws IOException {
+        String uri = "maps/" + hash(png) + ".png";
+        write(uri, png);
+        return uri;
     }
 
     /** Averages what there is. A pixel stays black unless at least a quarter of it is covered. */
@@ -243,7 +262,8 @@ final class TileFiles {
     Group writeGroup(List<Cell> cells) throws IOException {
         Cell middle = cells.get(cells.size() / 2);
         double radius = 0;
-        StringJoiner list = new StringJoiner(",\n", "{\"cells\":[\n", "\n]}\n");
+        Map<String, String> parts = far.parts(cells);
+        StringJoiner list = new StringJoiner(",\n", "{\"cells\":[\n", "\n],\n\"parts\":[" + parts.entrySet().stream().map(e -> "[" + e.getKey() + ",\"" + e.getValue() + "\"]").collect(Collectors.joining(",")) + "]}\n");
         for (Cell c : cells) {
             radius = Math.max(radius, kilometres(middle.lon, middle.lat, c.lon, c.lat));
             list.add(String.format(Locale.ROOT, "{\"id\":\"%s\",\"uri\":\"%s\",\"map\":\"%s\",\"center\":[%.5f,%.5f],\"origin\":[%d,%d],\"top\":\"%s\",\"heights\":[%d,%d],\"frame\":%s,\"footprint\":\"%s\",\"view\":\"%s\"}",
@@ -252,7 +272,9 @@ final class TileFiles {
         byte[] json = list.toString().getBytes(StandardCharsets.UTF_8);
         String uri = "groups/" + middle.groupX() + "_" + middle.groupZ() + "." + hash(json) + ".json";
         write(uri, json);
-        return new Group(middle.groupX(), middle.groupZ(), uri, middle.lon, middle.lat, radius);
+        List<String> pictures = new ArrayList<>(List.of(far.group(cells)));
+        pictures.addAll(parts.values());
+        return new Group(middle.groupX(), middle.groupZ(), uri, middle.lon, middle.lat, radius, pictures);
     }
 
     private static double kilometres(double lon1, double lat1, double lon2, double lat2) {
@@ -287,7 +309,7 @@ final class TileFiles {
             textures = "{\"uri\": \"%s\", \"columns\": %d, \"rows\": %d, \"names\": \"%s\"}".formatted(picture, TextureAtlas.COLUMNS, atlas.rows, index);
         }
         StringJoiner list = new StringJoiner(",\n", "[\n", "\n  ]").setEmptyValue("[]");
-        for (Group g : groups) list.add(String.format(Locale.ROOT, "    {\"uri\": \"%s\", \"center\": [%.3f, %.3f], \"radius\": %.1f}", g.uri, g.lon, g.lat, g.radius + 0.1));
+        for (Group g : groups) list.add(String.format(Locale.ROOT, "    {\"uri\": \"%s\", \"center\": [%.3f, %.3f], \"radius\": %.1f, \"far\": \"%s\"}", g.uri, g.lon, g.lat, g.radius + 0.1, g.pictures.getFirst()));
         write("manifest.json", ("{\n  \"version\": 4,\n  \"textures\": %s,\n  \"overview\": \"%s\",\n  \"groups\": %s\n}\n".formatted(textures, overview, list)).getBytes(StandardCharsets.UTF_8));
     }
 
