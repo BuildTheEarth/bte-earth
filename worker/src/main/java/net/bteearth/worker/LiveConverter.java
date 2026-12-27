@@ -29,8 +29,8 @@ final class LiveConverter implements AutoCloseable {
     private final Database database;
     private final Archive archive;
     private final Resources resources;
-    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. */
-    private static final String RENDERER_VERSION = "5";
+    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. */
+    private static final String RENDERER_VERSION = "6";
 
     private final Path tilesFolder, work;
     private final TileFiles files;
