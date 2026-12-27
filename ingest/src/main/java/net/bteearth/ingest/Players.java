@@ -25,7 +25,7 @@ final class Players {
     private final Map<Integer, Report> reports = new ConcurrentHashMap<>();
 
     /**
-     * @param json {@code {"consent": true, "players": [...]}}; plugins before 0.5 send only the list, with players who never agreed, so that counts as nobody
+     * @param json a list; plugin 0.5 sends {@code {"players": [...]}}
      * @throws IOException if the list is malformed
      */
     void replace(int server, String json, Worlds worlds, long now) throws IOException, SQLException {
@@ -33,7 +33,7 @@ final class Players {
         List<JsonObject> players = new ArrayList<>();
         try {
             JsonElement message = JsonParser.parseString(json);
-            JsonArray list = message.isJsonArray() ? new JsonArray() : message.getAsJsonObject().get("consent").getAsBoolean() ? message.getAsJsonObject().getAsJsonArray("players") : new JsonArray();
+            JsonArray list = message.isJsonArray() ? message.getAsJsonArray() : message.getAsJsonObject().getAsJsonArray("players");
             if (list.size() > MAX_PLAYERS) throw new IOException("Too many players");
             for (JsonElement e : list) {
                 JsonObject p = e.getAsJsonObject();
