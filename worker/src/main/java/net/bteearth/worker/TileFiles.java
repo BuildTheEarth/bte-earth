@@ -148,7 +148,7 @@ final class TileFiles {
     Made coarse(Key k, CellGrid[] parts, Offset offset) throws IOException {
         long start = System.nanoTime();
         CellGrid grid = CellGrid.join(parts, TileMesher.SIZE / 2, 1 << k.level);
-        return new Made(save(k, grid.mesh(1 << k.level), grid.baseY, offset, start), k.level < LEVELS - 1 ? grid.half() : grid);
+        return new Made(save(k, grid.mesh(atlas.white), grid.baseY, offset, start), k.level < LEVELS - 1 ? grid.half() : grid);
     }
 
     private static TileWriter.Placement placement(Key k, int baseY, Offset o) {
@@ -216,7 +216,7 @@ final class TileFiles {
                 footprint[i / 8] |= (byte) (1 << i % 8);
             }
             CellGrid grid = k.level == MAP_LEVEL ? grids.get(k) : null;
-            if (grid != null) view.setRGB(x * grid.size, z * grid.size, grid.size, grid.size, grid.topView(atlas.average), 0, grid.size);
+            if (grid != null) view.setRGB(x * grid.size, z * grid.size, grid.size, grid.size, grid.topView(), 0, grid.size);
         }
         double[] m, frame;
         try {

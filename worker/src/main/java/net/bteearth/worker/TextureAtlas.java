@@ -11,13 +11,15 @@ import java.util.List;
 
 /**
  * All block textures in one image: 16-pixel squares, 32 per row, in material order.
- * After them come versions without holes of the see-through ones, for use on distant solid cells.
+ * After them come versions without holes of the see-through ones, whose colours distant solid cells have, and a white square for those cells.
  */
 final class TextureAtlas {
     static final int TILE = 16, COLUMNS = 32;
 
     /** For each texture, the index of its version without holes. */
     final int[] solid;
+    /** Index of the white square. */
+    final int white;
     final int rows;
     final byte[] png;
     /** Average colour by atlas index. */
@@ -27,6 +29,7 @@ final class TextureAtlas {
         solid = new int[textures.size()];
         int count = textures.size();
         for (int i = 0; i < solid.length; i++) solid[i] = textures.get(i).getColorStraight().a > 0.999f && !textures.get(i).isHalfTransparent() ? i : count++;
+        white = count++;
         // power-of-two height, so the browser can build clean smaller versions of every square
         rows = Math.max(1, Integer.highestOneBit((count - 1) / COLUMNS) * 2);
         BufferedImage atlas = new BufferedImage(COLUMNS * TILE, rows * TILE, BufferedImage.TYPE_INT_ARGB);
@@ -34,6 +37,7 @@ final class TextureAtlas {
             draw(atlas, i, textures.get(i));
             if (solid[i] != i) fill(atlas, i, solid[i]);
         }
+        for (int i = 0; i < TILE * TILE; i++) atlas.setRGB(white % COLUMNS * TILE + i % TILE, white / COLUMNS * TILE + i / TILE, 0xFFFFFFFF);
         average = new int[count];
         for (int i = 0; i < count; i++) {
             int r = 0, g = 0, b = 0;
