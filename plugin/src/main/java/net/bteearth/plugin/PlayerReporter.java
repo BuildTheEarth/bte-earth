@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 
 /**
  * Sends where players are to the map, a little later than it happened. Newer positions never leave the server.
- * Players who are hidden, vanished, invisible, spectating or in an unlisted world are left out, with all their waiting positions.
+ * Only players who agreed to it themselves are sent. Those who are vanished, invisible, spectating or in an unlisted world are left out, with all their waiting positions.
  */
 final class PlayerReporter implements Listener {
     private static final int LOOK_TICKS = 40, SEND_SECONDS = 3;
@@ -29,7 +29,7 @@ final class PlayerReporter implements Listener {
     private final Set<String> worlds;
     private final HttpUploader uploader;
     private final long delay;
-    private final NamespacedKey hidden, told;
+    private final NamespacedKey shown, invited;
     private final Map<UUID, Track> tracks = new ConcurrentHashMap<>();
     private final ScheduledExecutorService sender = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "BTE Earth players");
@@ -44,8 +44,9 @@ final class PlayerReporter implements Listener {
         this.worlds = Set.copyOf(worlds);
         this.uploader = uploader;
         this.delay = delaySeconds * 1000L;
-        this.hidden = new NamespacedKey(plugin, "hidden");
-        this.told = new NamespacedKey(plugin, "told");
+        // versions before 0.5 showed everyone who had not hidden themselves; that was no consent, so their keys are not used
+        this.shown = new NamespacedKey(plugin, "shown");
+        this.invited = new NamespacedKey(plugin, "invited");
     }
 
     void start() {
@@ -83,33 +84,45 @@ final class PlayerReporter implements Listener {
     private void look(Player player) {
         Location l = player.getLocation();
         String world = l.getWorld().getName();
-        if (!worlds.contains(world) || !visible(player)) {
+        boolean seen = worlds.contains(world) && visible(player);
+        if (seen && !isShown(player)) invite(player);
+        if (!seen || !isShown(player)) {
             tracks.remove(player.getUniqueId());
             return;
-        }
-        var data = player.getPersistentDataContainer();
-        if (!data.has(told)) {
-            data.set(told, PersistentDataType.BYTE, (byte) 1);
-            player.sendMessage("Your position on this server is shown on the public BTE Earth map. Use /bteearth hide if you do not want that.");
         }
         Track track = tracks.computeIfAbsent(player.getUniqueId(), id -> new Track(player.getName(), skin(player), new ConcurrentLinkedDeque<>()));
         track.seen.add(new Seen(System.currentTimeMillis(), world, l.getX(), l.getY(), l.getZ()));
     }
 
+    /** Once per player, and not to those who already chose. */
+    private void invite(Player player) {
+        var data = player.getPersistentDataContainer();
+        if (data.has(invited)) return;
+        data.set(invited, PersistentDataType.BYTE, (byte) 1);
+        player.sendMessage("Your builds are on the public BTE Earth map. You are not, unless you want to: /bteearth show tells what others would see.");
+    }
+
     private boolean visible(Player player) {
-        return !isHidden(player) && player.getGameMode() != GameMode.SPECTATOR && !player.isInvisible() && player.isVisibleByDefault()
+        return player.getGameMode() != GameMode.SPECTATOR && !player.isInvisible() && player.isVisibleByDefault()
                 && player.getMetadata("vanished").stream().noneMatch(MetadataValue::asBoolean); // set by the common vanish plugins
     }
 
-    boolean isHidden(Player player) {
-        return player.getPersistentDataContainer().has(hidden);
+    long delaySeconds() {
+        return delay / 1000;
     }
 
-    void setHidden(Player player, boolean hide) {
-        if (hide) {
-            player.getPersistentDataContainer().set(hidden, PersistentDataType.BYTE, (byte) 1);
+    boolean isShown(Player player) {
+        return player.getPersistentDataContainer().has(shown);
+    }
+
+    void setShown(Player player, boolean show) {
+        var data = player.getPersistentDataContainer();
+        data.set(invited, PersistentDataType.BYTE, (byte) 1);
+        if (show) data.set(shown, PersistentDataType.BYTE, (byte) 1);
+        else {
+            data.remove(shown);
             tracks.remove(player.getUniqueId());
-        } else player.getPersistentDataContainer().remove(hidden);
+        }
     }
 
     /** The skin's name on Mojang's texture server, or an empty text. */
@@ -141,11 +154,19 @@ final class PlayerReporter implements Listener {
         return out;
     }
 
+    /** The mark tells the map that everyone in the list agreed. It ignores lists without it, which older versions send. */
+    static String message(JsonArray players) {
+        JsonObject out = new JsonObject();
+        out.addProperty("consent", true);
+        out.add("players", players);
+        return out.toString();
+    }
+
     private void send() {
         try {
             JsonArray players = due(System.currentTimeMillis());
             if (players.isEmpty() && empty) return;
-            uploader.sendPlayers(players.toString());
+            uploader.sendPlayers(message(players));
             empty = players.isEmpty();
             if (failing) plugin.getLogger().info("Showing players on the map again");
             failing = false;
