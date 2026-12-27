@@ -96,7 +96,7 @@ body:has(#results:not([hidden])) #place { display: none; }
 #place .handle { display: none; }
 
 /* --- layers --- */
-#layers { position: absolute; z-index: 1; right: calc(var(--right) + 64px); bottom: var(--bottom); width: 300px; padding: 10px 8px 12px; }
+:is(#layers, #online) { position: absolute; z-index: 1; right: calc(var(--right) + 64px); bottom: var(--bottom); width: 300px; padding: 10px 8px 12px; }
 #layers button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; text-align: left; font-weight: 500; }
 #layers button:hover { background: var(--mist); clip-path: var(--step); }
 #layers button:focus-visible { outline-offset: -3px; }
@@ -109,6 +109,23 @@ body:has(#results:not([hidden])) #place { display: none; }
 #layers [aria-checked=true] i { background: var(--water); }
 #layers [aria-checked=true] i::after { transform: translateX(20px); }
 
+/* --- players online --- */
+#online:not([hidden]) { display: flex; flex-direction: column; max-height: min(520px, 100dvh - var(--bottom) - 90px); }
+#online h2 { padding: 8px 12px 10px; font-size: 18px; font-weight: 600; }
+#online input { flex: none; height: 42px; margin: 0 8px 8px; padding: 0 12px; border: 0; background: var(--mist); clip-path: var(--step); color: inherit; font: inherit; }
+#online input::placeholder { color: var(--ink-soft); opacity: 1; }
+#online input:focus-visible { outline: 0; box-shadow: inset 0 -3px 0 var(--water); }
+#online ul { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+#online li button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 6px 12px; text-align: left; font-weight: 500; }
+#online li button:hover { background: var(--mist); clip-path: var(--step); }
+#online li button:focus-visible { outline-offset: -3px; }
+#online canvas { flex: none; width: 32px; height: 32px; image-rendering: pixelated; }
+#online span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#online small { display: block; color: var(--ink-soft); font-size: 13px; font-weight: 400; line-height: 1.3; }
+#online img { flex: none; width: 28px; height: 21px; box-shadow: 0 0 0 1px #26324f26; }
+#online p { padding: 2px 12px 10px; color: var(--ink-soft); }
+#online .show { height: 44px; margin: 0 8px 4px; background: var(--water); clip-path: var(--step); color: #fff; font-weight: 600; }
+
 /* --- the dark parts act on the map or tell about it --- */
 #status { position: absolute; bottom: var(--bottom); left: 50%; width: max-content; max-width: calc(100vw - 160px); padding: 7px 14px; transform: translateX(-50%); background: var(--hud); clip-path: var(--step); color: #fff; text-align: center; pointer-events: none; }
 #status:empty { visibility: hidden; }
@@ -116,11 +133,13 @@ body:has(#results:not([hidden])) #place { display: none; }
 #loading i { display: block; height: 100%; background: linear-gradient(var(--xp) 50%, #4fae1f 50%); transform-origin: left; transition: transform .25s steps(6); }
 
 #controls { position: absolute; right: var(--right); bottom: var(--bottom); display: flex; flex-direction: column; padding: 4px; background: var(--hud); clip-path: var(--step); color: #fff; }
-#controls button { display: grid; place-items: center; width: 44px; height: 44px; font-size: 16px; font-weight: 700; }
+#controls button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; font-size: 16px; font-weight: 700; }
 #controls button:hover { background: #ffffff2e; }
 #controls button:focus-visible { outline: 3px solid #8fb4ff; outline-offset: -4px; }
 #controls button[aria-expanded=true], #controls button[aria-expanded=true]:hover { background: #fff; color: var(--ink); }
 #controls .locate { display: none; }
+#controls b { position: absolute; right: 1px; bottom: 1px; min-width: 16px; padding: 0 3px; background: var(--water); color: #fff; font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; }
+#controls b:empty { display: none; }
 
 #credits { position: absolute; right: 0; bottom: env(safe-area-inset-bottom); left: 0; padding: 3px var(--right) 3px var(--left); color: #e4eaf5; font-size: 11px; text-shadow: 0 1px 2px #000; }
 #credits a { color: inherit; }
@@ -150,8 +169,8 @@ body:has(#results:not([hidden])) #place { display: none; }
   #place .team { margin-top: 10px; }
   #place h3 { margin-top: 10px; }
   #place .share { margin-top: 14px; }
-  body:has(#place:not([hidden])) :is(#layers, #controls, #status) { visibility: hidden; }
-  #layers { width: min(300px, 100vw - 94px); }
+  body:has(#place:not([hidden])) :is(#layers, #online, #controls, #status) { visibility: hidden; }
+  :is(#layers, #online) { width: min(300px, 100vw - 94px); }
 }
 
 /* --- phones on their side: little height --- */

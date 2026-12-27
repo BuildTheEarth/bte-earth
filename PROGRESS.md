@@ -121,6 +121,8 @@ Player heads show their own picture, and zombie, skeleton, wither skeleton and c
 
 Faces and names of everyone online, toggleable, seen through buildings but not through the planet. Clicking one flies there.
 
+The button with the builder's face opens a list of them (`web/src/online.ts`), sorted by country, with a flag each and a filter from 9 players on. The web server adds the country (`api/src/countries.ts`, Natural Earth); up to 20 km off a coast the nearest one counts, and further out a player is "At sea".
+
 Tested with a real game client on Paper 1.21.8 (plugin 0.3.0): a move shows on the server's list after 12 s, hiding and spectating take 3 s, and hidden players stay hidden. Browsers ask every 3 s on top. Automated tests cover vanished, invisible and lobby players, world offsets, bad lists and wrong tokens; `tools/check-players.mjs` covers the page.
 
 Not tried: Folia, Minecraft 26.3 with a player online, real vanish plugins, Bedrock players through Geyser, many players at once.

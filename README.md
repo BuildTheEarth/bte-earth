@@ -200,6 +200,7 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 - Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams can turn the layer off with `players.show` in `config.yml`.
 - Positions are only kept in memory and are forgotten 20 seconds after a server goes silent. Names, skins and positions are public while shown; player ids are never sent.
 - The web server downloads skins from Mojang and keeps them in `CACHE_DIR`.
+- The button with the builder's face lists everyone online with their country and its flag, and flies to who is chosen. The country is worked out by the web server from the position, using borders that are right to about a kilometre.
 
 ### Search and place links
 
@@ -284,7 +285,7 @@ testworld/build/install/testworld/bin/testworld load data/testworld/world http:/
 
 ## Data credits
 
-Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders, roads, street names and place names: © OpenStreetMap contributors, ODbL, through [OpenMapTiles](https://openmaptiles.org) and [OpenFreeMap](https://openfreemap.org). Block textures belong to Mojang.
+Countries of players: [Natural Earth](https://www.naturalearthdata.com), public domain. Flags: [flag-icons](https://github.com/lipis/flag-icons), MIT. Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0. Towns: [GeoNames](https://www.geonames.org), CC BY 4.0. Borders, roads, street names and place names: © OpenStreetMap contributors, ODbL, through [OpenMapTiles](https://openmaptiles.org) and [OpenFreeMap](https://openfreemap.org). Block textures belong to Mojang.
 
 ## Hosting tiles
 
