@@ -242,16 +242,16 @@ const gaps = async () => {
 const generated = async () => {
   const page = await open({viewport: {width: 700, height: 500}}, '#4.3525,50.8415,300,0,-60/', true), note = page.locator('#place .made');
   const settled = () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0);
-  /** How many of the ground's colours are clearly green, in the tiles on the screen. */
-  const greens = () => page.evaluate(() => {
-    const cells = [...bteEarth.world.cells.values()].filter(c => c.kind === 'ground'), rects = [];
-    const look = n => { if (n.gpu) rects.push(new Uint8Array(n.gpu.mesh.rects)); n.children?.forEach(look); };
-    cells.forEach(c => look(c.root));
-    let green = 0, all = 0;
-    for (const r of rects) for (let i = 0; i < r.length; i += 16 * 50) { all++; if (r[i + 9] > r[i + 8] * 1.2 && r[i + 9] > r[i + 10] * 1.2) green++; }
-    return all ? green / all : -1;
+  /** The textures of the ground on the screen. */
+  const textures = () => page.evaluate(() => {
+    const found = new Set(), look = n => { if (n.gpu) { const r = new Uint8Array(n.gpu.mesh.rects); for (let i = 0; i < r.length; i += 16) found.add(r[i + 12] | r[i + 13] << 8); } n.children?.forEach(look); };
+    for (const c of bteEarth.world.cells.values()) if (c.kind === 'ground') look(c.root);
+    return [...found].sort().join();
   });
-  await until(page, 'generated: the ground is green, also with a link from before the switch', async () => await settled() && await greens() > 0.3, 60);
+  await until(page, 'generated: the ground is there', settled, 60);
+  assert.equal(await page.evaluate(() => bteEarth.layers.find(l => l.definition.id === 'generated').enabled), true, 'links from before the switch keep the generated ground');
+  const before = await textures();
+  let plain;
   await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8415}));
   await until(page, 'generated: selecting it tells that it is made up', async () => /No build team/.test(await note.textContent({timeout: 100}).catch(() => '')));
   await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8480}));
@@ -261,10 +261,10 @@ const generated = async () => {
   await page.getByRole('button', {name: 'Layers', exact: true}).click();
   await page.getByRole('switch', {name: /Generated ground/}).click();
   assert.match(page.url(), /plain/);
-  await until(page, 'generated: only the shape of the land is left', async () => await settled() && await greens() === 0, 60);
+  await until(page, 'generated: only the shape of the land is left', async () => await settled() && (plain = await textures()) !== before && !plain.includes(','), 60);
   await page.reload();
   await page.waitForFunction(() => window.bteEarth);
-  await until(page, 'generated: the link remembers it', async () => await settled() && await greens() === 0, 60);
+  await until(page, 'generated: the link remembers it', async () => await settled() && await textures() === plain, 60);
 };
 
 const jobs = {generated, gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
