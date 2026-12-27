@@ -29,8 +29,8 @@ final class LiveConverter implements AutoCloseable {
     private final Database database;
     private final Archive archive;
     private final Resources resources;
-    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. */
-    private static final String RENDERER_VERSION = "6";
+    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. 7: blended colours from afar. */
+    private static final String RENDERER_VERSION = "7";
 
     private final Path tilesFolder, work;
     private final TileFiles files;
@@ -206,7 +206,7 @@ final class LiveConverter implements AutoCloseable {
     private Made coarse(int world, Key k, Offset offset) throws IOException {
         CellGrid[] parts = new CellGrid[4];
         boolean any = false;
-        for (int i = 0; i < 4; i++) any |= (parts[i] = CellGrid.load(gridFile(world, k.child(i)))) != null;
+        for (int i = 0; i < 4; i++) any |= (parts[i] = CellGrid.load(gridFile(world, k.child(i)), resources.atlas.average)) != null;
         return any ? files.coarse(k, parts, offset) : null;
     }
 
@@ -258,7 +258,7 @@ final class LiveConverter implements AutoCloseable {
                 }
             }
         }
-        Cell cell = files.writeCell(id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k)), offset);
+        Cell cell = files.writeCell(id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k), resources.atlas.average), offset);
         SortedSet<List<Integer>> groups = new TreeSet<>(Comparator.<List<Integer>>comparingInt(List::getFirst).thenComparingInt(List::getLast)); // a fixed order avoids deadlocks
         try (var s = c.prepareStatement("select uri, map, group_x, group_z from cells where id = ?")) {
             Database.set(s, id);
