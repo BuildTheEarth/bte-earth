@@ -216,14 +216,12 @@ const online = new OnlineList(players, name => {
   saveView();
 });
 document.querySelector('#controls [aria-controls=layers]')!.after(online.button);
-const explore = setUpExplore(build => {
+void setUpExplore(build => {
   card.show(build);
   flyAbove(build.lon, build.lat, build.size);
 });
 const seeHeight = () => {
   const far = camera.positionCartographic.height > FAR;
-  document.body.toggleAttribute('data-far', far);
-  if (far) explore();
   scene.globe.maximumScreenSpaceError = far && !PHONE ? 1 : 2; // the whole planet is only a few tiles, so it can be sharp
   panel.refresh();
 };
