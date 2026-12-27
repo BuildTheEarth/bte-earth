@@ -121,7 +121,7 @@ The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xm
 | 0.**1**.0 | A new feature | `RELEASE` in the workflow |
 | 0.1.**0** | Everything else | by itself, with every push to `main` |
 
-`RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a tag in this repository. The plugin has its own version, in `plugin.yml`.
+`RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a [release](https://github.com/kyanvde/bte-earth/releases) in this repository, with the plugin `BteEarth.jar` that belongs to it. The plugin also has a version of its own, in `plugin/src/main/resources/plugin.yml`: raise it by hand whenever `plugin` or `sync` changes, because that is the one that servers show.
 
 ## Run the live system
 
@@ -166,7 +166,7 @@ ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
 
 `ingest add-server NAME` prints a token for a team server, `ingest revoke-server NAME` blocks it, and `ingest convert-again` rebuilds every tile, for example after `WORK_DIR` was lost or the renderer changed.
 
-Teams put `plugin/build/libs/BteEarth.jar` in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent. Of a player head, only the name of its picture on Mojang's server is sent, not whose head it is.
+Teams put `BteEarth.jar`, from the latest release or built with `./gradlew :plugin:jar` in `plugin/build/libs`, in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent. Of a player head, only the name of its picture on Mojang's server is sent, not whose head it is.
 
 Without a Minecraft server, this stands in for one:
 
@@ -233,7 +233,7 @@ STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/
 
 - It reports: a service, the website or the database that does not answer; a converter that stopped or is stuck; recent edits that wait longer than 10 minutes; tiles that failed 8 times; a team server that is silent for 15 minutes, cannot sync or has unreadable chunks; a disk with less than 10% or 100 GB free, whichever is smaller; claims or teams that could not be refreshed for a day; and missing search, area or overview files.
 - A problem must last two rounds before it is announced. Unsolved ones are repeated daily, except silent or failing team servers.
-- Servers need plugin 0.4.0 to show their own problems. Update the upload service before the plugins. `ingest revoke-server NAME` stops watching a server that is gone for good.
+- Servers need plugin 0.4.0 to show their own problems, and 0.5.0 to show the pictures of player heads. Update the upload service before the plugins. `ingest revoke-server NAME` stops watching a server that is gone for good.
 - `/api/health` on the website lists what visitors are missing. It is public and holds no secrets.
 
 ### Metrics
