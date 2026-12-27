@@ -10,7 +10,12 @@ import java.util.zip.GZIPOutputStream;
 final class CellGrid {
     /** Cell values: empty, solid but never visible, or a look made by {@link #look}. */
     static final long EMPTY = 0, HIDDEN = 1;
-    private static final long VISIBLE = 1L << 63;
+    private static final long VISIBLE = 1L << 63, WATER = 1L << 62;
+    /** Bits 53 to 61 tell how much of the surface is water, also if the cell looks like something else. */
+    private static final int WET_SHIFT = 53, ALL_WET = 256;
+    private static final long WET = 511L << WET_SHIFT;
+    /** A cell looks like water from this share on. Less than half, or streams would come and go along their way. */
+    private static final int LOOKS_WET = ALL_WET / 4;
 
     /**
      * How a solid cell looks from afar.
@@ -19,6 +24,15 @@ final class CellGrid {
      */
     static long look(int top, boolean tintTop, int side, boolean tintSide, int tint) {
         return VISIBLE | (long) top << 38 | (long) side << 25 | (tintTop ? 1L << 51 : 0) | (tintSide ? 1L << 52 : 0) | tint & 0xFFFFFF;
+    }
+
+    /** Makes a look count as water, which stays visible from further away than other narrow things. */
+    static long water(long look) {
+        return look | WATER | (long) ALL_WET << WET_SHIFT;
+    }
+
+    private static int wet(long cell) {
+        return (int) ((cell & WET) >> WET_SHIFT);
     }
 
     final int size, height, baseY;
@@ -42,22 +56,34 @@ final class CellGrid {
     /**
      * Halves the resolution. A cell is solid when at least half of its children are,
      * which keeps one-block walls and roofs intact through every level.
-     * It gets the most common look among its children, the upper one if there is a tie.
+     * It gets the most common look among its children, the upper one if there is a tie, or that of water if there is enough of it on top.
      */
     CellGrid half() {
         CellGrid out = new CellGrid(size / 2, (height + 1) / 2, baseY);
         long[] looks = new long[8];
         for (int y = 0; y < out.height; y++) for (int z = 0; z < out.size; z++) for (int x = 0; x < out.size; x++) {
-            int solid = 0, visible = 0;
+            int solid = 0, visible = 0, wet = 0, columns = 0;
+            long water = EMPTY;
             for (int i = 7; i >= 0; i--) {
                 int cy = y * 2 + (i >> 2);
                 if (cy >= height) continue;
                 long c = get(x * 2 + (i & 1), cy, z * 2 + (i >> 1 & 1));
                 if (c == EMPTY) continue;
                 solid++;
-                if (c != HIDDEN) looks[visible++] = c;
+                // the upper one of each column is what one sees
+                if ((columns >> (i & 3) & 1) == 0) {
+                    columns |= 1 << (i & 3);
+                    wet += wet(c);
+                }
+                if ((c & WATER) != 0 && c != HIDDEN) water = c;
+                else if (c != HIDDEN) looks[visible++] = c & ~WET;
             }
             if (solid < 4) continue;
+            wet /= 4;
+            if (water != EMPTY && (wet >= LOOKS_WET || visible == 0)) {
+                looks[0] = water & ~WET;
+                visible = 1;
+            }
             long best = HIDDEN;
             for (int i = 0, most = 0; i < visible; i++) {
                 int n = 0;
@@ -67,7 +93,7 @@ final class CellGrid {
                     best = looks[i];
                 }
             }
-            out.cells[out.index(x, y, z)] = best;
+            out.cells[out.index(x, y, z)] = best == HIDDEN ? HIDDEN : best | (long) wet << WET_SHIFT;
         }
         return out;
     }

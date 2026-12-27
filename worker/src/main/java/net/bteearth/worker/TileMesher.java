@@ -75,11 +75,32 @@ final class TileMesher {
                     template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
                 }
                 place(type, template, x, y, z, i, merger, out);
-                if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.look();
+                BlockTypes.Type liquid = liquidFromAfar(type, template, i);
+                if (liquid != null) {
+                    long look = liquid.template(chunk.getBiome(x & 15, baseY + y, z & 15)).look();
+                    grid.cells[grid.index(x, y, z)] = liquid.isLava() ? look : CellGrid.water(look);
+                }
+                else if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.look();
             }
         }
         merger.emit(out);
         return new Result(out, baseY, grid.half());
+    }
+
+    /**
+     * The liquid that a block looks like from afar, or null. Neither its surface, which is a little lower than the block,
+     * nor what is below that has whole faces, so without this rivers would be empty.
+     */
+    private BlockTypes.Type liquidFromAfar(BlockTypes.Type type, BlockTypes.Template template, int i) {
+        if (!type.liquid) return null;
+        if (type.state.isWater() || type.isLava()) return type;
+        if (template.solid()) return null;
+        // plants and fences in a river, but not the wet slab on a roof
+        BlockTypes.Type water = types.of(BlockState.WATER);
+        if (type.alwaysWet) return water;
+        int row = WIDTH * height;
+        for (int n : new int[]{i - height, i + height, i - row, i + row}) if (blocks[n] != 0 && types.get(blocks[n]).state.isWater()) return water;
+        return null;
     }
 
     private void place(BlockTypes.Type type, BlockTypes.Template template, int x, int y, int z, int i, FaceMerger merger, MeshBuffer out) {
