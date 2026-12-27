@@ -277,7 +277,23 @@ const generated = async () => {
   await until(page, 'generated: the link remembers it', async () => await settled() && await textures() === plain, 60);
 };
 
-const jobs = {generated, gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
+/** Seen from above, the edges of the screen are as sharp as the middle, at any height. */
+const even = async () => {
+  const page = await open({viewport: {width: 1000, height: 640}}, '#4.352,50.846,900,0,-90/', true);
+  await page.evaluate(() => {
+    bteEarth.quality.adapt = false;
+    bteEarth.world.setDetail(4);
+  });
+  for (const height of [900, 930, 960]) {
+    await page.evaluate(h => bteEarth.goTo([4.352, 50.846, h, 0, -90], 0), height);
+    await until(page, `even: one level of detail from ${height} m`, () => page.evaluate(() => {
+      const levels = new Set([...bteEarth.world.items.values()].filter(({on}) => on.cell.kind === 'build' && on.level < 4).map(({item}) => item.tile.square.level));
+      return bteEarth.world.waiting() === 0 && levels.size === 1;
+    }), 60);
+  }
+};
+
+const jobs = {generated, even, gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
