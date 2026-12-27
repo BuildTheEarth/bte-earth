@@ -258,6 +258,16 @@ const generated = async () => {
   await page.waitForTimeout(1500);
   assert.equal(await note.count(), 0, 'real chunks are not called made up');
   await page.keyboard.press('Escape');
+  const pictures = () => page.evaluate(() => {
+    const all = bteEarth.viewer.imageryLayers;
+    return Array.from({length: all.length}, (_, i) => all.get(i)).filter(l => l.show && l.imageryProvider.style).map(l => l.imageryProvider.style).join();
+  });
+  assert.equal(await pictures(), 'paper');
+  const back = await page.evaluate(() => bteEarth.viewer.camera.positionCartographic.height);
+  await page.evaluate(() => bteEarth.goTo([4.3525, 50.8415, 12e6, 0, -90], 0));
+  await until(page, 'generated: natural colours from space', async () => await pictures() === 'space', 60);
+  await page.evaluate(height => bteEarth.goTo([4.3525, 50.8415, height, 0, -60], 0), back);
+  await until(page, 'generated: a paper map from close by', async () => await pictures() === 'paper' && await settled(), 60);
   await page.getByRole('button', {name: 'Layers', exact: true}).click();
   await page.getByRole('switch', {name: /Generated ground/}).click();
   assert.match(page.url(), /plain/);

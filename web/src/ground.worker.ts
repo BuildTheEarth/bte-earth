@@ -2,7 +2,7 @@
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
 import {Mosaic, Picture, type Colour} from './far';
-import {SHADES} from './generated';
+import {SHADES, type Style} from './generated';
 import {levelQuads, readTile, type Mesh} from './mesh';
 import {roadImage, roadSquare} from './roadpaint';
 import {buildGround, CELLS, makeLook, smooth, type GroundTile, type Look} from './voxels';
@@ -17,7 +17,7 @@ export interface Setup {
 }
 export type Job = {kind: 'setup'; setup: Setup}
   /** Picture or heights for a map tile of the globe. */
-  | {kind: 'image'; x: number; y: number; z: number; plain: boolean}
+  | {kind: 'image'; x: number; y: number; z: number; style: Style}
   | {kind: 'heights'; x: number; y: number; z: number; samples: number}
   /** Height of the ground at one place. */
   | {kind: 'height'; lon: number; lat: number}
@@ -315,6 +315,45 @@ function block(name: string, tint = 0xFFFFFF): Look {
   return makeLook(textures!.solid[i] ?? 0, tint);
 }
 
+/** Minecraft's cold, normal and warm water, blended so that the sea has no visible climate borders. */
+function waterTint(heat: number) {
+  const [a, b, f] = heat < 0.6 ? [[0x3D, 0x57, 0xD6], [0x3F, 0x76, 0xE4], heat / 0.6] as const : [[0x3F, 0x76, 0xE4], [0x44, 0xAF, 0xF5], (heat - 0.6) / 0.4] as const;
+  return a.reduce((rgb, v, i) => rgb << 8 | Math.round(v + (b[i] - v) * f), 0);
+}
+
+/** The main block of each landscape as seen from space, for one climate. */
+function makePalette(heat: number) {
+  const t = textures!;
+  const biome = (map: number[], rain: number) => map.length ? map[Math.floor((1 - rain * heat) * 31.99) * 32 + Math.floor((1 - heat) * 31.99)] : 0x79C05A;
+  const leafTint = biome(t.foliage, 0.6);
+  return {
+    lush: block('grass_block_top', biome(t.grass, 0.6)), dry: block('grass_block_top', biome(t.grass, 0.25)),
+    leaves: heat < 0.4 ? block('spruce_leaves', 0x619961) : block(heat > 0.95 ? 'jungle_leaves' : 'oak_leaves', leafTint),
+    moss: block('moss_block'), sand: block('sand'), stone: block('stone'), snow: block('snow'), water: block('water_still', waterTint(heat)), mangrove: block('mangrove_leaves', 0x92C648),
+  };
+}
+const palettes = new Map<number, ReturnType<typeof makePalette>>();
+
+/** Warmth from 0 (polar) to 1 (tropical), like Minecraft's biome temperature. */
+const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.0075 * lat * lat - 0.0065 * Math.max(0, height) + 5) / 30));
+
+/** The block for a land cover class, as seen from space. */
+function fromSpace(cover: number, lat: number, height: number, x: number, z: number): Look {
+  const heat = heatAt(lat, height), step = Math.round(heat * 40);
+  let p = palettes.get(step);
+  if (!p) palettes.set(step, p = makePalette(step / 40));
+  switch (cover) {
+    case TREES: return smooth(x / 9, z / 9) < 0.22 ? p.lush : p.leaves; // forests have gaps
+    case SHRUBS: case CROPS: return p.dry;
+    case GRASS: case BUILT: case WETLAND: return p.lush;
+    case BARE: return heat > 0.62 || height < 6 ? p.sand : p.stone;
+    case SNOW: return p.snow;
+    case MANGROVES: return p.mangrove;
+    case MOSS: return p.moss;
+    default: return p.water;
+  }
+}
+
 /** What the ground looks like without generated blocks: a model of the land in one colour, and water. */
 let plainLand: Look, plainWater: Look;
 /** What generated ground looks like, by land cover. */
@@ -339,6 +378,7 @@ async function readTextures(s: Setup) {
   const names = await get(`/tiles/${s.names}`).then(r => r.json());
   let average: Promise<Uint32Array> | undefined;
   textures = {...names, get average() { return average ??= averages(s); }};
+  palettes.clear();
   shades = Object.fromEntries(Object.entries(COVERS).map(([cover, name]) => [cover, block('snow', SHADES[name])]));
   plainLand = block('white_concrete', 0xF2EEE4);
   plainWater = block('white_concrete', 0xA9CBEE);
@@ -489,7 +529,7 @@ function sample(h: Float32Array, x: number, y: number) {
   return (h[i] * (1 - a) + h[i + 1] * a) * (1 - b) + (h[i + SIZE] * (1 - a) + h[i + SIZE + 1] * a) * b;
 }
 
-async function image(z: number, x: number, y: number, plain: boolean): Promise<ImageBitmap> {
+async function image(z: number, x: number, y: number, style: Style): Promise<ImageBitmap> {
   const k = source(z, x, y), average = await textures!.average, locate = blockGrid(z, x, y), at = new Float64Array(2);
   const [{heights: elevations, cover: covers}, builds] = await Promise.all([land(k.key), buildsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
@@ -510,7 +550,7 @@ async function image(z: number, x: number, y: number, plain: boolean): Promise<I
       const px = k.left + (c + 0.5) * k.scale, py = k.top + (r + 0.5) * k.scale, height = sample(elevations, px, py);
       const cover = known(covers[Math.floor(py) * SIZE + Math.floor(px)], height, lat), wet = cover === WATER, reach = metres;
       const east = sample(elevations, px + 1, py) - height, south = sample(elevations, px, py + 1) - height;
-      const b = plain ? wet ? plainWater : plainLand : shades[cover];
+      const b = style === 'plain' ? wet ? plainWater : plainLand : style === 'paper' ? shades[cover] : fromSpace(cover, lat, height, wx / metres * 8, wz / metres * 8);
       // hills are lit from the north-west, stronger from far away so that mountains stand out
       const light = wet ? 1 : Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
       const color = average[b.texture];
@@ -537,7 +577,7 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
     }
     case 'image': {
       await prepared;
-      const picture = await image(job.z, job.x, job.y, job.plain);
+      const picture = await image(job.z, job.x, job.y, job.style);
       return [picture, [picture]];
     }
     case 'heights': {
