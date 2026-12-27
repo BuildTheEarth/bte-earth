@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {packNames, packPlaces, packRoads} from '../src/roads.ts';
+import {packNames, packPlaces, packRoads, packSpots} from '../src/roads.ts';
 
 /** A map tile with one layer of lines, written by hand. */
 function tile(layer: string, features: {tags: Record<string, string>; line: [number, number][]}[]): Uint8Array {
@@ -41,4 +41,14 @@ test('places come once, the important ones first, with their English name', () =
     {tags: {class: 'town', name: 'Next door', rank: '1'}, line: [[-5, 40]]},
     {tags: {class: 'continent', name: 'Europe', rank: '1'}, line: [[5, 40]]},
   ]))), [['Ghent', 2, 8, 30, 40], ['Laarne', 4, 12, 10, 20]]);
+});
+
+test('landmarks are kept once, the most important first, without shops', () => {
+  const poi = (name: string, kind: string, subclass: string, rank: string, at: [number, number] = [10, 20]) => ({tags: {name, class: kind, subclass, rank}, line: [at]});
+  assert.deepEqual(read(packSpots(tile('poi', [
+    poi('Museum', 'museum', 'museum', '9'), poi('Central', 'railway', 'station', '2'), poi('Central', 'railway', 'station', '3', [15, 20]), poi('Loop', 'railway', 'subway', '1'), poi('Tram', 'railway', 'tram_stop', '1'),
+    poi('Books', 'library', 'books', '1'), poi('Library', 'library', 'library', '30'), poi('Outside', 'museum', 'museum', '1', [5000, 20]), poi('', 'museum', 'museum', '1'),
+  ]))), [['Loop', 4, 1, 10, 20], ['Central', 3, 2, 10, 20], ['Museum', 5, 9, 10, 20], ['Library', 5, 30, 10, 20]]);
+  assert.equal(read(packSpots(tile('poi', Array.from({length: 40}, (_, i) => poi(`Museum ${i}`, 'museum', 'museum', '5'))))).length, 16);
+  assert.deepEqual(read(packSpots(tile('water_name', [{tags: {name: 'Long Lake', class: 'lake'}, line: [[0, 0], [100, 100], [300, 100]]}]))), [['Long Lake', 0, 20, 100, 100]]);
 });

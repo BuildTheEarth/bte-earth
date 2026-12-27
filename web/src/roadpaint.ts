@@ -3,21 +3,22 @@ import {BTE_PROJECTION} from 'bte-projection';
 
 /** A line in a map tile, in 1/4096 of its width. */
 interface Road {kind: number; tunnel: boolean; ramp: boolean; points: Int32Array; box: [number, number, number, number]}
-/** Metres wide, fewest pixels wide, and colours. The same order as KINDS in api/src/roads.ts. */
-interface Style {wide: number; least: number; fill: string; edge?: string; dash?: number[]; from: number}
+/** Metres wide, fewest pixels wide, and colour. The same order as KINDS in api/src/roads.ts. */
+interface Style {wide: number; least: number; fill: string; edge?: boolean; dash?: number[]; from: number}
 
-const YELLOW = '#fcd55f', YELLOW_EDGE = '#c98f1d', PALE = '#fff0b8', PALE_EDGE = '#bfa45a', WHITE = '#ffffff', GREY = '#7f8a96';
-/** `from`: only drawn when a pixel is at most this many metres. */
+/** Everything is white, as on a map over photos; the biggest roads are a little warmer. A dark edge keeps them apart from pale ground. */
+const WARM = '#fff0c4', CREAM = '#fffaec', WHITE = '#ffffff', EDGE = 'rgba(20, 30, 45, 0.45)';
+/** `from`: appears when a pixel of the screen is this many metres, and is at full strength at half of that. Only as many as leave the ground visible. */
 const STYLES: Style[] = [
-  {wide: 12, least: 2.6, fill: YELLOW, edge: YELLOW_EDGE, from: 1e9},
-  {wide: 11, least: 2.2, fill: YELLOW, edge: YELLOW_EDGE, from: 1500},
-  {wide: 10, least: 2, fill: PALE, edge: PALE_EDGE, from: 400},
-  {wide: 9, least: 1.7, fill: WHITE, edge: GREY, from: 150},
-  {wide: 8, least: 1.5, fill: WHITE, edge: GREY, from: 80},
-  {wide: 6.5, least: 1.1, fill: WHITE, edge: GREY, from: 30},
-  {wide: 3.5, least: 0.8, fill: '#eef1f4', edge: GREY, from: 4},
-  {wide: 1.3, least: 0.7, fill: 'rgba(255, 255, 255, 0.75)', dash: [4, 4], from: 2.5},
-  {wide: 1.6, least: 0.9, fill: '#6b7480', dash: [7, 3], from: 80},
+  {wide: 12, least: 2.2, fill: WARM, edge: true, from: 1100},
+  {wide: 11, least: 1.9, fill: WARM, edge: true, from: 330},
+  {wide: 10, least: 1.7, fill: CREAM, edge: true, from: 130},
+  {wide: 9, least: 1.4, fill: WHITE, edge: true, from: 48},
+  {wide: 8, least: 1.2, fill: WHITE, edge: true, from: 24},
+  {wide: 6, least: 1, fill: WHITE, edge: true, from: 4.2},
+  {wide: 3.5, least: 0.8, fill: WHITE, from: 1.6},
+  {wide: 1.2, least: 0.7, fill: WHITE, dash: [3, 4], from: 0.9},
+  {wide: 1.4, least: 0.8, fill: '#c3ccd8', dash: [6, 3], from: 14},
 ];
 const UNITS = 4096, TUNNEL = 16, RAMP = 32, DEEPEST = 14;
 
@@ -52,14 +53,16 @@ type Affine = [number, number, number, number, number, number];
 /**
  * Draws every road that touches the picture.
  * @param west, north, east, south what the picture covers, in map tiles of this level
- * @param metres size of a pixel
+ * @param metres size of a pixel of the picture
+ * @param sharp how many of those lie on one pixel of the screen
  */
 async function draw(g: OffscreenCanvasRenderingContext2D, z: number, [west, north, east, south]: number[], m: Affine, metres: number, sharp: number): Promise<boolean> {
   const jobs: Promise<{list: Road[]; x: number; y: number}>[] = [], margin = 0.01;
   for (let y = Math.floor(north - margin); y <= Math.floor(south + margin); y++) for (let x = Math.floor(west - margin); x <= Math.floor(east + margin); x++) jobs.push(roads(z, x, y).then(list => ({list, x, y})));
+  const strength = (kind: number) => Math.min(1, 2 - 2 * metres * sharp / STYLES[kind].from);
   const groups = new Map<number, {road: Road; x: number; y: number}[]>();
   for (const {list, x, y} of await Promise.all(jobs)) for (const road of list) {
-    if (STYLES[road.kind].from < metres * sharp) continue;
+    if (strength(road.kind) <= 0) continue;
     if (x + road.box[2] / UNITS < west - margin || x + road.box[0] / UNITS > east + margin || y + road.box[3] / UNITS < north - margin || y + road.box[1] / UNITS > south + margin) continue;
     const group = road.kind * 4 + (road.ramp ? 1 : 0) + (road.tunnel ? 2 : 0);
     const members = groups.get(group);
@@ -81,21 +84,26 @@ async function draw(g: OffscreenCanvasRenderingContext2D, z: number, [west, nort
   g.lineJoin = 'round';
   const width = (group: number) => {
     const s = STYLES[group >> 2];
-    // thinner from high above, where there are many close together
-    const far = Math.max(0.45, Math.min(1, 1.35 - 0.15 * Math.log2(Math.max(1, metres * sharp / 8))));
-    return Math.max(s.wide / metres, s.least * far * sharp) * (group & 1 ? 0.7 : 1);
+    return Math.max(s.wide / metres, s.least * sharp) * (group & 1 ? 0.7 : 1);
   };
   for (const edges of [true, false]) for (const group of order) {
     const s = STYLES[group >> 2], tunnel = !!(group & 2), w = width(group);
     if (edges && (!s.edge || tunnel)) continue;
-    g.globalAlpha = tunnel ? 0.45 : 1;
+    g.globalAlpha = (tunnel ? 0.35 : 1) * strength(group >> 2);
     // open ends would show as a line across the road where the picture goes on, so edges end flat
     g.lineCap = edges || s.dash ? 'butt' : 'round';
     g.setLineDash(!edges && s.dash ? s.dash.map(d => d * w * 0.8) : []);
-    g.strokeStyle = edges ? s.edge! : s.fill;
-    g.lineWidth = edges ? w + 2 * Math.max((s.wide > 5 ? 0.9 : 0.6) * sharp, 0.7 / metres) : w;
+    g.strokeStyle = edges ? EDGE : s.fill;
+    g.lineWidth = edges ? w + 2 * 0.7 * sharp : w;
     g.stroke(paths.get(group)!);
   }
+  // the ground shines through, more so from far away
+  g.globalAlpha = Math.max(0.72, Math.min(0.94, 0.96 - 0.035 * Math.log2(Math.max(1, metres * sharp))));
+  g.globalCompositeOperation = 'destination-in';
+  g.fillStyle = '#000000';
+  g.setLineDash([]);
+  g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+  g.globalCompositeOperation = 'source-over';
   g.globalAlpha = 1;
   return true;
 }
@@ -138,8 +146,9 @@ export async function roadSquare(x0: number, z0: number, level: number, size: nu
   m[4] = size / 2 - m[0] * mid[0] - m[2] * mid[1];
   m[5] = size / 2 - m[1] * mid[0] - m[3] * mid[1];
   const canvas = new OffscreenCanvas(size, size), g = canvas.getContext('2d')!;
+  // blocks are drawn at a detail where one is about three pixels of the screen
   const us = corners.map(p => p[0]), vs = corners.map(p => p[1]);
-  if (!await draw(g, z, [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)], m, wide / size, size / 512)) return null;
+  if (!await draw(g, z, [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)], m, wide / size, cell / 3 / (wide / size))) return null;
 
   if (!tops) return canvas.transferToImageBitmap();
   // what stands higher than the lowest place around it is a house or a tree and not a street
