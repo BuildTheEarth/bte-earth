@@ -210,7 +210,7 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 
 ## Random build
 
-With the whole planet in view, a button flies to a random build (`web/src/explore.ts`). `/api/showcase` picks up to 500 named claims from the BTE API that lie on converted land, finished ones first and spread over cities (`api/src/showcase.ts`). Without any, there is no button.
+A button under the search box flies to a random build (`web/src/explore.ts`). `/api/showcase` picks up to 500 named claims from the BTE API that lie on converted land, finished ones first and spread over cities (`api/src/showcase.ts`). Without any, there is no button.
 
 ## Container images
 
