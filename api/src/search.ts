@@ -2,13 +2,18 @@ import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 
 export interface Result {
-  kind: 'place' | 'claim';
+  kind: 'place' | 'claim' | 'area' | 'street' | 'spot';
   name: string;
   detail: string;
   lon: number;
   lat: number;
   /** Roughly how many metres across the thing is. */
   size: number;
+  /** Such as "Town", "Region" or "Museum". */
+  type?: string;
+  /** For an area: its id in OpenStreetMap and what it covers. */
+  osm?: string;
+  box?: [number, number, number, number];
 }
 
 const LETTERS: Record<string, string> = {ß: 'ss', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', æ: 'ae', œ: 'oe', ı: 'i'};
@@ -85,14 +90,17 @@ export class SearchIndex {
   }
 }
 
-/** Reads the towns made by build-places.ts. */
+const TYPES: Record<string, string> = {C: 'Country', R: 'Region', T: ''};
+
+/** Reads the towns, regions and countries made by build-places.ts. */
 export function loadPlaces(file: string): SearchIndex {
   const results: Result[] = [], texts: string[] = [];
   for (const line of gunzipSync(fs.readFileSync(file)).toString().split('\n')) {
     if (!line) continue;
-    const [name, detail, lon, lat, population] = line.split('\t', 5);
-    results.push({kind: 'place', name, detail, lon: Number(lon), lat: Number(lat), size: Math.round(Math.min(4000, Math.max(500, Math.sqrt(Number(population)) * 4)))});
-    texts.push(line.slice(name.length + detail.length + lon.length + lat.length + population.length + 5));
+    const [name, detail, lon, lat, population, code] = line.split('\t', 6), known = code in TYPES, area = known && code !== 'T'; // older files have no code, and only towns
+    // of an area, the last number is how many metres it is across
+    results.push({kind: 'place', name, detail, lon: Number(lon), lat: Number(lat), size: area ? Number(population) : Math.round(Math.min(4000, Math.max(500, Math.sqrt(Number(population)) * 4))), ...area && {type: TYPES[code]}});
+    texts.push(line.slice(name.length + detail.length + lon.length + lat.length + population.length + 5 + (known ? 2 : 0)));
   }
   return new SearchIndex(results, texts);
 }

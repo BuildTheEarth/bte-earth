@@ -112,7 +112,9 @@ Player heads show their own picture, and zombie, skeleton, wither skeleton and c
 - Search covers 162,648 towns in many languages and about 28,000 claims. Each search took 6 to 74 ms on this machine.
 - Clicking the map gives the `/tpll` command, the team that owns the land, its server address and version, and a link to share.
 - The BTE API's 553 showcases have no coordinates, so notable builds cannot be searched yet. Claims with photos come first instead.
-- There is no street address search.
+- Regions and countries are in the same list, with names of countries in 27 languages. Their position there comes from their towns.
+- Streets, addresses and outlines come from Nominatim (`api/src/geocoder.ts`), only on request, because its rules forbid suggestions while typing. For a town in our list, the server picks the area that fits best: Gent is the town of Ghent, not its district. The outline is as fine as a full screen can show, and the view leaves out far islands.
+- A selected area is in the link as its OpenStreetMap id, after the position. Names on the map can be clicked, and select the same areas.
 - The address belongs to the team that owns the land. Where another team's chunks fill a gap, it is not the server the chunks came from.
 
 ## Players layer

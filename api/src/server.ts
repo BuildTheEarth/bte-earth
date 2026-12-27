@@ -3,11 +3,12 @@ import cluster from 'node:cluster';
 import http from 'node:http';
 import path from 'node:path';
 import {createApp, DAY, fail, FOREVER, sendFile} from './app.ts';
+import {Geocoder} from './geocoder.ts';
 import {add, cacheFacts, count, nothing, serveMetrics, type Counts} from './metrics.ts';
 
-const {TILES_DIR, CACHE_DIR, WEB_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2', CACHE_GB = '50', METRICS_PORT} = process.env;
+const {TILES_DIR, CACHE_DIR, WEB_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2', CACHE_GB = '50', METRICS_PORT, GEOCODER_URL = 'https://nominatim.openstreetmap.org', GEOCODER_AGENT = 'minecraft-earth-map/1.0'} = process.env;
 if (!TILES_DIR || !CACHE_DIR || !WEB_DIR) {
-  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB, METRICS_PORT.');
+  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB, METRICS_PORT, GEOCODER_URL, GEOCODER_AGENT.');
   process.exit(2);
 }
 
@@ -48,7 +49,9 @@ if (cluster.isPrimary) {
 } else serve();
 
 function serve() {
-  const app = createApp({tiles: path.resolve(TILES_DIR!), cache: path.resolve(CACHE_DIR!), cacheLimit: Number(CACHE_GB) * 1e9 || undefined, players: PLAYERS_URL, areas: AREAS_FILE && path.resolve(AREAS_FILE)});
+  const app = createApp({tiles: path.resolve(TILES_DIR!), cache: path.resolve(CACHE_DIR!), cacheLimit: Number(CACHE_GB) * 1e9 || undefined, players: PLAYERS_URL, areas: AREAS_FILE && path.resolve(AREAS_FILE),
+    // all processes together ask at most once per second
+    geocoder: GEOCODER_URL ? new Geocoder(GEOCODER_URL, GEOCODER_AGENT, 1100 * Math.max(1, Math.floor(Number(PROCESSES)) || 1)) : undefined});
   const web = path.resolve(WEB_DIR!), counts = nothing();
   if (METRICS_PORT) setInterval(() => process.send!(counts), 5000).unref();
   const server = http.createServer({keepAliveTimeout: 65_000}, (req, res) => {
