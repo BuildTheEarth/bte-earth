@@ -33,6 +33,8 @@ const PAD = 3, N = CELLS + 2 * PAD;
 const SHADE = [0.6, 0.6, 0.5, 1, 0.8, 0.8];
 /** Trees stand in squares of this many blocks. */
 const SPACING = 6;
+/** Next to builds, the ground reaches this many blocks further down, because they can be lower. */
+const DEEP = 64;
 
 export const noise = (x: number, y: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263);
@@ -68,11 +70,14 @@ const LIGHT = new Float32Array(N * N), WET = new Uint8Array(N * N), THERE = new 
  */
 export function buildGround(x0: number, z0: number, level: number, column: (x: number, z: number, out: Column) => boolean): GroundTile | null {
   const cell = 2 ** level, unit = unitOf(level), tops = TOPS, k = {} as Column, wide = 6 * cell;
-  let lo = Infinity, hi = -Infinity, land = false;
+  let lo = Infinity, hi = -Infinity, land = false, cut = false;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     const i = r * N + c;
     THERE[i] = 0;
-    if (!column(x0 + (c - PAD + 0.5) * cell, z0 + (r - PAD + 0.5) * cell, k)) continue;
+    if (!column(x0 + (c - PAD + 0.5) * cell, z0 + (r - PAD + 0.5) * cell, k)) {
+      cut = true;
+      continue;
+    }
     // far away, a forest is a carpet of leaves with holes in it
     const canopy = level > 1 && k.tree ? 5 + Math.round(smooth((x0 + c * cell) / wide, (z0 + r * cell) / wide) * 3) : 0;
     tops[i] = Math.round((k.height + canopy) / unit);
@@ -95,7 +100,7 @@ export function buildGround(x0: number, z0: number, level: number, column: (x: n
   }
   if (lo === Infinity) return {mesh: null, lo: 0, hi: 0, flat: true};
   // hides the gaps to neighbours of another level of detail
-  const skirt = Math.ceil(Math.max(4, cell * 1.5) / unit), base = lo - skirt - 1, flat = !land && lo === hi;
+  const skirt = Math.ceil(Math.max(4, cell * 1.5) / unit), deep = cut ? skirt + Math.ceil(DEEP / unit) : skirt, base = lo - deep - 1, flat = !land && lo === hi;
   const frame = frameOf(x0, base * unit, z0, CELLS, cell, unit);
   if (!frame) return null;
 
@@ -156,7 +161,7 @@ export function buildGround(x0: number, z0: number, level: number, column: (x: n
           i = alongZ ? (a + PAD) * N + plane + PAD : (plane + PAD) * N + a + PAD;
           if (THERE[i]) {
             top = tops[i];
-            bottom = THERE[i + next] ? tops[i + next] : top - skirt;
+            bottom = THERE[i + next] ? tops[i + next] : top - deep;
             if (plane === (dc + dr < 0 ? 0 : CELLS - 1)) bottom = Math.min(bottom, top) - skirt;
             if (bottom >= top) i = -1;
           } else i = -1;

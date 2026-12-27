@@ -23,11 +23,13 @@ export type Job = {kind: 'setup'; setup: Setup}
   | {kind: 'roadImage'; x: number; y: number; z: number; size: number}
   /** Roads for a square of blocks; see roadSquare. */
   | {kind: 'roads'; x: number; z: number; level: number; size: number; tops?: ArrayBuffer; unit: number}
+  /** What identifies the shape of a cell, by its picture from above. */
+  | {kind: 'outline'; uri: string}
   /** A converted tile. */
   | {kind: 'tile'; url: string}
   /** The pictures of a tile's heads. */
   | {kind: 'heads'; url: string};
-export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh; heads: ArrayBuffer}
+export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; outline: string | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh; heads: ArrayBuffer}
 export type Reply = {id: number; result?: Results[Job['kind']]; error?: string};
 
 const SIZE = 256;
@@ -61,8 +63,8 @@ async function get(url: string) {
   return r;
 }
 
-async function pixels(url: string) {
-  const image = await createImageBitmap(await (await get(url)).blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+async function pixels(from: string | Response) {
+  const image = await createImageBitmap(await (typeof from === 'string' ? await get(from) : from).blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
   const context = new OffscreenCanvas(image.width, image.height).getContext('2d', {willReadFrequently: true})!;
   context.drawImage(image, 0, 0);
   return context.getImageData(0, 0, image.width, image.height);
@@ -110,17 +112,21 @@ class Cells {
     return !this.squares.size;
   }
 
-  /** Tests for the cells that touch a square. */
-  around(x: number, z: number, size: number): {covers: (x: number, z: number) => boolean}[] {
+  /** Tests for the cells that touch a square, as they look in tiles of a level of detail. */
+  async around(x: number, z: number, size: number, level: number): Promise<{covers: (x: number, z: number) => boolean}[]> {
     const near = new Set<Cell>();
     for (const list of this.squares.values()) for (const c of list) if (c.x < x + size && c.x + CELL > x && c.z < z + size && c.z + CELL > z) near.add(c);
-    return [...near].map(({x: left, z: top, footprint}) => ({
-      covers(bx, bz) {
-        const dx = bx - left, dz = bz - top;
-        if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) return false;
-        const i = (dz >> 7) * 32 + (dx >> 7);
-        return !footprint || (footprint[i >> 3] >> (i & 7) & 1) === 1;
-      },
+    return Promise.all([...near].map(async ({x: left, z: top, footprint, map}) => {
+      const shape = map ? await shapeOf(map) : undefined, coarser = Math.max(0, level - 3), exact = shape?.[coarser];
+      return {
+        covers(bx: number, bz: number) {
+          const dx = bx - left, dz = bz - top;
+          if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) return false;
+          const i = (dz >> 7) * 32 + (dx >> 7);
+          if (footprint && !(footprint[i >> 3] >> (i & 7) & 1)) return false;
+          return !exact || exact[(dz >> 3 + coarser) * (MAP >> coarser) + (dx >> 3 + coarser)] === 1;
+        },
+      };
     }));
   }
 
@@ -150,6 +156,34 @@ const readGroup = remember(100, async uri => {
   return new Cells((await r.json()).cells.map((c: {map: string; origin: [number, number]; view: string; footprint: string}) => ({x: c.origin[0], z: c.origin[1], map: c.map, view: bytes(c.view), footprint: bytes(c.footprint)})));
 });
 const topView = remember(48, async uri => new Uint32Array((await pixels(`/tiles/${uri}`)).data.buffer));
+
+/**
+ * Where a cell has blocks: 1 for each pixel of its picture from above, which are smaller than chunks. Worlds end at chunks, in the middle of tiles.
+ * Then the same for squares twice and four times that size, by the rule for coarser tiles in CellGrid.half: at least half must be there.
+ */
+const shapeOf = remember(100, async (uri): Promise<Uint8Array[] | undefined> => {
+  const r = await fetch(`/tiles/${uri}`);
+  if (r.status === 404) return undefined; // replaced long ago; the tiles have to do until the next redraw
+  if (!r.ok) throw new Error(`${uri}: ${r.status}`);
+  const image = await pixels(r), shapes = [new Uint8Array(MAP * MAP)];
+  for (let i = 0; i < MAP * MAP; i++) shapes[0][i] = image.data[i * 4 + 3] ? 1 : 0;
+  for (let size = MAP / 2; size >= MAP / 4; size /= 2) {
+    const fine = shapes.at(-1)!, coarse = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
+      const i = z * 4 * size + x * 2;
+      coarse[z * size + x] = +(fine[i] + fine[i + 1] + fine[i + size * 2] + fine[i + size * 2 + 1] >= 2);
+    }
+    shapes.push(coarse);
+  }
+  return shapes;
+});
+
+/** A short text that changes with the shape of a cell, but not with what is built inside it. */
+async function outline(uri: string): Promise<string | null> {
+  const shape = await shapeOf(uri);
+  if (!shape) return null;
+  return String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', shape[0] as BufferSource)));
+}
 
 async function readOverview(uri: string) {
   const data = new DataView(await (await get(`/tiles/${uri}`)).arrayBuffer()), list: Cell[] = [];
@@ -414,7 +448,7 @@ async function ground(x0: number, z0: number, level: number): Promise<GroundTile
   for (let x = x0 - margin - CELL; x <= x0 + size + margin + CELL; x += CELL) for (let y = z0 - margin - CELL; y <= z0 + size + margin + CELL; y += CELL) near.add(square(x, y, GROUP));
   const [found] = await Promise.all([Promise.all([...near].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!))), ...jobs]);
   // only the ones that touch this square, because every column looks through them
-  const cells = found.flatMap(g => g.around(x0 - margin, z0 - margin, size + 2 * margin));
+  const cells = (await Promise.all(found.map(g => g.around(x0 - margin, z0 - margin, size + 2 * margin, level)))).flat();
 
   // lakes and rivers are smooth, although the measured heights are not
   const calm = new Float32Array(h);
@@ -556,6 +590,7 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
       const result = await ground(job.x, job.z, job.level);
       return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []];
     }
+    case 'outline': return [await outline(job.uri), []];
     case 'roadImage': {
       const picture = await roadImage(job.z, job.x, job.y, job.size);
       return [picture, [picture]];
