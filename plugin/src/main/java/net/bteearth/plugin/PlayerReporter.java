@@ -29,7 +29,7 @@ final class PlayerReporter implements Listener {
     private final Set<String> worlds;
     private final HttpUploader uploader;
     private final long delay;
-    private final NamespacedKey hidden, told;
+    private final NamespacedKey hidden, told, invited;
     private final Map<UUID, Track> tracks = new ConcurrentHashMap<>();
     private final ScheduledExecutorService sender = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "BTE Earth players");
@@ -46,6 +46,7 @@ final class PlayerReporter implements Listener {
         this.delay = delaySeconds * 1000L;
         this.hidden = new NamespacedKey(plugin, "hidden");
         this.told = new NamespacedKey(plugin, "told");
+        this.invited = new NamespacedKey(plugin, "invited");
     }
 
     void start() {
@@ -88,7 +89,9 @@ final class PlayerReporter implements Listener {
             return;
         }
         var data = player.getPersistentDataContainer();
-        if (!data.has(told)) {
+        // version 0.5 told players that they were not shown, so they have to hear that this changed
+        if (!data.has(told) || data.has(invited)) {
+            data.remove(invited);
             data.set(told, PersistentDataType.BYTE, (byte) 1);
             player.sendMessage("Your position on this server is shown on the public BTE Earth map. Use /bteearth hide if you do not want that.");
         }

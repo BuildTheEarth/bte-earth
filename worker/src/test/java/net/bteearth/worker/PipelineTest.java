@@ -100,7 +100,7 @@ class PipelineTest {
     /** Files reachable from the manifest. */
     private static Set<String> published(Path tiles) throws IOException {
         Set<String> out = new TreeSet<>();
-        var uri = java.util.regex.Pattern.compile("\"(?:uri|map|overview)\": ?\"((?:groups|cells|maps|overview)[/.][^\"]+)\"");
+        var uri = java.util.regex.Pattern.compile("\"((?:groups|cells|maps|overview)[/.][^\"]+\\.(?:json|png|bin))\"");
         var tile = java.util.regex.Pattern.compile("\"([0-9a-f]{3})([0-9a-f]{17})\"");
         Deque<String> open = new ArrayDeque<>(List.of("manifest.json"));
         while (!open.isEmpty()) {
@@ -135,8 +135,13 @@ class PipelineTest {
             String answer = client.send(list, HttpResponse.BodyHandlers.ofString()).body();
             assertTrue(answer.contains("{\"name\":\"Builder\",\"skin\":\"ab12\",\"lon\":4.35,\"lat\":50.85,\"height\":70.0}"), answer);
             assertFalse(answer.contains("Elsewhere") || answer.contains(".."), answer);
-            for (String bad : List.of("{", "{}", "[1]", "[{}]", "[null]", player.formatted("a", "", "shifted")))
+            for (String bad : List.of("{", "{}", "1", "[1]", "[{}]", "[null]", "{\"players\":1}", player.formatted("a", "", "shifted")))
                 assertThrows(IOException.class, () -> uploader.sendPlayers(bad), bad);
+            uploader.sendPlayers("[]");
+            assertEquals("{\"players\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
+            // as plugin 0.5 sends it
+            uploader.sendPlayers("{\"consent\":true,\"players\":[" + player.formatted("Builder", "ab12", "shifted") + "]}");
+            assertTrue(client.send(list, HttpResponse.BodyHandlers.ofString()).body().contains("Builder"));
             uploader.sendPlayers("[]");
             assertEquals("{\"players\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
             try (var stranger = new HttpUploader(url, "wrong", new RateLimiter(0))) {
@@ -158,6 +163,16 @@ class PipelineTest {
             }));
             for (var j : jobs) j.get();
             assertEquals(expected(), tileFiles(published(folder.resolve("live"))));
+
+            // maps from before there were pictures for far away get them without converting anything
+            Set<String> whole = published(folder.resolve("live"));
+            sql("update groups set pictures = null");
+            try (LiveConverter c = converter()) {
+                assertFalse(c.convertNext());
+            }
+            Set<String> again = published(folder.resolve("live")); // the overview may be newer
+            for (Set<String> s : List.of(whole, again)) s.removeIf(f -> f.startsWith("overview"));
+            assertEquals(whole, again);
 
             // one new house near a tile corner
             Set<String> before = tileFiles(published(folder.resolve("live")));

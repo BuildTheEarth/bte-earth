@@ -9,6 +9,7 @@ const open = async (options, hash, builds = false, lookup = 0) => {
   const context = await browser.newContext(options);
   if (!builds) await context.route('**/tiles/manifest.json', r => r.fulfill({status: 404}));
   await context.route('**/api/players', r => r.fulfill({json: {players: [{name: 'Kaat', skin: '', lon: 4.3528, lat: 50.8485, height: 60}]}}));
+  await context.route('**/api/showcase', r => r.fulfill({json: {results: [{kind: 'claim', name: 'Town hall', detail: 'Uccle', lon: 4.3375, lat: 50.789, size: 100}]}}));
   if (lookup) await context.route('**/api/place*', async r => { await new Promise(resolve => setTimeout(resolve, lookup)); await r.continue(); });
   const page = await context.newPage();
   page.on('pageerror', e => { throw e; });
@@ -27,6 +28,44 @@ const camera = page => page.evaluate(() => {
   const {camera: c} = window.bteEarth.viewer, p = c.positionCartographic;
   return {lon: p.longitude * 57.29578, lat: p.latitude * 57.29578, height: p.height, heading: c.heading * 57.29578, pitch: c.pitch * 57.29578};
 });
+/** The camera stays out of the ground and walls, but can go wherever there is room. */
+const ground = async () => {
+  const page = await open({viewport: {width: 400, height: 400}}, '#4.3525,50.8450,150,0,-60/', true);
+  await until(page, 'ground: the blocks are there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 60);
+  const solid = () => page.evaluate(() => bteEarth.world.solidAt(bteEarth.viewer.camera.positionCartographic) ?? null);
+  const place = page => page.evaluate(() => { const {camera} = bteEarth.viewer, p = camera.positionCartographic; return {height: p.height, top: bteEarth.world.getHeight(p)}; });
+  const {top} = await place(page);
+  await page.evaluate(h => bteEarth.goTo([4.3525, 50.8450, h, 0, -60], 0), top - 8);
+  await until(page, 'ground: comes up from inside it', async () => { const p = await place(page); return p.height > top + 1 && p.height < top + 3; });
+  await page.evaluate(h => bteEarth.goTo([4.3525, 50.8450, h, 0, -90], 0), top + 60);
+  await page.waitForTimeout(500);
+  await page.mouse.move(200, 250);
+  for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(1500);
+  assert.equal(await solid(), null);
+  console.log('ok: ground: zooming in stops above it');
+  // straight ahead at the height of a person, in three directions, until something is in the way
+  const walked = await page.evaluate(async () => {
+    const {viewer: {camera, scene}, world} = bteEarth, results = [];
+    const frame = () => new Promise(done => { const stop = scene.postRender.addEventListener(() => { stop(); done(); }); });
+    for (let turn = 0; turn < 3; turn++) {
+      const from = camera.positionCartographic;
+      bteEarth.goTo([from.longitude * 180 / Math.PI, from.latitude * 180 / Math.PI, from.height, turn * 120, 0], 0);
+      let inside = 0;
+      for (let i = 0; i < 9; i++) {
+        camera.moveForward(8);
+        await frame();
+        const end = world.solidAt(camera.positionCartographic);
+        if (typeof end === 'number') inside = Math.max(inside, end - camera.positionCartographic.height);
+      }
+      results.push(inside);
+    }
+    return results;
+  });
+  assert.ok(walked.every(depth => depth < 1), `was this many metres inside something: ${walked}`);
+  console.log('ok: ground: walls and hills are in the way');
+};
+
 const marker = page => page.evaluate(() => {
   const {card, viewer} = window.bteEarth, at = viewer.scene.cartesianToCanvasCoordinates(card.position);
   return at && {x: at.x, y: at.y, top: card.coversFrom};
@@ -68,7 +107,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers', exact: true}).tap();
-  assert.equal(await page.getByRole('switch').count(), 6);
+  assert.equal(await page.getByRole('switch').count(), 7);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -77,7 +116,7 @@ const fingers = async () => {
 
 const mouse = async () => {
   const page = await open({viewport: {width: 1000, height: 640}}, '');
-  await until(page, 'computer: opens on the whole planet with places to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
+  await until(page, 'computer: opens on the whole planet with a random build to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
   const layers = page.getByRole('button', {name: 'Layers', exact: true}), roads = page.getByRole('switch', {name: /Roads/});
   await until(page, 'computer: the planet has names of countries', () => page.evaluate(() => bteEarth.names.visible().length > 5));
   await layers.click();
@@ -103,8 +142,8 @@ const mouse = async () => {
   assert.equal(await page.getByRole('combobox').inputValue(), '22');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', {name: 'Uccle'}).click();
-  await until(page, 'computer: a place to explore opens, and the list goes away', async () => (await camera(page)).height < 400 && !await page.locator('#places').isVisible());
+  await page.getByRole('button', {name: 'Random build'}).click();
+  await until(page, 'computer: a random build opens, and the button stays', async () => (await camera(page)).height < 400 && await page.locator('#place').isVisible() && await page.getByRole('button', {name: 'Random build'}).isVisible());
   const button = name => page.locator('#controls').getByRole('button', {name});
   const before = await camera(page);
   await button('Zoom in').click();
@@ -182,7 +221,79 @@ const planet = async () => {
   console.log('ok: planet: the sources can be read');
 };
 
-const jobs = {planet, fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
+/** There is something below every spot, also where a world ends in the middle of a tile. Only says much for a world with missing chunks; AT is a place at its edge. */
+const gaps = async () => {
+  const [lon, lat] = (process.env.AT ?? '4.3525,50.8450').split(',').map(Number);
+  const page = await open({viewport: {width: 400, height: 400}}, `#${lon},${lat},350,0,-90/`, true);
+  await until(page, 'gaps: the blocks are there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 60);
+  const empty = await page.evaluate(([lon, lat]) => {
+    const {viewer, world} = bteEarth, Cartographic = viewer.camera.positionCartographic.constructor, found = [];
+    for (let i = -15; i <= 15; i++) for (let j = -15; j <= 15; j++) {
+      const at = [lon + i * 1e-4, lat + j * 6e-5];
+      if (world.getHeight(Cartographic.fromDegrees(...at)) === undefined) found.push(at.map(v => v.toFixed(4)).join());
+    }
+    return found;
+  }, [lon, lat]);
+  assert.equal(empty.length, 0, `nothing at ${empty.length} of 961 spots, such as ${empty.slice(0, 5).join(' ')}`);
+  console.log('ok: gaps: there is ground wherever nothing was generated');
+};
+
+/** Generated ground can be told apart from real chunks, by switching it off and by selecting it. */
+const generated = async () => {
+  const page = await open({viewport: {width: 700, height: 500}}, '#4.3525,50.8415,300,0,-60/', true), note = page.locator('#place .made');
+  const settled = () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0);
+  /** The textures of the ground on the screen. */
+  const textures = () => page.evaluate(() => {
+    const found = new Set(), look = n => { if (n.gpu) { const r = new Uint8Array(n.gpu.mesh.rects); for (let i = 0; i < r.length; i += 16) found.add(r[i + 12] | r[i + 13] << 8); } n.children?.forEach(look); };
+    for (const c of bteEarth.world.cells.values()) if (c.kind === 'ground') look(c.root);
+    return [...found].sort().join();
+  });
+  await until(page, 'generated: the ground is there', settled, 60);
+  assert.equal(await page.evaluate(() => bteEarth.layers.find(l => l.definition.id === 'generated').enabled), true, 'links from before the switch keep the generated ground');
+  const before = await textures();
+  let plain;
+  await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8415}));
+  await until(page, 'generated: selecting it tells that it is made up', async () => /No build team/.test(await note.textContent({timeout: 100}).catch(() => '')));
+  await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8480}));
+  await page.waitForTimeout(1500);
+  assert.equal(await note.count(), 0, 'real chunks are not called made up');
+  await page.keyboard.press('Escape');
+  const pictures = () => page.evaluate(() => {
+    const all = bteEarth.viewer.imageryLayers;
+    return Array.from({length: all.length}, (_, i) => all.get(i)).filter(l => l.show && l.imageryProvider.style).map(l => l.imageryProvider.style).join();
+  });
+  assert.equal(await pictures(), 'paper');
+  const back = await page.evaluate(() => bteEarth.viewer.camera.positionCartographic.height);
+  await page.evaluate(() => bteEarth.goTo([4.3525, 50.8415, 12e6, 0, -90], 0));
+  await until(page, 'generated: natural colours from space', async () => await pictures() === 'space', 60);
+  await page.evaluate(height => bteEarth.goTo([4.3525, 50.8415, height, 0, -60], 0), back);
+  await until(page, 'generated: a paper map from close by', async () => await pictures() === 'paper' && await settled(), 60);
+  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await page.getByRole('switch', {name: /Generated ground/}).click();
+  assert.match(page.url(), /plain/);
+  await until(page, 'generated: only the shape of the land is left', async () => await settled() && (plain = await textures()) !== before && !plain.includes(','), 60);
+  await page.reload();
+  await page.waitForFunction(() => window.bteEarth);
+  await until(page, 'generated: the link remembers it', async () => await settled() && await textures() === plain, 60);
+};
+
+/** Seen from above, the edges of the screen are as sharp as the middle, at any height. */
+const even = async () => {
+  const page = await open({viewport: {width: 1000, height: 640}}, '#4.352,50.846,900,0,-90/', true);
+  await page.evaluate(() => {
+    bteEarth.quality.adapt = false;
+    bteEarth.world.setDetail(4);
+  });
+  for (const height of [900, 930, 960]) {
+    await page.evaluate(h => bteEarth.goTo([4.352, 50.846, h, 0, -90], 0), height);
+    await until(page, `even: one level of detail from ${height} m`, () => page.evaluate(() => {
+      const levels = new Set([...bteEarth.world.items.values()].filter(({on}) => on.cell.kind === 'build' && on.level < 4).map(({item}) => item.tile.square.level));
+      return bteEarth.world.waiting() === 0 && levels.size === 1;
+    }), 60);
+  }
+};
+
+const jobs = {generated, even, gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {

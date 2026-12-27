@@ -196,8 +196,9 @@ Before opening the map to the public, and now and then after that, make the grou
 Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v1/players`, for the web server or `npm run dev` to show who is online. Give the web server its own `PORT`, because both services use 8080 by default.
 
 - Positions are shown 10 seconds late by default. The plugin holds newer ones back.
-- `/bteearth hide` and `/bteearth show` are for everyone and apply to that server only. Players are told about this once.
-- Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams can turn the layer off with `players.show` in `config.yml`.
+- Players are shown unless they use `/bteearth hide`; `/bteearth show` undoes that. Both are for everyone and apply to that server only. Players are told about this once.
+- Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams can turn the layer off with `players.show` in `config.yml`; it is on in a new configuration.
+- The upload service from 0.3.8 and 0.3.9 only takes players from plugin 0.5. Newer ones take them from every plugin, so update the upload service before the plugins.
 - Positions are only kept in memory and are forgotten 20 seconds after a server goes silent. Names, skins and positions are public while shown; player ids are never sent.
 - The web server downloads skins from Mojang and keeps them in `CACHE_DIR`.
 - The button with the builder's face lists everyone online with their country and its flag, and flies to who is chosen. The country is worked out by the web server from the position, using borders that are right to about a kilometre.
@@ -262,7 +263,7 @@ Every number explains itself in a `# HELP` line. Both Java services also show th
 
 The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an empty throwaway database, because they delete the tables in it.
 
-`check-tiles` reads every tile like the map does and checks its faces and the lists of tiles. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the page. `check-players` tests the players layer against the page with a made-up list. With the live system, fake server and page running, `check-live` raises a tower and times how long the open map takes to show it.
+`check-tiles` reads every tile like the map does and checks its faces and the lists of tiles. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the page with fingers on a phone and with a mouse and keyboard. `check-ui generated` checks that made-up ground can be told apart. `check-search` uses search and place links in the page. `check-players` tests the players layer against the page with a made-up list. With the live system, fake server and page running, `check-live` raises a tower and times how long the open map takes to show it.
 
 ### Load tests
 

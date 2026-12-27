@@ -29,8 +29,8 @@ final class LiveConverter implements AutoCloseable {
     private final Database database;
     private final Archive archive;
     private final Resources resources;
-    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. */
-    private static final String RENDERER_VERSION = "6";
+    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. 7: blended colours from afar. */
+    private static final String RENDERER_VERSION = "7";
 
     private final Path tilesFolder, work;
     private final TileFiles files;
@@ -56,6 +56,7 @@ final class LiveConverter implements AutoCloseable {
         this.pool = Executors.newFixedThreadPool(threads);
         convertOldCells();
         convertOldMeshes();
+        drawOldGroups();
         publishManifest(true); // in case the last run stopped just before this
     }
 
@@ -205,7 +206,7 @@ final class LiveConverter implements AutoCloseable {
     private Made coarse(int world, Key k, Offset offset) throws IOException {
         CellGrid[] parts = new CellGrid[4];
         boolean any = false;
-        for (int i = 0; i < 4; i++) any |= (parts[i] = CellGrid.load(gridFile(world, k.child(i)))) != null;
+        for (int i = 0; i < 4; i++) any |= (parts[i] = CellGrid.load(gridFile(world, k.child(i)), resources.atlas.average)) != null;
         return any ? files.coarse(k, parts, offset) : null;
     }
 
@@ -257,7 +258,7 @@ final class LiveConverter implements AutoCloseable {
                 }
             }
         }
-        Cell cell = files.writeCell(id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k)), offset);
+        Cell cell = files.writeCell(id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k), resources.atlas.average), offset);
         SortedSet<List<Integer>> groups = new TreeSet<>(Comparator.<List<Integer>>comparingInt(List::getFirst).thenComparingInt(List::getLast)); // a fixed order avoids deadlocks
         try (var s = c.prepareStatement("select uri, map, group_x, group_z from cells where id = ?")) {
             Database.set(s, id);
@@ -288,6 +289,11 @@ final class LiveConverter implements AutoCloseable {
                 s.executeUpdate();
             }
         }
+    }
+
+    private static List<String> texts(ResultSet r, int column) throws SQLException {
+        Array values = r.getArray(column);
+        return values == null ? List.of() : List.of((String[]) values.getArray());
     }
 
     private static double[] numbers(ResultSet r, int column) throws SQLException {
@@ -333,6 +339,14 @@ final class LiveConverter implements AutoCloseable {
         if (tiles > 0) System.out.println("Blocks are drawn better now: converting " + tiles + " tiles again");
     }
 
+    /** Groups from before there were pictures for the view from far away. Their cells stay as they are. */
+    private void drawOldGroups() throws SQLException {
+        try (Connection c = database.transaction(); var s = c.createStatement()) {
+            s.executeUpdate("update groups set changed = true where pictures is null");
+            c.commit();
+        }
+    }
+
     private static List<Cell> cells(Connection c, String where, Object... values) throws SQLException {
         List<Cell> cells = new ArrayList<>();
         try (var s = c.prepareStatement("select id, uri, map, lon, lat, origin_x, origin_z, view, footprint, top, lo, hi, frame from cells " + where + " order by id")) {
@@ -349,18 +363,19 @@ final class LiveConverter implements AutoCloseable {
     private void publishManifest(boolean overviewToo) throws SQLException, IOException {
         try (Connection c = database.transaction()) {
             Database.lock(c, "manifest");
-            record Old(int x, int z, String uri) {}
+            record Old(int x, int z, String uri, List<String> pictures) {}
             List<Old> changed = new ArrayList<>();
-            try (var s = c.createStatement(); ResultSet r = s.executeQuery("update groups set changed = false where changed returning x, z, uri")) {
-                while (r.next()) changed.add(new Old(r.getInt(1), r.getInt(2), r.getString(3)));
+            try (var s = c.createStatement(); ResultSet r = s.executeQuery("update groups set changed = false where changed returning x, z, uri, pictures")) {
+                while (r.next()) changed.add(new Old(r.getInt(1), r.getInt(2), r.getString(3), texts(r, 4)));
             }
             for (Old old : changed) {
                 List<Cell> cells = cells(c, "where group_x = ? and group_z = ?", old.x, old.z);
                 Group g = cells.isEmpty() ? null : files.writeGroup(cells);
                 if (old.uri != null && (g == null || !old.uri.equals(g.uri()))) discard(c, old.uri);
-                try (var s = c.prepareStatement(g == null ? "delete from groups where x = ? and z = ?" : "update groups set uri = ?, lon = ?, lat = ?, radius = ? where x = ? and z = ?")) {
+                for (String picture : old.pictures) if (g == null || !g.pictures().contains(picture)) discard(c, picture);
+                try (var s = c.prepareStatement(g == null ? "delete from groups where x = ? and z = ?" : "update groups set uri = ?, lon = ?, lat = ?, radius = ?, pictures = ? where x = ? and z = ?")) {
                     if (g == null) Database.set(s, old.x, old.z);
-                    else Database.set(s, g.uri(), g.lon(), g.lat(), g.radius(), old.x, old.z);
+                    else Database.set(s, g.uri(), g.lon(), g.lat(), g.radius(), g.pictures().toArray(String[]::new), old.x, old.z);
                     s.executeUpdate();
                 }
             }
@@ -384,8 +399,8 @@ final class LiveConverter implements AutoCloseable {
                 }
             }
             List<Group> groups = new ArrayList<>();
-            try (var s = c.createStatement(); ResultSet r = s.executeQuery("select x, z, uri, lon, lat, radius from groups where uri is not null order by x, z")) {
-                while (r.next()) groups.add(new Group(r.getInt(1), r.getInt(2), r.getString(3), r.getDouble(4), r.getDouble(5), r.getDouble(6)));
+            try (var s = c.createStatement(); ResultSet r = s.executeQuery("select x, z, uri, lon, lat, radius, pictures from groups where uri is not null order by x, z")) {
+                while (r.next()) groups.add(new Group(r.getInt(1), r.getInt(2), r.getString(3), r.getDouble(4), r.getDouble(5), r.getDouble(6), texts(r, 7)));
             }
             files.writeManifest(groups, overview);
             c.commit();
@@ -424,7 +439,7 @@ final class LiveConverter implements AutoCloseable {
             List<String> old = new ArrayList<>();
             // Identical tiles share a file, so it goes only when nothing uses it any more.
             try (var s = c.prepareStatement("delete from garbage where since <= now() - ? * interval '1 minute' returning uri, "
-                    + "exists (select 1 from tiles t where t.uri = garbage.uri) or exists (select 1 from cells x where garbage.uri in (x.uri, x.map)) or exists (select 1 from groups g where g.uri = garbage.uri) or exists (select 1 from overview o where o.uri = garbage.uri)")) {
+                    + "exists (select 1 from tiles t where t.uri = garbage.uri) or exists (select 1 from cells x where garbage.uri in (x.uri, x.map)) or exists (select 1 from groups g where g.uri = garbage.uri or garbage.uri = any(g.pictures)) or exists (select 1 from overview o where o.uri = garbage.uri)")) {
                 Database.set(s, minutes);
                 try (ResultSet r = s.executeQuery()) {
                     while (r.next()) if (!r.getBoolean(2)) old.add(r.getString(1));

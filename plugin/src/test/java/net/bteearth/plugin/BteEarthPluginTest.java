@@ -96,6 +96,20 @@ class BteEarthPluginTest {
         player.disconnect();
         assertEquals(0, reporter.due(now + 60_000).size());
         assertNull(player.nextMessage(), "told only once");
+
+        var invited = new PlayerMock(server, "Invited") {
+            @Override
+            public boolean isVisibleByDefault() {
+                return true;
+            }
+        };
+        invited.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(plugin, "told"), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+        invited.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(plugin, "invited"), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+        server.addPlayer(invited);
+        invited.teleport(world.getSpawnLocation());
+        server.getScheduler().performTicks(100);
+        assertTrue(invited.nextMessage().contains("/bteearth hide"), "version 0.5 said something else");
+        assertNull(invited.nextMessage(), "told only once");
         reporter.stop();
     }
 
