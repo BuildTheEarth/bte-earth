@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
 
-const WIDE = 1024, HIGH = 512, out = path.join(import.meta.dirname, '../web/public/clouds.png');
+const WIDE = 2048, HIGH = 1024, out = path.join(import.meta.dirname, '../web/public/clouds.png');
 
 let seed = 20260704;
 const random = () => {
@@ -58,16 +58,16 @@ for (let r = 0; r < HIGH; r++) for (let q = 0; q < WIDE; q++) {
   const lat = Math.PI / 2 - (r + 0.5) / HIGH * Math.PI, degrees = Math.abs(lat) * 180 / Math.PI;
   const [x, y, z] = turned(on((q + 0.5) / WIDE * 2 * Math.PI, lat));
   // wind draws them out from west to east
-  const bend = layers(x * 3 + 7, y * 3, z * 3, 3) - 0.5, wide = layers(x * 2.6 - 4, y * 2.6, z * 5, 3), cloud = 0.45 * wide + 0.55 * layers(x * 6 + bend * 4, y * 6 - bend * 3, z * 12 + bend * 4, 6);
+  const bend = layers(x * 3 + 7, y * 3, z * 3, 3) - 0.5, wide = layers(x * 2.6 - 4, y * 2.6, z * 5, 3), cloud = 0.45 * wide + 0.55 * layers(x * 6 + bend * 4, y * 6 - bend * 3, z * 12 + bend * 4, 8);
   // rain along the equator, clear deserts, weather further on, and hardly any gaps at the poles
   const about = (middle, width) => Math.exp(-(((degrees - middle) / width) ** 2));
   const wet = 0.05 * about(5, 7) - 0.05 * about(24, 9) + 0.04 * about(55, 13) + 0.12 * smooth(72, 86, degrees);
-  pixels[r * (WIDE + 1) + 1 + q] = Math.round(255 * smooth(0.5, 0.66, cloud + wet));
+  pixels[r * (WIDE + 1) + 1 + q] = Math.round(51 * smooth(0.47, 0.7, cloud + wet)) * 5;
 }
 // turned to where Europe, where the map opens, has the fewest clouds
 const row = lat => Math.floor((90 - lat) / 180 * HIGH), column = lon => Math.floor((lon + 180) / 360 * WIDE);
 let best = [Infinity, 0];
-for (let shift = 0; shift < WIDE; shift += 4) {
+for (let shift = 0; shift < WIDE; shift += 8) {
   let sum = 0;
   for (let r = row(62); r < row(35); r++) for (let q = column(-12); q < column(35); q++) sum += pixels[r * (WIDE + 1) + 1 + (q + shift) % WIDE];
   if (sum < best[0]) best = [sum, shift];
