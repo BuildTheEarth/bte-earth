@@ -11,7 +11,7 @@ import {download, FileCache} from './files.ts';
 import {HEAD_BYTES, headNames, headOf, limiter} from './heads.ts';
 import {Land, landName} from './land.ts';
 import {MAX_LEVEL} from './landcover.ts';
-import {MAX_ROAD_LEVEL, packNames, packPlaces, packRoads} from './roads.ts';
+import {MAX_ROAD_LEVEL, packNames, packPlaces, packRoads, packSpots} from './roads.ts';
 import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
 import {boxOfSquare, type Box} from './squares.ts';
 
@@ -175,6 +175,7 @@ export function createApp(folders: Folders) {
     roads: {folder: 'roads-1', deepest: MAX_ROAD_LEVEL, pack: packRoads},
     names: {folder: 'names-1', deepest: MAX_ROAD_LEVEL, pack: packNames},
     places: {folder: 'places-1', deepest: MAX_ROAD_LEVEL, pack: packPlaces},
+    spots: {folder: 'spots-1', deepest: MAX_ROAD_LEVEL, pack: packSpots},
   };
 
   /** Squares that a visitor will ask for when zooming in, the newest last. */
@@ -326,7 +327,7 @@ export function createApp(folders: Folders) {
       await sendFile(req, res, folders.cache, `/${name}`, {'Content-Encoding': 'gzip', 'Cache-Control': MONTH});
       return true;
     }
-    const square = /^\/api\/(borders|roads|names|places)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/.exec(p);
+    const square = /^\/api\/(borders|roads|names|places|spots)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/.exec(p);
     if (square) {
       const {folder, deepest, pack} = MAPS[square[1]], [z, x, y] = square.slice(2).map(Number);
       if (z > deepest || x >= 2 ** z || y >= 2 ** z) return fail(res, 404), true;

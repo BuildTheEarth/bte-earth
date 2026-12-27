@@ -153,21 +153,23 @@ Not tried: a real graphics card or phone. The software renderer needs about as l
 
 ## Borders layer
 
-Countries, regions, provinces and municipalities, on by default. From space only countries show; towns appear from about 45 km. The server takes them from OpenFreeMap's tiles when somebody looks, keeps them for 60 days and sends only the lines (`api/src/borders.ts`). Borders at sea are left out. The source's "disputed" mark is not used, because it also covers undisputed borders such as Belgium and the Netherlands.
+Countries, regions, provinces and municipalities, on by default, as quiet light lines: a full one for countries and dashes for the rest, so that they cannot be taken for roads. Regions fade in below 2,500 km, provinces below 260 km and municipalities below 30 km. The server takes them from OpenFreeMap's tiles when somebody looks, keeps them for 60 days and sends only the lines (`api/src/borders.ts`). Borders at sea are left out. The source's "disputed" mark is not used, because it also covers undisputed borders such as Belgium and the Netherlands.
 
 ## Roads layer
 
-Roads of the whole world with street names and road numbers, in the style of Google Maps, on by default.
+Roads of the whole world with street names and road numbers, on by default. They look like those on Google's satellite view: thin and white, with the ground shining through.
 
 - The server takes them from OpenFreeMap's tiles when somebody looks and keeps them for 60 days: `/api/roads/` has the lines and `/api/names/` the names (`api/src/roads.ts`).
 - The page draws them into a picture for each square of blocks and each map tile of the globe, in the background threads (`roadpaint.ts`), and the block shader paints that on the ground. So they follow every step, and stay in place while the detail changes. Roofs are left out: what stands clearly higher than the lowest block within 4 m counts as one.
-- Yellow for motorways and trunk roads, pale yellow for primary roads, white for the rest; smaller roads appear when coming closer. Widths are typical for the kind of road, because the source has no real ones, so they do not match every built street exactly.
-- Names are written over the map (`names.ts`), along the street, always upright and never over each other. They are not hidden behind buildings. "Rue Neuve - Nieuwstraat" becomes one of the two where both do not fit.
+- All white, with motorways and trunk roads a little warmer. Each kind fades in once the ground is close enough that they do not cover it (`from` in `roadpaint.ts`), and is as dense on blocks as on the globe behind them. Widths are typical for the kind of road, because the source has no real ones, so they do not match every built street exactly.
+- Names are written over the map (`names.ts`), along the street, always upright and never over each other. They are not hidden behind buildings. Of names in two languages, such as "Rue Neuve - Nieuwstraat", the first is shown.
 - With roads on, each square takes up to 1.4 MB more graphics memory (0.35 MB on phones).
 
 ## Place names layer
 
 Countries, regions, cities, towns, villages, suburbs and hamlets, on by default. They share the canvas and the rules of the street names, so nothing overlaps, and win over them (`names.ts`, `/api/places/`). Each kind shows between two heights: a city's name leaves below 1.5 km, where it would cover the builds. Names are in English where OpenStreetMap has one, such as Ghent. When another map tile takes over, a name carries on without a blink.
+
+The same layer shows water, parks, airports, stations, metro stations, sights, hospitals and universities, and mountains, with a small icon (`packSpots` in `api/src/roads.ts`, `/api/spots/`). At most the 4 to 16 most important of each kind per map tile are sent, and no shops or restaurants. At most 60 names are on the screen at once.
 
 ## Phase 3: whole planet, every team
 
