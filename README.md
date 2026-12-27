@@ -263,7 +263,7 @@ Every number explains itself in a `# HELP` line. Both Java services also show th
 
 The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an empty throwaway database, because they delete the tables in it.
 
-`check-tiles` reads every tile like the map does and checks its faces and the lists of tiles. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the page with fingers on a phone and with a mouse and keyboard. `check-search` uses search and place links in the page. `check-players` tests the players layer against the page with a made-up list. With the live system, fake server and page running, `check-live` raises a tower and times how long the open map takes to show it.
+`check-tiles` reads every tile like the map does and checks its faces and the lists of tiles. `check-position` takes tiles back to block coordinates with a separate projection library and checks they land on the block grid. Both expect a direct conversion, not the output of `worker serve`. `check-ui` uses the page with fingers on a phone and with a mouse and keyboard. `check-ui generated` checks that made-up ground can be told apart. `check-search` uses search and place links in the page. `check-players` tests the players layer against the page with a made-up list. With the live system, fake server and page running, `check-live` raises a tower and times how long the open map takes to show it.
 
 ### Load tests
 
