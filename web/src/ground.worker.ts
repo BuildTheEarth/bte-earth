@@ -1,6 +1,7 @@
 // Makes the ground between the builds out of Minecraft blocks, and unpacks the builds. Runs outside the page's main thread.
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
+import {Mosaic, Picture, type Colour} from './far';
 import {FADED} from './generated';
 import {levelQuads, readTile, type Mesh} from './mesh';
 import {roadImage, roadSquare} from './roadpaint';
@@ -11,7 +12,8 @@ export interface Setup {
   names: string;
   columns: number;
   overview: string;
-  groups: string[];
+  /** The file of each group, and its picture from above unless the map was made by an older version. */
+  groups: {uri: string; far?: string}[];
 }
 export type Job = {kind: 'setup'; setup: Setup}
   /** Picture or heights for a map tile of the globe. */
@@ -41,9 +43,9 @@ const SIZE = 256;
 const DEEPEST = 13;
 /** Near the camera, the globe is lowered so that it never shows through the blocks that are drawn on top of it. */
 const SINK = 40, SINK_LEVEL = 12, SMOOTH_LEVEL = 13;
-const CELL = 4096, TILE = 128, MAP = CELL / 8, GROUP = CELL * 32, VIEW = 16;
-/** Up to these levels a cell is one colour, or its small picture. Deeper ones use the exact outline and a large picture. */
-const FAR_LEVEL = 7, MIDDLE_LEVEL = 10;
+const CELL = 4096, TILE = 128, MAP = CELL / 8, GROUP = CELL * 32, VIEW = 16, PART = CELL * 8, OVERVIEW = 128;
+/** Up to these levels, builds come from the picture of the whole planet, of groups, from the small pictures of cells, and from those of parts of groups. Deeper ones use the pictures of cells. */
+const PLANET_LEVEL = 5, GROUP_LEVEL = 7, VIEW_LEVEL = 8, PART_LEVEL = 10;
 
 // ---------------------------------------------------------------- sources
 
@@ -96,8 +98,8 @@ function source(z: number, x: number, y: number, deepest = DEEPEST) {
 
 // ---------------------------------------------------------------- converted worlds
 
-/** Corner on the BTE grid, and what is known about it at the level of detail in use. */
-interface Cell {x: number; z: number; color?: number; filled?: number; map?: string; view?: Uint8Array; footprint?: Uint8Array}
+/** Corner on the BTE grid, and what its group tells about it. */
+interface Cell {x: number; z: number; map: string; view: Uint8Array; footprint: Uint8Array}
 const square = (x: number, z: number, size: number) => `${Math.floor(x / size)},${Math.floor(z / size)}`;
 
 /** Finds cells by position. Worlds may be shifted by any distance, so a cell is listed under every square it touches. */
@@ -112,54 +114,56 @@ class Cells {
     }
   }
 
-  get empty() {
-    return !this.squares.size;
-  }
-
   /** Tests for the cells that touch a square, as they look in tiles of a level of detail. */
   async around(x: number, z: number, size: number, level: number): Promise<{covers: (x: number, z: number) => boolean}[]> {
     const near = new Set<Cell>();
     for (const list of this.squares.values()) for (const c of list) if (c.x < x + size && c.x + CELL > x && c.z < z + size && c.z + CELL > z) near.add(c);
     return Promise.all([...near].map(async ({x: left, z: top, footprint, map}) => {
-      const shape = map ? await shapeOf(map) : undefined, coarser = Math.max(0, level - 3), exact = shape?.[coarser];
+      const shape = await shapeOf(map), coarser = Math.max(0, level - 3), exact = shape?.[coarser];
       return {
         covers(bx: number, bz: number) {
           const dx = bx - left, dz = bz - top;
           if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) return false;
           const i = (dz >> 7) * 32 + (dx >> 7);
-          if (footprint && !(footprint[i >> 3] >> (i & 7) & 1)) return false;
+          if (!(footprint[i >> 3] >> (i & 7) & 1)) return false;
           return !exact || exact[(dz >> 3 + coarser) * (MAP >> coarser) + (dx >> 3 + coarser)] === 1;
         },
       };
     }));
   }
 
-  /** The cell with converted chunks at this block, if any. */
-  at(x: number, z: number): Cell | undefined {
+  /** The cells with converted chunks near this block. */
+  *at(x: number, z: number) {
     for (const c of this.squares.get(square(x, z, CELL)) ?? []) {
       const dx = x - c.x, dz = z - c.z;
       if (dx < 0 || dz < 0 || dx >= CELL || dz >= CELL) continue;
-      if (c.footprint) {
-        const i = Math.floor(dz / TILE) * 32 + Math.floor(dx / TILE);
-        if (c.footprint[i >> 3] >> (i & 7) & 1) return c;
-      } else return c;
+      const i = Math.floor(dz / TILE) * 32 + Math.floor(dx / TILE);
+      if (c.footprint[i >> 3] >> (i & 7) & 1) yield c;
     }
   }
 }
-const NOTHING = new Cells([]);
+/** What a group's file tells: its cells, and the pictures of its parts unless the map was made by an older version. */
+interface Members {cells: Cells; list: Cell[]; parts?: {x: number; z: number; uri: string}[]}
+const NOTHING: Members = {cells: new Cells([]), list: []};
 
-let overview = NOTHING;
+let overview = new Mosaic([]);
 /** Address of each group's file, by its square. */
 let groups = new Map<string, string>();
+/** Address of each group's picture from above. */
+let fars = new Map<string, string>();
 
 const bytes = (base64: string) => Uint8Array.from(atob(base64), s => s.charCodeAt(0));
-const readGroup = remember(100, async uri => {
+const readGroup = remember(100, async (uri): Promise<Members> => {
   const r = await fetch(`/tiles/${uri}`);
   if (r.status === 404) return NOTHING; // replaced long ago; the next redraw uses the new one
   if (!r.ok) throw new Error(`${uri}: ${r.status}`);
-  return new Cells((await r.json()).cells.map((c: {map: string; origin: [number, number]; view: string; footprint: string}) => ({x: c.origin[0], z: c.origin[1], map: c.map, view: bytes(c.view), footprint: bytes(c.footprint)})));
+  const {cells, parts} = await r.json() as {cells: {map: string; origin: [number, number]; view: string; footprint: string}[]; parts?: [number, number, string][]};
+  const list = cells.map(c => ({x: c.origin[0], z: c.origin[1], map: c.map, view: bytes(c.view), footprint: bytes(c.footprint)}));
+  return {cells: new Cells(list), list, parts: parts?.map(([x, z, uri]) => ({x, z, uri}))};
 });
-const topView = remember(48, async uri => new Uint32Array((await pixels(`/tiles/${uri}`)).data.buffer));
+const topView = remember(48, async uri => pixels(`/tiles/${uri}`));
+const partView = remember(24, async uri => pixels(`/tiles/${uri}`));
+const groupView = remember(200, async uri => pixels(`/tiles/${uri}`));
 
 /**
  * Where a cell has blocks: 1 for each pixel of its picture from above, which are smaller than chunks. Worlds end at chunks, in the middle of tiles.
@@ -189,11 +193,17 @@ async function outline(uri: string): Promise<string | null> {
   return String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', shape[0] as BufferSource)));
 }
 
+/** The file has a colour for every cell. They are put together into pictures, because there can be very many. */
 async function readOverview(uri: string) {
-  const data = new DataView(await (await get(`/tiles/${uri}`)).arrayBuffer()), list: Cell[] = [];
-  for (let i = 0; i < data.byteLength; i += 12) if (data.getUint8(i + 11))
-    list.push({x: data.getInt32(i, true), z: data.getInt32(i + 4, true), color: data.getUint32(i + 8, true) | 0xFF000000, filled: data.getUint8(i + 11) / 255});
-  return new Cells(list);
+  const data = new DataView(await (await get(`/tiles/${uri}`)).arrayBuffer()), pictures = new Map<string, Picture>(), size = CELL * OVERVIEW;
+  for (let i = 0; i < data.byteLength; i += 12) if (data.getUint8(i + 11)) {
+    const x = data.getInt32(i, true), z = data.getInt32(i + 4, true), key = square(x, z, size);
+    let p = pictures.get(key);
+    if (!p) pictures.set(key, p = new Picture(Math.floor(x / size) * size, Math.floor(z / size) * size, new Uint8Array(OVERVIEW * OVERVIEW * 4), OVERVIEW, OVERVIEW, CELL));
+    const {data: out} = p.level(0), at = (Math.floor((z - p.z) / CELL) * OVERVIEW + Math.floor((x - p.x) / CELL)) * 4;
+    if (out[at + 3] < data.getUint8(i + 11)) for (let k = 0; k < 4; k++) out[at + k] = data.getUint8(i + 8 + k);
+  }
+  return new Mosaic([...pictures.values()]);
 }
 
 async function hasChunks(lon: number, lat: number): Promise<boolean> {
@@ -205,27 +215,41 @@ async function hasChunks(lon: number, lat: number): Promise<boolean> {
   }
   const near = new Set([-CELL, 0, CELL].flatMap(dx => [-CELL, 0, CELL].map(dz => square(at.x + dx, at.y + dz, GROUP))));
   const found = await Promise.all([...near].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!)));
-  return (await Promise.all(found.map(g => g.around(at.x, at.y, 1, 0)))).flat().some(c => c.covers(at.x, at.y));
+  return (await Promise.all(found.map(g => g.cells.around(at.x, at.y, 1, 0)))).flat().some(c => c.covers(at.x, at.y));
 }
 
-/** The cells that a map tile can show. */
-async function cellsIn(z: number, locate: ReturnType<typeof blockGrid>): Promise<Pick<Cells, 'at' | 'empty'>> {
-  if (z <= FAR_LEVEL) return overview;
-  // look around each point of a grid, at least as far as the next one
-  const at = new Float64Array(2), reach = Math.max(CELL, 40075017 / 2 ** z / GRID), wanted = new Set<string>();
-  if (groups.size) for (let r = 0; r <= GRID; r++) for (let c = 0; c <= GRID; c++) if (locate(r / GRID, c / GRID, at))
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) wanted.add(square(at[0] + dx * reach, at[1] + dz * reach, GROUP));
-  const found = (await Promise.all([...wanted].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!)))).filter(g => !g.empty);
-  if (found.length < 2) return found[0] ?? NOTHING;
-  return {
-    empty: false,
-    at(x, z) {
-      for (const g of found) {
-        const c = g.at(x, z);
-        if (c) return c;
-      }
-    },
+/** The builds that a map tile can show, in the scale that fits it. */
+async function buildsIn(z: number, locate: ReturnType<typeof blockGrid>): Promise<Mosaic> {
+  if (z <= PLANET_LEVEL || z <= GROUP_LEVEL && !fars.size) return overview;
+  /** The squares of this size that the tile touches: looks around each point of a grid, at least as far as the next one. */
+  const touched = (size: number) => {
+    const at = new Float64Array(2), reach = Math.max(CELL, 40075017 / 2 ** z / GRID), out = new Set<string>();
+    for (let r = 0; r <= GRID; r++) for (let c = 0; c <= GRID; c++) if (locate(r / GRID, c / GRID, at))
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) out.add(square(at[0] + dx * reach, at[1] + dz * reach, size));
+    return out;
   };
+  if (!groups.size) return new Mosaic([]);
+  const wanted = [...touched(GROUP)].filter(key => groups.has(key));
+  const picture = (x: number, z: number, {data, width, height}: ImageData, unit: number) => new Picture(x, z, data, width, height, unit);
+  if (z <= GROUP_LEVEL) return new Mosaic(await Promise.all(wanted.filter(key => fars.has(key)).map(async key => {
+    const [x, z] = key.split(',').map(Number);
+    return picture(x * GROUP, z * GROUP, await groupView(fars.get(key)!), 1024);
+  })));
+  const found = await Promise.all(wanted.map(key => readGroup(groups.get(key)!)));
+  if (z > PART_LEVEL) {
+    const at = new Float64Array(2), present = new Set<Cell>();
+    for (let r = 0; r < SIZE; r += 4) for (let c = 0; c < SIZE; c += 4) if (locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at)) for (const g of found) for (const cell of g.cells.at(at[0], at[1])) present.add(cell);
+    return new Mosaic(await Promise.all([...present].map(async c => picture(c.x, c.z, await topView(c.map), CELL / MAP))));
+  }
+  if (z > VIEW_LEVEL && found.every(g => g.parts)) {
+    const near = touched(PART);
+    return new Mosaic(await Promise.all(found.flatMap(g => g.parts!).filter(p => near.has(square(p.x, p.z, PART))).map(async p => picture(p.x, p.z, await partView(p.uri), 64))));
+  }
+  return new Mosaic(found.flatMap(g => g.list).map(c => {
+    const data = new Uint8Array(VIEW * VIEW * 4);
+    for (let i = 0; i < VIEW * VIEW; i++) if (c.view[i * 3]) data.set([c.view[i * 3], c.view[i * 3 + 1], c.view[i * 3 + 2], 255], i * 4);
+    return new Picture(c.x, c.z, data, VIEW, VIEW, CELL / VIEW);
+  }));
 }
 
 // ---------------------------------------------------------------- position
@@ -368,7 +392,9 @@ async function setup(s: Setup) {
   const [colors] = await Promise.all([readOverview(s.overview), texturesUri === s.textures || readTextures(s)]);
   texturesUri = s.textures;
   overview = colors;
-  groups = new Map(s.groups.map(uri => [/groups\/(-?\d+)_(-?\d+)\./.exec(uri)!.slice(1).join(), uri]));
+  const keys = s.groups.map(g => [/groups\/(-?\d+)_(-?\d+)\./.exec(g.uri)!.slice(1).join(), g] as const);
+  groups = new Map(keys.map(([key, g]) => [key, g.uri]));
+  fars = new Map(keys.flatMap(([key, g]) => g.far ? [[key, g.far]] : []));
 }
 
 async function readTextures(s: Setup) {
@@ -465,7 +491,7 @@ async function ground(x0: number, z0: number, level: number, plain: boolean): Pr
   for (let x = x0 - margin - CELL; x <= x0 + size + margin + CELL; x += CELL) for (let y = z0 - margin - CELL; y <= z0 + size + margin + CELL; y += CELL) near.add(square(x, y, GROUP));
   const [found] = await Promise.all([Promise.all([...near].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!))), ...jobs]);
   // only the ones that touch this square, because every column looks through them
-  const cells = (await Promise.all(found.map(g => g.around(x0 - margin, z0 - margin, size + 2 * margin, level)))).flat();
+  const cells = (await Promise.all(found.map(g => g.cells.around(x0 - margin, z0 - margin, size + 2 * margin, level)))).flat();
 
   // lakes and rivers are smooth, although the measured heights are not
   const calm = new Float32Array(h);
@@ -531,42 +557,23 @@ function sample(h: Float32Array, x: number, y: number) {
 
 async function image(z: number, x: number, y: number, plain: boolean): Promise<ImageBitmap> {
   const k = source(z, x, y), average = await textures!.average, locate = blockGrid(z, x, y), at = new Float64Array(2);
-  const [{heights: elevations, cover: covers}, cells] = await Promise.all([land(k.key), cellsIn(z, locate)]);
+  const [{heights: elevations, cover: covers}, builds] = await Promise.all([land(k.key), buildsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
   // seen from space, the planet keeps its colours
   const faded = plain ? 0 : Math.max(0, Math.min(1, (z - 4) / 3));
   const metres = 40075017 / 2 ** z / SIZE * Math.cos(latOf(z, y + 0.5) * Math.PI / 180);
 
-  // top views of the converted worlds in this tile
-  const views = new Map<Cell, Uint32Array>(), present = new Set<Cell>();
-  if (z > MIDDLE_LEVEL && !cells.empty) for (let r = 0; r < SIZE; r += 4) for (let c = 0; c < SIZE; c += 4) if (locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at)) {
-    const cell = cells.at(at[0], at[1]);
-    if (cell) present.add(cell);
-  }
-  await Promise.all([...present].map(async c => views.set(c, await topView(c.map!))));
-  /** Colour of the builds at a block, or 0. */
-  const built = (bx: number, bz: number) => {
-    const cell = cells.at(bx, bz);
-    if (!cell) return 0;
-    if (z > MIDDLE_LEVEL) return views.get(cell)?.[Math.floor((bz - cell.z) / 8) * MAP + Math.floor((bx - cell.x) / 8)] ?? 0;
-    // a cell that is partly built shows as that many of its pixels
-    if (!cell.view) return noise(Math.floor(bx / metres), Math.floor(bz / metres)) < cell.filled! ? cell.color! : 0;
-    const i = (Math.floor((bz - cell.z) / 256) * VIEW + Math.floor((bx - cell.x) / 256)) * 3;
-    const color = cell.view[i + 2] << 16 | cell.view[i + 1] << 8 | cell.view[i];
-    return color && (0xFF000000 | color);
-  };
-
+  const built: Colour = [0, 0, 0, 0];
   for (let r = 0; r < SIZE; r++) {
     const lat = latOf(z, y + (r + 0.5) / SIZE);
     for (let c = 0; c < SIZE; c++) {
       const i = r * SIZE + c, inside = locate((c + 0.5) / SIZE, (r + 0.5) / SIZE, at);
       const wx = inside ? at[0] : (x * SIZE + c) * metres, wz = inside ? at[1] : (y * SIZE + r) * metres;
-      if (inside && !cells.empty) {
-        const color = built(wx, wz);
-        if (color) {
-          out[i] = color;
-          continue;
-        }
+      // a build that covers only a little of a pixel should not vanish, so it counts for more
+      const share = inside && builds.at(wx, wz, metres, built) ? Math.sqrt(built[3]) : 0;
+      if (share > 0.99) {
+        out[i] = 0xFF000000 | built[2] << 16 | built[1] << 8 | built[0];
+        continue;
       }
       const px = k.left + (c + 0.5) * k.scale, py = k.top + (r + 0.5) * k.scale, height = sample(elevations, px, py);
       const cover = known(covers[Math.floor(py) * SIZE + Math.floor(px)], height, lat), wet = cover === WATER, reach = metres;
@@ -584,7 +591,7 @@ async function image(z: number, x: number, y: number, plain: boolean): Promise<I
         const grey = red * 0.3 + green * 0.59 + blue * 0.11, fade = (v: number, i: number) => v + ((grey + (v - grey) * FADED.colour) * (1 - FADED.light) + FADED.grey[i] * FADED.light - v) * faded;
         [red, green, blue] = [fade(red, 0), fade(green, 1), fade(blue, 2)];
       }
-      out[i] = 0xFF000000 | blue << 16 | green << 8 | red;
+      out[i] = 0xFF000000 | blue + (built[2] - blue) * share << 16 | green + (built[1] - green) * share << 8 | red + (built[0] - red) * share;
     }
   }
   // WebGL cannot flip this kind of image while uploading it, so it is stored bottom-up as Cesium expects
