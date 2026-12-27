@@ -73,6 +73,45 @@ The date passed to `fetch-fixtures.mjs` is a Protomaps daily build; old builds a
 
 To convert a real world, pass its folder instead of `data/testworld/world`, and list its resource packs from highest to lowest priority after the output folder, with the Minecraft client last. `--region X,Z` converts a single region file. Minecraft 1.13 and newer are supported.
 
+## Run it with Docker
+
+GitHub builds an image of each service on every push to `main` and puts it in its container registry: `ghcr.io/kyanvde/bte-earth/web`, `/ingest` and `/worker`, for Intel, AMD and ARM machines. `latest` is the newest from `main`; a git tag such as `v1.2.0` also gives `1.2.0`. The images contain nothing from Mojang; the setup below downloads the client onto your server.
+
+While the images are private, sign in first with a [classic personal access token](https://github.com/settings/tokens) that has `read:packages`, as the password:
+
+```bash
+docker login ghcr.io -u YOUR_GITHUB_NAME
+```
+
+Put [compose.yaml](compose.yaml) in a folder on the server, with a file `.env` next to it. Read the [EULA](https://www.minecraft.net/eula) before you accept it there:
+
+```
+DB_PASSWORD=a long random password of letters and digits
+MINECRAFT_EULA=true
+```
+
+Prepare the data once, about 10 minutes, and start:
+
+```bash
+docker compose run --rm setup
+```
+```bash
+docker compose up -d
+```
+```bash
+docker compose exec ingest ingest/bin/ingest set-areas data/areas.geojson
+```
+
+The map is on `127.0.0.1:8080` and the upload service for the plugins on `127.0.0.1:8090` (`WEB_PORT` and `INGEST_PORT` change that). Put a proxy with HTTPS in front of both. This prints the token for a team's server:
+
+```bash
+docker compose exec ingest ingest/bin/ingest add-server NAME
+```
+
+Update with `docker compose pull`, then `docker compose up -d`. Everything is kept in the volumes `data` and `db`. For worlds of several TB, bind the `data` volume to a folder on a large disk that user 1000 may write to.
+
+The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xmx...` changes that.
+
 ## Run the live system
 
 Needs PostgreSQL 16. The upload service and the worker share a database, and both need the archive folder.
