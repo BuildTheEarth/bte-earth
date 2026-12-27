@@ -1,5 +1,6 @@
 import {Color, Credit, CustomHeightmapTerrainProvider, Event, ImageryLayer, Rectangle, WebMercatorTilingScheme, type ImageryProvider, type Viewer} from 'cesium';
 import type {Group, Manifest} from './world';
+import type {Job} from './ground.worker';
 import {pool} from './jobs';
 import {SoftGlobe} from './soft';
 
@@ -11,9 +12,8 @@ export const tilingScheme = new WebMercatorTilingScheme();
 /** Pictures and heights come after the blocks around the camera, unless that is so high up that there are none. */
 let priority = 0;
 /** Work for a tile of the globe; nothing if the threads are busy, and Cesium asks again in the next frame. */
-function draw<K extends 'image' | 'heights'>(kind: K, x: number, y: number, z: number) {
-  if (!pool.room) return undefined;
-  return pool.run({kind, x, y, z, samples: SAMPLES}, x, y, priority);
+function draw<K extends 'image' | 'heights'>(job: Job & {kind: K}, x: number, y: number) {
+  return pool.room ? pool.run<K>(job, x, y, priority) : undefined;
 }
 
 /** Height of the ground in metres at any place on the planet, also where nothing is loaded yet. */
@@ -25,7 +25,7 @@ function createTerrain() {
   const provider = new CustomHeightmapTerrainProvider({
     width: SAMPLES, height: SAMPLES, tilingScheme,
     credit: new Credit('Elevation: Mapzen terrain tiles'),
-    callback: ((x: number, y: number, level: number) => draw('heights', x, y, level)) as CustomHeightmapTerrainProvider.GeometryCallback,
+    callback: ((x: number, y: number, level: number) => draw({kind: 'heights', x, y, z: level, samples: SAMPLES}, x, y)) as CustomHeightmapTerrainProvider.GeometryCallback,
   });
   // No finer data exists; without this Cesium would keep asking for deeper tiles.
   provider.getTileDataAvailable = (_x, _y, level) => level <= MAX_HEIGHT_LEVEL;
@@ -45,10 +45,11 @@ class BlockEarthImagery {
   readonly credit = new Credit('Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021), CC BY 4.0');
   readonly proxy = undefined;
   readonly tileDiscardPolicy = undefined;
+  constructor(private readonly plain: boolean) {}
   getTileCredits() { return []; }
   pickFeatures() { return undefined; }
   requestImage(x: number, y: number, level: number): Promise<ImageBitmap> | undefined {
-    return draw('image', x, y, level);
+    return draw({kind: 'image', x, y, z: level, plain: this.plain}, x, y);
   }
 }
 
@@ -59,7 +60,8 @@ export class Ground {
   private layer?: ImageryLayer;
   readonly soft: SoftGlobe;
 
-  constructor(private readonly viewer: Viewer) {
+  /** @param plain whether to show the shape of the land only, without generated blocks */
+  constructor(private readonly viewer: Viewer, private plain: boolean) {
     this.soft = new SoftGlobe(viewer.scene);
     // map tiles end at 85 degrees; ice covers the rest
     viewer.scene.preRender.addEventListener(() => priority = viewer.camera.positionCartographic.height > 10_000 ? 0 : 3000);
@@ -80,11 +82,21 @@ export class Ground {
     this.shown = now;
     this.textures = manifest.textures.uri;
     this.viewer.terrainProvider = createTerrain();
+    this.paint();
+    return true;
+  }
+
+  showPlain(plain: boolean) {
+    if (plain === this.plain) return;
+    this.plain = plain;
+    if (this.layer) this.paint();
+  }
+
+  private paint() {
     const old = this.layer;
-    this.layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery() as unknown as ImageryProvider);
+    this.layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery(this.plain) as unknown as ImageryProvider);
     this.soft.add(this.layer);
     // the old picture stays below until the new one has had time to load
     if (old) setTimeout(() => this.viewer.imageryLayers.remove(old), 10_000);
-    return true;
   }
 }

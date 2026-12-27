@@ -16,11 +16,14 @@ export interface Setup {
 }
 export type Job = {kind: 'setup'; setup: Setup}
   /** Picture or heights for a map tile of the globe. */
-  | {kind: 'image' | 'heights'; x: number; y: number; z: number; samples: number}
+  | {kind: 'image'; x: number; y: number; z: number; plain: boolean}
+  | {kind: 'heights'; x: number; y: number; z: number; samples: number}
   /** Height of the ground at one place. */
   | {kind: 'height'; lon: number; lat: number}
-  /** Blocks of a square of ground; x and z are block positions. */
-  | {kind: 'ground'; x: number; z: number; level: number}
+  /** Whether a build team has sent chunks of one place. */
+  | {kind: 'chunks'; lon: number; lat: number}
+  /** Blocks of a square of ground; x and z are block positions. Plain ground has the shape of the land, but does not look like Minecraft. */
+  | {kind: 'ground'; x: number; z: number; level: number; plain: boolean}
   /** Roads for a map tile of the globe. */
   | {kind: 'roadImage'; x: number; y: number; z: number; size: number}
   /** Roads for a square of blocks; see roadSquare. */
@@ -31,7 +34,7 @@ export type Job = {kind: 'setup'; setup: Setup}
   | {kind: 'tile'; url: string}
   /** The pictures of a tile's heads. */
   | {kind: 'heads'; url: string};
-export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; outline: string | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh; heads: ArrayBuffer}
+export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; chunks: boolean; ground: GroundTile | null; outline: string | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh; heads: ArrayBuffer}
 export type Reply = {id: number; result?: Results[Job['kind']]; error?: string};
 
 const SIZE = 256;
@@ -202,6 +205,18 @@ async function readOverview(uri: string) {
   return new Mosaic([...pictures.values()]);
 }
 
+async function hasChunks(lon: number, lat: number): Promise<boolean> {
+  let at;
+  try {
+    at = BTE_PROJECTION.fromGeo({lon, lat});
+  } catch {
+    return false;
+  }
+  const near = new Set([-CELL, 0, CELL].flatMap(dx => [-CELL, 0, CELL].map(dz => square(at.x + dx, at.y + dz, GROUP))));
+  const found = await Promise.all([...near].filter(key => groups.has(key)).map(key => readGroup(groups.get(key)!)));
+  return (await Promise.all(found.map(g => g.cells.around(at.x, at.y, 1, 0)))).flat().some(c => c.covers(at.x, at.y));
+}
+
 /** The builds that a map tile can show, in the scale that fits it. */
 async function buildsIn(z: number, locate: ReturnType<typeof blockGrid>): Promise<Mosaic> {
   if (z <= PLANET_LEVEL || z <= GROUP_LEVEL && !fars.size) return overview;
@@ -321,6 +336,8 @@ function makePalette(heat: number) {
     water: block('water_still', waterTint(heat)), mud: block('mud'), mangrove: block('mangrove_leaves', 0x92C648),
   };
 }
+/** What the ground looks like without generated blocks: a model of the land in one colour, and water. */
+let plainLand: Look, plainWater: Look;
 const palettes = new Map<number, ReturnType<typeof makePalette>>();
 
 /** Warmth from 0 (polar) to 1 (tropical), like Minecraft's biome temperature. */
@@ -387,6 +404,8 @@ async function readTextures(s: Setup) {
   let average: Promise<Uint32Array> | undefined;
   textures = {...names, get average() { return average ??= averages(s); }};
   palettes.clear();
+  plainLand = block('white_concrete', 0xF2EEE4);
+  plainWater = block('white_concrete', 0xA9CBEE);
 }
 
 /** Only pictures need these, which come last. */
@@ -435,7 +454,7 @@ async function heightAt(lon: number, lat: number): Promise<number> {
 const mercator = (lat: number) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
 
 /** A square of ground as blocks, with holes where the builds are. */
-async function ground(x0: number, z0: number, level: number): Promise<GroundTile | null> {
+async function ground(x0: number, z0: number, level: number, plain: boolean): Promise<GroundTile | null> {
   const cell = 2 ** level, size = CELLS * cell, z = level > 3 ? DEEPEST - 1 : DEEPEST, scale = 2 ** z * SIZE, margin = 6 * cell;
   // positions on the map: some are exact, the ones between are filled in
   const G = 8, step = (size + 2 * margin) / G, grid = new Float64Array((G + 1) ** 2 * 3);
@@ -515,14 +534,14 @@ async function ground(x0: number, z0: number, level: number): Promise<GroundTile
       raw = coverAt(px + (smooth(x / 9, y / 9) - 0.5) * fine, py + (smooth(y / 9 + 99, x / 9) - 0.5) * fine);
     const metresUp = at(px, py), e = at(px + pixel, py) - metresUp, s = at(px, py + pixel) - metresUp, reach = metres * pixel;
     const cover = known(raw, metresUp, lat), wet = cover === WATER, heat = heatAt(lat, metresUp), p = paletteAt(heat), slope = wet ? 0 : Math.hypot(e, s) / reach;
-    const block = choose(p, cover, heat, metresUp, slope, x, y, grain), tree = cover === TREES && (level > 2 || !gap(x, y)) && slope < 1.6;
+    const block = plain ? wet ? plainWater : plainLand : choose(p, cover, heat, metresUp, slope, x, y, grain), tree = !plain && cover === TREES && (level > 2 || !gap(x, y)) && slope < 1.6;
     const green = block === p.lush || block === p.dry || block === p.podzol;
     // hills are lit from the north-west, in steps so that faces can still be merged
     const light = wet ? 1 : Math.round(Math.max(0.7, Math.min(1.12, 1 + (e + s) / reach * 0.5)) * lights) / lights;
     out.height = surface(metresUp, cover, lon(px), lat);
     out.top = block;
     out.light = light;
-    out.water = block === p.water;
+    out.water = plain ? wet : block === p.water;
     out.side = green && level < 2 ? p.under.grass : block;
     out.below = green && level < 2 ? p.under.dirt : block;
     out.tree = tree ? p.leaves[Math.floor(smooth(x / 40 / grain, y / 40 / grain) * 2.99)] : undefined;
@@ -538,7 +557,7 @@ function sample(h: Float32Array, x: number, y: number) {
   return (h[i] * (1 - a) + h[i + 1] * a) * (1 - b) + (h[i + SIZE] * (1 - a) + h[i + SIZE + 1] * a) * b;
 }
 
-async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
+async function image(z: number, x: number, y: number, plain: boolean): Promise<ImageBitmap> {
   const k = source(z, x, y), average = await textures!.average, locate = blockGrid(z, x, y), at = new Float64Array(2);
   const [{heights: elevations, cover: covers}, builds] = await Promise.all([land(k.key), buildsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
@@ -562,7 +581,7 @@ async function image(z: number, x: number, y: number): Promise<ImageBitmap> {
       // far away, one pixel covers many blocks: use the scale of the picture for the patterns
       const s = Math.max(1, metres / 8), space = metres > 150, bx = Math.floor(wx / s), bz = Math.floor(wz / s);
       const slope = wet || metres > 200 ? 0 : Math.hypot(east, south) / reach;
-      const b = cover === TREES && !gap(bx, bz) ? p.leaves[space ? 0 : Math.floor(smooth(bx / 40, bz / 40) * 2.99)] : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
+      const b = plain ? wet ? plainWater : plainLand : cover === TREES && !gap(bx, bz) ? p.leaves[space ? 0 : Math.floor(smooth(bx / 40, bz / 40) * 2.99)] : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
       // hills are lit from the north-west, stronger from far away so that mountains stand out
       const light = wet ? 1 : Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
       const color = average[b.texture];
@@ -583,9 +602,13 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
       return [null, []];
     }
     case 'height': return [await heightAt(job.lon, job.lat), []];
+    case 'chunks': {
+      await prepared;
+      return [await hasChunks(job.lon, job.lat), []];
+    }
     case 'image': {
       await prepared;
-      const picture = await image(job.z, job.x, job.y);
+      const picture = await image(job.z, job.x, job.y, job.plain);
       return [picture, [picture]];
     }
     case 'heights': {
@@ -594,7 +617,7 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
     }
     case 'ground': {
       await prepared;
-      const result = await ground(job.x, job.z, job.level);
+      const result = await ground(job.x, job.z, job.level, job.plain);
       return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []];
     }
     case 'outline': return [await outline(job.uri), []];
