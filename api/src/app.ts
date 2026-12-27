@@ -8,6 +8,7 @@ import {gzip} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
 import {MAX_BORDER_LEVEL, packBorders} from './borders.ts';
 import {download, FileCache} from './files.ts';
+import {Countries} from './countries.ts';
 import {answerName, Busy, Geocoder} from './geocoder.ts';
 import {HEAD_BYTES, headNames, headOf, limiter} from './heads.ts';
 import {Land, landName} from './land.ts';
@@ -247,14 +248,16 @@ export function createApp(folders: Folders) {
   }
 
   let players = {time: 0, text: '{"players":[]}', packed: undefined as Promise<Buffer> | undefined, skins: new Set<string>()};
-  let asking: Promise<void> | undefined;
+  let asking: Promise<void> | undefined, countries: Countries | undefined;
 
   /** The players online now. However many visitors ask, the upload service is asked at most once per second. */
   async function online() {
     if (folders.players && Date.now() - players.time > 1000) {
       asking ??= download(folders.players).then(data => {
-        const text = Buffer.from(data).toString();
-        players = {time: Date.now(), text, packed: undefined, skins: new Set(JSON.parse(text).players.map((p: {skin: string}) => p.skin))};
+        const list: {skin: string; lon: number; lat: number}[] = JSON.parse(Buffer.from(data).toString()).players;
+        if (list.length) countries ??= new Countries();
+        const text = JSON.stringify({players: list.map(p => ({...p, country: countries!.at(p.lon, p.lat)}))});
+        players = {time: Date.now(), text, packed: undefined, skins: new Set(list.map(p => p.skin))};
       }).finally(() => asking = undefined);
       await asking;
     }
