@@ -15,7 +15,8 @@ class FaceMergerTest {
     @Test
     void mergesAFlatSquareIntoOneQuad() {
         var looks = new FaceMerger.Looks();
-        var merger = new FaceMerger(16, 32, looks);
+        var merger = new FaceMerger();
+        merger.start(16, 32, looks);
         for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) merger.add(16, a, b, looks.id(look(1)));
         var out = new MeshBuffer();
         merger.emit(out);
@@ -26,7 +27,8 @@ class FaceMergerTest {
     @Test
     void keepsBothFacesInTheSamePlace() {
         var looks = new FaceMerger.Looks();
-        var merger = new FaceMerger(16, 32, looks);
+        var merger = new FaceMerger();
+        merger.start(16, 32, looks);
         int dirt = looks.id(new FaceMerger.Look(0, true, 1, 0xFFFFFF, MeshBuffer.OPAQUE, 1, 0, 0, 1)), edge = looks.id(new FaceMerger.Look(0, true, 2, 0x79B352, MeshBuffer.CUTOUT, 1, 0, 0, 1));
         for (int a = 0; a < 16; a++) {
             merger.add(16, a, 3, dirt);
@@ -44,7 +46,8 @@ class FaceMergerTest {
     void coversExactlyTheSameBlocks() {
         var random = new Random(1);
         var looks = new FaceMerger.Looks();
-        var merger = new FaceMerger(16, 32, looks);
+        var merger = new FaceMerger();
+        merger.start(16, 32, looks);
         int[][] expected = new int[16][16];
         for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) {
             int texture = random.nextInt(3);
