@@ -64,6 +64,8 @@ export class LayerPanel {
   constructor(layers: Layer[], private readonly height: () => number, onChange: () => void) {
     document.querySelector('#controls')!.prepend(new Sheet(this.sheet, 'Layers', icon('layers')).button);
 
+    const rows = document.createElement('div');
+    this.sheet.append(rows);
     for (const layer of layers) {
       const row = document.createElement('button'), text = document.createElement('span'), note = document.createElement('small'), knob = document.createElement('i');
       const {name, icon: picture} = layer.definition;
@@ -78,7 +80,7 @@ export class LayerPanel {
         this.refresh();
         onChange();
       };
-      this.sheet.append(row);
+      rows.append(row);
       this.rows.set(layer, {row, note});
     }
     this.refresh();

@@ -1,12 +1,15 @@
-import {Cartesian2, Cartesian3, Cartographic, Color, Credit, IntersectionTests, Math as CesiumMath, Plane, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer} from 'cesium';
+import {Cartesian2, Cartesian3, Cartographic, Color, IntersectionTests, Math as CesiumMath, Plane, ScreenSpaceEventHandler, ScreenSpaceEventType, Viewer} from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import '@fontsource-variable/rubik';
 import './style.css';
 import {above, AreaOutline, findArea, type AreaHint} from './area';
 import {BordersLayer} from './borders';
+import {CloudsLayer} from './clouds';
 import {seconds, setUpControls} from './controls';
+import {setUpCredits} from './credits';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
+import {furthestNorth, limitView} from './limits';
 import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {OnlineList} from './online';
@@ -31,7 +34,7 @@ const viewer = new Viewer('globe', {
   baseLayer: false,
   animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
   navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false,
-  creditContainer: 'credits', msaaSamples: PHONE ? 1 : 4,
+  creditContainer: document.createElement('div'), // credits.ts has them, in our own words msaaSamples: PHONE ? 1 : 4,
 });
 const {scene, camera} = viewer;
 scene.globe.baseColor = Color.fromCssColorString('#2f4f9e'); // while the first pictures load
@@ -47,7 +50,10 @@ const saved = viewPart.split(',').map(Number);
 const activeLayers = layerPart === undefined ? undefined : new Set(layerPart.split('+'));
 
 /** The whole planet; on narrow screens from further away. */
-const planet = () => [10, 38, 13_000_000 * Math.max(1, 0.75 * innerHeight / innerWidth), 0, -90];
+const planet = () => {
+  const height = 13_000_000 * Math.max(1, 0.75 * innerHeight / innerWidth);
+  return [10, Math.min(36, furthestNorth(height)), height, 0, -90];
+};
 
 function goTo(v: number[], duration: number) {
   const options = {
@@ -65,7 +71,8 @@ const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLaye
 const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
 layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
-layers.push(players);
+const clouds = new CloudsLayer(viewer, activeLayers?.has('clouds') ?? true);
+layers.push(players, clouds);
 const outline = new AreaOutline(scene);
 const card = new PlaceCard(scene, world, () => {
   if (!card.place?.area) void outline.show(undefined);
@@ -79,14 +86,14 @@ function saveView() {
   history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
+limitView(viewer, planet()[2] * 1.8);
 goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : planet(), 0);
 
 // a link pasted into the address bar of an open map
 addEventListener('hashchange', () => location.reload());
 
 // --- search and places ---
-viewer.creditDisplay.addStaticCredit(new Credit('Generated test world', true));
-viewer.creditDisplay.addStaticCredit(new Credit('Towns: GeoNames', true));
+setUpCredits(icon('close'));
 let flight = 0;
 /** Flies to where a place of this many metres across fills the view, above the ground there. */
 async function flyAbove(lon: number, lat: number, size: number) {
@@ -282,4 +289,4 @@ if (shared && sharedShown) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, outline, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, outline, clouds, quality, goTo}});
