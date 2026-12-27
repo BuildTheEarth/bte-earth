@@ -18,15 +18,10 @@ import {PHONE, Quality} from './quality';
 import {MapNames, PlaceNamesLayer} from './names';
 import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
+import {setUpExplore} from './explore';
 import {Ground, groundHeight} from './terrain';
 import {MinecraftWorld} from './world';
 
-const PLACES = [
-  {name: 'Brussels centre', view: [4.3525, 50.8435, 330, 0, -32]},
-  {name: 'Uccle', view: [4.3375, 50.7865, 320, 0, -35]},
-  {name: 'Sonian Forest', view: [4.4195, 50.7722, 330, 0, -32]},
-  {name: 'Coastal polder', view: [2.93, 51.1665, 260, 0, -32]},
-];
 const FAR = 1_000_000; // from here on the planet is seen as a whole
 const REFRESH_SECONDS = 15, GROUND_REFRESH_MINUTES = 5;
 
@@ -202,16 +197,6 @@ home.onclick = () => {
 document.querySelector('#clear')!.append(icon('close'));
 document.querySelector('#magnifier')!.append(icon('search'));
 document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent(iconSvg('globe'))}`}));
-for (const place of PLACES) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = place.name;
-  button.onclick = () => {
-    flight++;
-    goTo(place.view, 2.5);
-  };
-  document.querySelector('#places')!.append(button);
-}
 const messages = new Messages();
 setUpControls(viewer, text => messages.say(text), (lon, lat) => {
   card.close();
@@ -231,9 +216,14 @@ const online = new OnlineList(players, name => {
   saveView();
 });
 document.querySelector('#controls [aria-controls=layers]')!.after(online.button);
+const explore = setUpExplore(build => {
+  card.show(build);
+  flyAbove(build.lon, build.lat, build.size);
+});
 const seeHeight = () => {
   const far = camera.positionCartographic.height > FAR;
   document.body.toggleAttribute('data-far', far);
+  if (far) explore();
   scene.globe.maximumScreenSpaceError = far && !PHONE ? 1 : 2; // the whole planet is only a few tiles, so it can be sharp
   panel.refresh();
 };
