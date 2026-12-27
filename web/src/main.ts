@@ -9,6 +9,7 @@ import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
 import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
+import {OnlineList} from './online';
 import {PlayersLayer} from './players';
 import {PHONE, Quality} from './quality';
 import {MapNames, PlaceNamesLayer} from './names';
@@ -210,6 +211,18 @@ setUpControls(viewer, text => messages.say(text), (lon, lat) => {
 });
 const panel = new LayerPanel(layers, () => camera.positionCartographic.height, saveView);
 players.onCount = count => panel.setCount(players, count);
+const online = new OnlineList(players, name => {
+  flight++;
+  card.close();
+  players.visit(name);
+}, () => {
+  players.enabled = true;
+  void players.update();
+  panel.refresh();
+  online.refresh();
+  saveView();
+});
+document.querySelector('#controls [aria-controls=layers]')!.after(online.button);
 const seeHeight = () => {
   const far = camera.positionCartographic.height > FAR;
   document.body.toggleAttribute('data-far', far);

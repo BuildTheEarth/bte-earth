@@ -136,7 +136,7 @@ export function setUpSearch({choose, players, near}: Options) {
         li.append(text);
       } else {
         text.append(...old ? [r.name ?? ''] : marked(r.name ?? `${r.lat}, ${r.lon}`, typed), detail);
-        detail.textContent = r.kind === 'claim' ? ['Claim', r.detail].filter(Boolean).join(' in ') : r.kind === 'player' ? 'Online now' : r.name ? r.type ? [r.type, r.detail].filter(Boolean).join(' · ') : r.detail ?? '' : 'Go to these coordinates';
+        detail.textContent = r.kind === 'claim' ? ['Claim', r.detail].filter(Boolean).join(' in ') : r.kind === 'player' ? ['Online now', r.detail].filter(Boolean).join(' · ') : r.name ? r.type ? [r.type, r.detail].filter(Boolean).join(' · ') : r.detail ?? '' : 'Go to these coordinates';
         li.append(sign(old ? 'clock' : looks(r)), text);
       }
       li.onpointerdown = event => event.preventDefault(); // keeps the list open until the click

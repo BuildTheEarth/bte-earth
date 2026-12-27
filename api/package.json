@@ -5,14 +5,16 @@
   "scripts": {
     "start": "node src/server.ts",
     "overview": "node src/build-overview.ts",
-    "places": "node src/build-places.ts", "prepare-ground": "node src/prepare.ts",
+    "places": "node src/build-places.ts",
+    "prepare-ground": "node src/prepare.ts",
     "test": "node --test",
     "check": "tsc --noEmit"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",
     "geotiff": "^3.0.5",
-    "pbf": "^5.2.1"
+    "pbf": "^5.2.1",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

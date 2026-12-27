@@ -22,20 +22,47 @@ export class Messages {
   }
 }
 
+/** A sheet beside the view buttons, with the button that opens it. Only one is open at a time. */
+export class Sheet {
+  private static current?: Sheet;
+  readonly button = document.createElement('button');
+
+  constructor(private readonly sheet: HTMLElement, label: string, picture: Element, private readonly onOpen = () => {}) {
+    const {button} = this;
+    button.type = 'button';
+    button.ariaLabel = button.title = label;
+    button.setAttribute('aria-controls', sheet.id);
+    button.append(picture);
+    button.onclick = () => this.open(sheet.hidden);
+    // choosing something on the map puts the sheet away
+    addEventListener('pointerdown', event => {
+      if (!sheet.hidden && !(event.target as Element).closest(`#${sheet.id}, #controls`)) this.open(false);
+    });
+    addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || sheet.hidden) return;
+      event.stopImmediatePropagation(); // the place card stays open
+      this.open(false);
+      button.focus();
+    }, {capture: true});
+    this.open(false);
+  }
+
+  open(show: boolean) {
+    if (show && Sheet.current !== this) Sheet.current?.open(false);
+    if (show) Sheet.current = this;
+    this.sheet.hidden = !show;
+    this.button.ariaExpanded = String(show);
+    if (show) this.onOpen();
+  }
+}
+
 /** The button and sheet that switch layers on and off. */
 export class LayerPanel {
   private readonly sheet = document.querySelector<HTMLElement>('#layers')!;
-  private readonly button: HTMLButtonElement;
   private readonly rows = new Map<Layer, {row: HTMLButtonElement; note: HTMLElement; count?: number}>();
 
   constructor(layers: Layer[], private readonly height: () => number, onChange: () => void) {
-    const button = this.button = document.createElement('button');
-    button.type = 'button';
-    button.ariaLabel = button.title = 'Layers';
-    button.setAttribute('aria-controls', 'layers');
-    button.append(icon('layers'));
-    button.onclick = () => this.open(this.sheet.hidden);
-    document.querySelector('#controls')!.prepend(button);
+    document.querySelector('#controls')!.prepend(new Sheet(this.sheet, 'Layers', icon('layers')).button);
 
     for (const layer of layers) {
       const row = document.createElement('button'), text = document.createElement('span'), note = document.createElement('small'), knob = document.createElement('i');
@@ -54,23 +81,7 @@ export class LayerPanel {
       this.sheet.append(row);
       this.rows.set(layer, {row, note});
     }
-    // choosing something on the map puts the sheet away
-    addEventListener('pointerdown', event => {
-      if (!this.sheet.hidden && !(event.target as Element).closest('#layers, #controls')) this.open(false);
-    });
-    addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || this.sheet.hidden) return;
-      event.stopImmediatePropagation(); // the place card stays open
-      this.open(false);
-      button.focus();
-    }, {capture: true});
-    this.open(false);
     this.refresh();
-  }
-
-  private open(show: boolean) {
-    this.sheet.hidden = !show;
-    this.button.ariaExpanded = String(show);
   }
 
   refresh() {

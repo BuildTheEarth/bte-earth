@@ -1,9 +1,10 @@
 import {Billboard, BillboardCollection, Cartesian2, Cartesian3, Color, DistanceDisplayCondition, HorizontalOrigin, Label, LabelCollection, LabelStyle, NearFarScalar, VerticalOrigin, type Viewer} from 'cesium';
 import {behindPlanet} from './horizon';
+import {countryName} from './online';
 import type {Layer} from './layers';
 
-interface Player {name: string; skin: string; lon: number; lat: number; height: number}
-interface Marker {face: Billboard; label: Label; skin: string; from: Cartesian3; to: Cartesian3; start: number; lon: number; lat: number; height: number}
+interface Player {name: string; skin: string; lon: number; lat: number; height: number; country?: string}
+interface Marker {face: Billboard; label: Label; skin: string; from: Cartesian3; to: Cartesian3; start: number; lon: number; lat: number; height: number; country?: string}
 
 const POLL_MS = 3000, FORGET_MS = 20_000, JUMP_METRES = 200, HEAD = 2.6, FACE_PIXELS = 32, BORDER = 3;
 
@@ -32,6 +33,10 @@ export class PlayersLayer implements Layer {
   readonly definition = {id: 'players', name: 'Players', icon: 'players', hint: 'Who is building right now', defaultOn: true} as const;
   /** Called with the number of players, or undefined while that is unknown. */
   onCount: (count: number | undefined) => void = () => {};
+  /** Called when anything about the players may have changed. */
+  onList = () => {};
+  /** Whether the server told who is online. */
+  known = false;
   readonly markers = new Map<string, Marker>();
   private readonly faces: BillboardCollection;
   private readonly labels: LabelCollection;
@@ -63,7 +68,9 @@ export class PlayersLayer implements Layer {
       const {players}: {players: Player[]} = await response.json();
       if (!this.enabled) return;
       this.lastAnswer = Date.now();
+      this.known = true;
       this.show(players);
+      this.onList();
       this.onCount(players.length);
     } catch (error) {
       // old positions would be misleading
@@ -75,8 +82,10 @@ export class PlayersLayer implements Layer {
   }
 
   private clear() {
+    this.known = false;
     this.show([]);
     this.onCount(undefined);
+    this.onList();
   }
 
   private show(players: Player[]) {
@@ -104,7 +113,7 @@ export class PlayersLayer implements Layer {
         this.markers.set(p.name, m);
       }
       m.from = Cartesian3.distance(m.to, to) > JUMP_METRES ? to : Cartesian3.clone(m.face.position);
-      Object.assign(m, {to, start: now, lon: p.lon, lat: p.lat, height: p.height});
+      Object.assign(m, {to, start: now, lon: p.lon, lat: p.lat, height: p.height, country: p.country});
       if (m.skin !== p.skin) {
         m.skin = p.skin;
         const marker = m;
@@ -129,6 +138,15 @@ export class PlayersLayer implements Layer {
     return face;
   }
 
+  /** Draws a face without its edge, as soon as the skin is there. */
+  async drawFace(skin: string, on: HTMLCanvasElement, wanted: () => boolean) {
+    const draw = (face: HTMLCanvasElement) => {
+      if (wanted()) on.getContext('2d')!.drawImage(face, BORDER, BORDER, FACE_PIXELS, FACE_PIXELS, 0, 0, on.width, on.height);
+    };
+    draw(this.plain);
+    if (skin) draw(await this.face(skin));
+  }
+
   private move() {
     if (!this.enabled || !this.markers.size) return;
     const now = performance.now(), camera = this.viewer.camera.positionWC;
@@ -140,11 +158,11 @@ export class PlayersLayer implements Layer {
   }
 
   /** Those whose name starts with a text, or has it somewhere. */
-  find(text: string): {kind: 'player'; name: string; lon: number; lat: number; size: number}[] {
+  find(text: string): {kind: 'player'; name: string; detail?: string; lon: number; lat: number; size: number}[] {
     const wanted = text.toLowerCase();
     if (wanted.length < 2) return [];
-    return [...this.markers].map(([name, m]) => ({name, at: name.toLowerCase().indexOf(wanted), lon: m.lon, lat: m.lat})).filter(p => p.at >= 0)
-      .sort((a, b) => Math.min(a.at, 1) - Math.min(b.at, 1) || a.name.localeCompare(b.name)).map(({name, lon, lat}) => ({kind: 'player', name, lon, lat, size: 100}));
+    return [...this.markers].map(([name, m]) => ({name, detail: m.country && countryName(m.country), at: name.toLowerCase().indexOf(wanted), lon: m.lon, lat: m.lat})).filter(p => p.at >= 0)
+      .sort((a, b) => Math.min(a.at, 1) - Math.min(b.at, 1) || a.name.localeCompare(b.name)).map(({name, detail, lon, lat}) => ({kind: 'player', name, detail, lon, lat, size: 100}));
   }
 
   /** Flies to the player whose marker was clicked. Returns false if it was something else. */
