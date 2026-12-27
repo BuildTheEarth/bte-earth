@@ -75,7 +75,7 @@ To convert a real world, pass its folder instead of `data/testworld/world`, and 
 
 ## Run it with Docker
 
-GitHub builds an image of each service on every push to `main` and puts it in its container registry: `ghcr.io/kyanvde/bte-earth/web`, `/ingest` and `/worker`, for Intel, AMD and ARM machines. `latest` is the newest from `main`; a git tag such as `v1.2.0` also gives `1.2.0`. The images contain nothing from Mojang; the setup below downloads the client onto your server.
+GitHub builds an image of each service on every push to `main` and puts it in its container registry: `ghcr.io/kyanvde/bte-earth/web`, `/ingest` and `/worker`, for Intel, AMD and ARM machines. All three get the same version number, such as `0.1.0`; `latest` is the newest. The images contain nothing from Mojang; the setup below downloads the client onto your server.
 
 While the images are private, sign in first with a [classic personal access token](https://github.com/settings/tokens) that has `read:packages`, as the password:
 
@@ -88,9 +88,10 @@ Put [compose.yaml](compose.yaml) in a folder on the server, with a file `.env` n
 ```
 DB_PASSWORD=a long random password of letters and digits
 MINECRAFT_EULA=true
+VERSION=0.1.0
 ```
 
-Prepare the data once, about 10 minutes, and start:
+`VERSION` is the version to run; without it you get `latest`. Prepare the data once, about 10 minutes, and start:
 
 ```bash
 docker compose run --rm setup
@@ -108,9 +109,19 @@ The map is on `127.0.0.1:8080` and the upload service for the plugins on `127.0.
 docker compose exec ingest ingest/bin/ingest add-server NAME
 ```
 
-Update with `docker compose pull`, then `docker compose up -d`. Everything is kept in the volumes `data` and `db`. For worlds of several TB, bind the `data` volume to a folder on a large disk that user 1000 may write to.
+Update by raising `VERSION`, then `docker compose pull` and `docker compose up -d`. Everything is kept in the volumes `data` and `db`. For worlds of several TB, bind the `data` volume to a folder on a large disk that user 1000 may write to.
 
 The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xmx...` changes that.
+
+### Versions
+
+| Number | Goes up for | How |
+| --- | --- | --- |
+| **0**.1.0 | A change that needs work by hand on the server | `RELEASE` in the workflow |
+| 0.**1**.0 | A new feature | `RELEASE` in the workflow |
+| 0.1.**0** | Everything else | by itself, with every push to `main` |
+
+`RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a tag in this repository. The plugin has its own version, in `plugin.yml`.
 
 ## Run the live system
 

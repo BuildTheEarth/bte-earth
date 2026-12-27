@@ -1,25 +1,45 @@
-# Builds the three images and puts them in the GitHub container registry:
-# "latest" from main, and the version number from a tag such as v1.2.0.
+# Builds the three images and puts them in the GitHub container registry.
+# Every push to main gets the next version, the same for all three; see "Versions" in README.md.
 name: Images
 on:
   push:
     branches: [main]
-    tags: ['v*']
     paths-ignore: ['**.md']
   workflow_dispatch:
 
+# Raised by hand
+env:
+  RELEASE: "0.1"
+
 permissions:
   contents: read
-  packages: write
 
+# One at a time, so two pushes never get the same version
 concurrency:
-  group: images-${{ github.ref }}
-  cancel-in-progress: true
+  group: images
 
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # include the tags of earlier versions
+      - id: version
+        run: |
+          last_patch=$(git tag --list "v$RELEASE.*" | sed 's/.*\.//' | sort -n | tail -1)
+          echo "number=$RELEASE.$((${last_patch:--1} + 1))" >> "$GITHUB_OUTPUT"
+
   images:
+    needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     strategy:
       matrix:
         service: [web, ingest, worker]
@@ -36,9 +56,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}/${{ matrix.service }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=sha
+            type=raw,value=${{ needs.version.outputs.number }},priority=1000
+            type=raw,value=latest
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -49,3 +68,15 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # Only when all three images exist. If one failed, the next push uses the number again.
+  tag:
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: v${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: git tag "$TAG" && git push origin "$TAG"

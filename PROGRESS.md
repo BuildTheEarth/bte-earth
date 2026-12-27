@@ -176,7 +176,7 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 
 ## Container images
 
-`.github/workflows/images.yml` builds `web`, `ingest` and `worker` from one `Dockerfile` and pushes them to ghcr.io. `.dockerignore` lists what may get in, so `data/` with Mojang's files never can. Tested from images: setup, upload of the test world, conversion, and the map in a browser. The monitor is in the `ingest` image but not in `compose.yaml`, because it belongs on another machine.
+`.github/workflows/images.yml` builds `web`, `ingest` and `worker` from one `Dockerfile` and pushes them to ghcr.io, all three with the same version number. `.dockerignore` lists what may get in, so `data/` with Mojang's files never can. Tested from images: setup, upload of the test world, conversion, and the map in a browser. The monitor is in the `ingest` image but not in `compose.yaml`, because it belongs on another machine.
 
 ## Known limits
 
