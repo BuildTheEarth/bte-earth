@@ -1,4 +1,4 @@
-// Makes the list of towns that visitors can search. Run once, or again for newer data: node src/build-places.ts [CACHE_FOLDER]
+// Makes the list of towns, regions and countries that visitors can search. Run once, or again for newer data: node src/build-places.ts [CACHE_FOLDER]
 import fs from 'node:fs';
 import path from 'node:path';
 import {gzipSync, inflateRawSync} from 'node:zlib';
@@ -22,25 +22,48 @@ function unzip(zip: Buffer): Buffer {
   return inflateRawSync(zip.subarray(start, start + size));
 }
 
-const [zip, regionFile] = await Promise.all([download('cities1000.zip'), download('admin1CodesASCII.txt')]);
+const [zip, regionFile, countryFile] = await Promise.all([download('cities1000.zip'), download('admin1CodesASCII.txt'), download('countryInfo.txt')]);
 const regions = new Map(regionFile.toString().split('\n').map(l => l.split('\t')).map(f => [f[0], f[1]]));
 const countries = new Intl.DisplayNames('en', {type: 'region'});
 const rows = unzip(zip).toString().split('\n').filter(Boolean).map(l => l.split('\t'));
-const lines = rows.filter(f => f[7] !== 'PPLX') // parts of a town, which often repeat its name
-  .sort((a, b) => Number(b[14]) - Number(a[14]))
+const countryName = (code: string, names = countries) => {
+  try {
+    return names.of(code) ?? code;
+  } catch {
+    return code; // not a region code
+  }
+};
+interface Entry {people: number; line: string}
+const entries: Entry[] = rows.filter(f => f[7] !== 'PPLX') // parts of a town, which often repeat its name
   .map(f => {
     // codes of airports and stations are left out: "MUN" is not Munich
     const [, name, ascii, others, lat, lon] = f, region = regions.get(`${f[8]}.${f[10]}`) ?? '';
-    let country = f[8];
-    try {
-      country = countries.of(f[8]) ?? f[8];
-    } catch {
-      // not a region code
-    }
-    const detail = [region === name ? '' : region, country].filter(Boolean).join(', ');
-    return [name, detail, lon, lat, f[14], searchText([name, ascii], others.split(',').filter(n => !/^[A-Z]{3,4}$/.test(n)), `${detail} ${f[8]}`)].join('\t');
+    const detail = [region === name ? '' : region, countryName(f[8])].filter(Boolean).join(', ');
+    return {people: Number(f[14]), line: [name, detail, lon, lat, f[14], 'T', searchText([name, ascii], others.split(',').filter(n => !/^[A-Z]{3,4}$/.test(n)), `${detail} ${f[8]}`)].join('\t')};
   });
+
+/** Countries and regions come without a position, so it is worked out from their towns; the map looks up the real outline when one is chosen. */
+function areaEntry(code: 'C' | 'R', towns: string[][], names: string[], others: string[], detail: string, extra: string, people?: number): Entry {
+  const total = towns.reduce((n, f) => n + Number(f[14]) + 1, 0), mean = (i: number) => towns.reduce((n, f) => n + Number(f[i]) * (Number(f[14]) + 1), 0) / total;
+  const spread = (i: number) => {
+    const all = towns.map(f => Number(f[i])).sort((a, b) => a - b);
+    return all[Math.floor(all.length * 0.97)] - all[Math.floor(all.length * 0.03)];
+  };
+  const lat = mean(4), size = Math.round(Math.min(5_000_000, Math.max(20_000, 111_000 * Math.max(spread(4), spread(5) * Math.cos(lat * Math.PI / 180)))));
+  return {people: people ?? total, line: [names[0], detail, mean(5).toFixed(4), lat.toFixed(4), size, code, searchText(names, others, `${detail} ${extra}`)].join('\t')};
+}
+const languages = ['nl', 'fr', 'de', 'es', 'it', 'pt', 'pl', 'cs', 'da', 'sv', 'nb', 'fi', 'hu', 'ro', 'tr', 'el', 'ru', 'uk', 'ar', 'he', 'fa', 'hi', 'zh', 'ja', 'ko', 'vi', 'id'].map(l => new Intl.DisplayNames(l, {type: 'region'}));
+const byCountry = Map.groupBy(rows, f => f[8]), byRegion = Map.groupBy(rows, f => `${f[8]}.${f[10]}`);
+for (const f of countryFile.toString().split('\n').filter(l => l && l[0] !== '#').map(l => l.split('\t'))) {
+  const towns = byCountry.get(f[0]);
+  if (towns) entries.push(areaEntry('C', towns, [countryName(f[0]), f[4]], languages.map(l => countryName(f[0], l)), '', f[0], Number(f[7])));
+}
+for (const [code, name] of regions) {
+  const towns = byRegion.get(code);
+  if (towns && name) entries.push(areaEntry('R', towns, [name, name.replace(/ (Region|Province|Oblast|County|State)$/i, '')], [], countryName(code.split('.')[0]), code.split('.')[0]));
+}
+const lines = entries.sort((a, b) => b.people - a.people).map(e => e.line);
 fs.mkdirSync(path.dirname(out), {recursive: true});
 fs.writeFileSync(`${out}.tmp`, gzipSync(lines.join('\n')));
 fs.renameSync(`${out}.tmp`, out);
-console.log(`${out}: ${lines.length} towns, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);
+console.log(`${out}: ${lines.length} towns, regions and countries, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB`);

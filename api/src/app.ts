@@ -8,6 +8,7 @@ import {gzip} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
 import {MAX_BORDER_LEVEL, packBorders} from './borders.ts';
 import {download, FileCache} from './files.ts';
+import {answerName, Busy, Geocoder} from './geocoder.ts';
 import {HEAD_BYTES, headNames, headOf, limiter} from './heads.ts';
 import {Land, landName} from './land.ts';
 import {MAX_LEVEL} from './landcover.ts';
@@ -142,6 +143,8 @@ export interface Folders {
   players?: string;
   /** Team areas made by tools/build-areas.mjs; optional. */
   areas?: string;
+  /** The search for streets, addresses and outlines; without it, only our own lists are searched. */
+  geocoder?: Geocoder;
 }
 
 /** Everything the map page asks for, apart from the page itself. Calls next() for other addresses. */
@@ -353,6 +356,33 @@ export function createApp(folders: Folders) {
       const query = (url.searchParams.get('q') ?? '').slice(0, 100);
       const results = search(places(path.join(folders.cache, 'places.gz')), (await claimDetails())?.index, query);
       await sendJson(req, res, JSON.stringify({results}), 'public, max-age=3600');
+      return true;
+    }
+    if ((p === '/api/find' || p === '/api/area' || p.startsWith('/api/area/')) && folders.geocoder) {
+      const {geocoder} = folders, text = (name: string) => (url.searchParams.get(name) ?? '').trim().slice(0, 150), place = (name: string, limit: number) => Math.max(-limit, Math.min(limit, parseFloat(url.searchParams.get(name) ?? '')));
+      const json = (value: unknown) => Buffer.from(JSON.stringify(value)), [lon, lat] = [place('lon', 180), place('lat', 85)], here = Number.isFinite(lon) && Number.isFinite(lat);
+      let name: string, make: () => Promise<Uint8Array>;
+      if (p === '/api/find') {
+        const query = text('q').toLowerCase().replace(/\s+/g, ' ');
+        if (!query) return fail(res, 400), true;
+        // the same for everyone who looks at the same region
+        const near: [number, number] | undefined = here ? [Math.round(lon), Math.round(lat)] : undefined;
+        name = `found-1/${answerName(query, ...near ?? [])}.json`;
+        make = async () => json({results: await geocoder.find(query, near)});
+      } else {
+        const osm = /^\/api\/area\/([RWN]\d{1,12})$/.exec(p)?.[1], [title, detail] = [text('name'), text('detail')];
+        if (!osm && !(p === '/api/area' && title && here)) return fail(res, 400), true;
+        const size = Math.max(0, Math.min(5e6, parseFloat(url.searchParams.get('size') ?? '') || 0));
+        name = `areas-1/${osm ?? answerName(title, detail, lon, lat, size)}.json`;
+        make = async () => json({area: osm ? await geocoder.area(osm) : await geocoder.areaNamed(title, detail, lon, lat, size)});
+      }
+      try {
+        await sendFile(req, res, folders.cache, `/${await cached(name, 60 * 24, make)}`, {'Cache-Control': DAY});
+      } catch (error) {
+        if (!(error instanceof Busy)) throw error;
+        res.setHeader('Retry-After', '5');
+        fail(res, 503);
+      }
       return true;
     }
     if (p === '/api/place') {

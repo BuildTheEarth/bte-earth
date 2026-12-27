@@ -3,7 +3,17 @@ import {behindPlanet} from './horizon';
 import {icon} from './icons';
 import type {MinecraftWorld} from './world';
 
-export interface Place {lon: number; lat: number; height?: number; name?: string; detail?: string}
+export interface Place {
+  lon: number;
+  lat: number;
+  height?: number;
+  name?: string;
+  detail?: string;
+  type?: string;
+  /** The id of a selected area in OpenStreetMap. It has an outline instead of a marker. */
+  osm?: string;
+  area?: boolean;
+}
 interface Answer {team: {name: string; address: string; version: string} | null; claim: {name: string; finished: boolean} | null}
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -59,7 +69,7 @@ export class PlaceCard {
         const p = this.place, at = Cartographic.fromDegrees(p.lon, p.lat), ground = world.getHeight(at) ?? scene.globe.getHeight(at);
         this.marker.position = Cartesian3.fromDegrees(p.lon, p.lat, ground ?? 0);
       }
-      this.marker.show = !behindPlanet(scene.camera.positionWC, this.marker.position);
+      this.marker.show = !this.place.area && !behindPlanet(scene.camera.positionWC, this.marker.position);
     });
     addEventListener('keydown', event => {
       if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) this.close();
@@ -133,7 +143,7 @@ export class PlaceCard {
     close.ariaLabel = 'Close';
     close.append(icon('close'));
     close.onclick = () => this.close();
-    header.append(title, element('p', place.detail ?? `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`));
+    header.append(title, element('p', [place.type, place.detail].filter(Boolean).join(' · ') || `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`));
     const team = element('div', '', 'team');
     team.ariaLive = 'polite';
     team.append(element('p', 'Looking up the build team'));

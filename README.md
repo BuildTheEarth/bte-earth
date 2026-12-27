@@ -203,7 +203,10 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 
 ### Search and place links
 
-- Search finds towns, claims by name, and coordinates, including a pasted `/tpll` command. Towns need the `places.gz` made by `npm run places` in `CACHE_DIR`.
+- While typing, search suggests towns, regions, countries, claims by name, players and coordinates, including a pasted `/tpll` command. Towns, regions and countries need the `places.gz` made by `npm run places` in `CACHE_DIR`. A file made before regions were added keeps working; make it again to get them.
+- "Search everywhere" also finds streets, addresses and buildings, and a selected country, region or town gets its outline. Both come from [Nominatim](https://nominatim.org), OpenStreetMap's search: what visitors look for this way is sent to it by our server, without their address. The free service allows [one question per second](https://operations.osmfoundation.org/policies/nominatim/), so questions queue and answers are kept for 60 days in `CACHE_DIR`.
+- Nominatim asks for a `GEOCODER_AGENT` that says who you are, such as `my-map/1.0 (admin@example.org)`. Set it before the map is public. `GEOCODER_URL` points to another server, for example your own; empty turns this part off.
+- Recent searches are kept in the visitor's browser only.
 - Clicking the map shows the claim there, a `/tpll` command, and the build team with its server address. The team needs `AREAS_FILE` for the web server, such as `data/areas.geojson`. It is the same file given to `ingest set-areas`, so replace both together.
 - Claims, team names and addresses come from the BTE API and are refreshed every 1 to 6 hours. If the API is down, the last copy is used.
 - Each process of the web server uses about 650 MB of memory, mostly for borders and town names.
