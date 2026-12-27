@@ -7,6 +7,7 @@ import {BordersLayer} from './borders';
 import {CloudsLayer} from './clouds';
 import {seconds, setUpControls} from './controls';
 import {setUpCredits} from './credits';
+import {GeneratedGround, PLAIN} from './generated';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
 import {furthestNorth, keepOutOfGround, limitView} from './limits';
@@ -61,13 +62,17 @@ function goTo(v: number[], duration: number) {
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
 const world = new MinecraftWorld(scene);
+const generated = new GeneratedGround(plain => {
+  world.showPlain(plain);
+  ground.showPlain(plain);
+}, !activeLayers?.has(PLAIN));
 const names = new MapNames(viewer, world);
 const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLayers?.has('roads') ?? true);
 const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
 layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 const clouds = new CloudsLayer(viewer, activeLayers?.has('clouds') ?? true);
-layers.push(players, clouds);
+layers.push(players, generated, clouds);
 const outline = new AreaOutline(scene);
 const card = new PlaceCard(scene, world, () => {
   if (!card.place?.area) void outline.show(undefined);
@@ -78,7 +83,7 @@ function saveView() {
   const p = camera.positionCartographic;
   const view = [CesiumMath.toDegrees(p.longitude).toFixed(6), CesiumMath.toDegrees(p.latitude).toFixed(6), p.height.toFixed(0),
     CesiumMath.toDegrees(camera.heading).toFixed(0), CesiumMath.toDegrees(camera.pitch).toFixed(0)];
-  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
+  history.replaceState(null, '', `#${view.join(',')}/${layers.flatMap(l => l === generated ? l.enabled ? [] : PLAIN : l.enabled ? l.definition.id : []).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
 limitView(viewer, planet()[2] * 1.8);
@@ -234,7 +239,7 @@ camera.moveEnd.addEventListener(() => {
   seeHeight();
   layers.forEach(l => l.update());
 });
-const ground = new Ground(viewer);
+const ground = new Ground(viewer, !generated.enabled);
 layers.forEach(l => l.update());
 
 // --- world ---
