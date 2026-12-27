@@ -32,6 +32,13 @@ final class TileMesher {
     /** Block type ids, 0 = not read yet. Buried blocks are never read. */
     private int[] blocks;
     private boolean[] open;
+    /** Lowest block of each column that is reachable from the sky. */
+    private final int[] lowest = new int[WIDTH * WIDTH];
+    /** Where the plain air above each column starts. */
+    private final int[] sky = new int[WIDTH * WIDTH];
+    private final FaceMerger merger = new FaceMerger();
+    private BlockState lastState;
+    private BlockTypes.Type lastType;
 
     /** Tells which chunks to leave out because another world shows that place. */
     interface Hidden {
@@ -49,17 +56,22 @@ final class TileMesher {
         minX = tileX * SIZE - MARGIN;
         minZ = tileZ * SIZE - MARGIN;
         recent.clear();
+        lastState = null;
         if (!loadChunks()) return null;
         findOpenSpace();
 
-        FaceMerger merger = new FaceMerger(SIZE, height, looks);
+        merger.start(SIZE, height, looks);
         MeshBuffer out = new MeshBuffer();
         CellGrid grid = new CellGrid(SIZE, height, baseY);
         BlockNeighborhood surroundings = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, world.settings, world.world.getDimensionType());
 
         for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
             Chunk chunk = chunkAt(x + MARGIN, z + MARGIN);
-            for (int y = 0; y < height; y++) {
+            // everything below the first block that touches open space is buried
+            int column = (z + MARGIN) * WIDTH + x + MARGIN;
+            int start = Math.max(0, Math.min(lowest[column] - 1, Math.min(Math.min(lowest[column - 1], lowest[column + 1]), Math.min(lowest[column - WIDTH], lowest[column + WIDTH]))));
+            for (int y = 0; y < start; y++) grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
+            for (int y = start; y < sky[column]; y++) {
                 int i = index(x + MARGIN, y, z + MARGIN);
                 if (!touchesOpenSpace(i, y)) {
                     grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
@@ -195,8 +207,13 @@ final class TileMesher {
         int i = index(x, y, z);
         if (blocks[i] != 0) return types.get(blocks[i]);
         BlockState state = chunkAt(x, z).getBlockState(x & 15, baseY + y, z & 15);
-        BlockTypes.Type type = recent.get(state);
-        if (type == null) recent.put(state, type = types.of(state));
+        BlockTypes.Type type = lastType;
+        if (state != lastState) {
+            type = recent.get(state);
+            if (type == null) recent.put(state, type = types.of(state));
+            lastState = state;
+            lastType = type;
+        }
         blocks[i] = type.id;
         return type;
     }
@@ -207,7 +224,23 @@ final class TileMesher {
     /** Marks every see-through block reachable from the sky. */
     private void findOpenSpace() {
         stackSize = 0;
-        for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++) visit(x, height - 1, z);
+        // straight down from the sky, which is nearly all of it
+        for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++) {
+            int i = index(x, 0, z), y = height;
+            while (y > 0 && type(x, y - 1, z).kind == BlockTypes.AIR) open[i + --y] = true;
+            sky[z * WIDTH + x] = y;
+            while (y > 0 && type(x, y - 1, z).kind != BlockTypes.OPAQUE) open[i + --y] = true;
+            lowest[z * WIDTH + x] = y;
+        }
+        // then sideways, below the edges of roofs
+        int[] edge = lowest.clone();
+        for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++) {
+            int low = edge[z * WIDTH + x];
+            if (x > 0) for (int y = low; y < edge[z * WIDTH + x - 1]; y++) visit(x - 1, y, z);
+            if (x < WIDTH - 1) for (int y = low; y < edge[z * WIDTH + x + 1]; y++) visit(x + 1, y, z);
+            if (z > 0) for (int y = low; y < edge[(z - 1) * WIDTH + x]; y++) visit(x, y, z - 1);
+            if (z < WIDTH - 1) for (int y = low; y < edge[(z + 1) * WIDTH + x]; y++) visit(x, y, z + 1);
+        }
         while (stackSize > 0) {
             int i = stack[--stackSize], y = i % height, x = i / height % WIDTH, z = i / height / WIDTH;
             if (y > 0) visit(x, y - 1, z);
@@ -223,6 +256,7 @@ final class TileMesher {
         int i = index(x, y, z);
         if (open[i] || type(x, y, z).kind == BlockTypes.OPAQUE) return;
         open[i] = true;
+        lowest[z * WIDTH + x] = Math.min(lowest[z * WIDTH + x], y);
         if (stackSize == stack.length) stack = Arrays.copyOf(stack, stackSize * 2);
         stack[stackSize++] = i;
     }

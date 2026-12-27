@@ -246,6 +246,36 @@ class PipelineTest {
     }
 
     @Test
+    void oneBadTileDoesNotHoldBackTheOthers() throws Exception {
+        blocks.write(world().resolve("region"));
+        sync();
+        try (LiveConverter c = converter()) {
+            // its grid cannot be saved where a folder with something in it already is
+            int x = 6001 * 4 + 1, z = -10210 * 4 + 2;
+            Path blocked = folder.resolve("work/1/0/" + (x >> 6) + "_" + (z >> 6) + "/" + x + "_" + z + ".grid");
+            Files.createDirectories(blocked.resolve("something"));
+            while (c.convertNext()) ;
+            assertEquals(36, waiting()); // all in one step at first, with the empty ones around the region
+            sql("update dirty_tiles set ready_at = now()");
+            while (c.convertNext()) ;
+            assertEquals(4, waiting()); // it and the three that share a coarse tile with it, which cannot be made from a folder
+            Files.delete(blocked.resolve("something"));
+            Files.delete(blocked);
+            sql("update dirty_tiles set ready_at = now()");
+            while (c.convertNext()) ;
+            assertEquals(0, waiting());
+            assertEquals(expected(), tileFiles(published(folder.resolve("live"))));
+        }
+    }
+
+    private int waiting() throws Exception {
+        try (var c = database.transaction(); var s = c.createStatement(); var r = s.executeQuery("select count(*) from dirty_tiles")) {
+            r.next();
+            return r.getInt(1);
+        }
+    }
+
+    @Test
     void headsKeepTheirPictures() throws Exception {
         String picture = "ab".repeat(32);
         blocks.head(100, 50, 100, "minecraft:player_head[rotation=5]", picture);
