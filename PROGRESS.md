@@ -128,7 +128,9 @@ Faces and names of everyone online, toggleable, seen through buildings but not t
 
 The button with the builder's face opens a list of them (`web/src/online.ts`), sorted by country, with a flag each and a filter from 9 players on. The web server adds the country (`api/src/countries.ts`, Natural Earth); up to 20 km off a coast the nearest one counts, and further out a player is "At sea".
 
-Tested with a real game client on Paper 1.21.8 (plugin 0.3.0): a move shows on the server's list after 12 s, hiding and spectating take 3 s, and hidden players stay hidden. Browsers ask every 3 s on top. Automated tests cover vanished, invisible and lobby players, world offsets, bad lists and wrong tokens; `tools/check-players.mjs` covers the page.
+Since plugin 0.5 only players who agreed are sent; the list carries a mark for that, and the upload service takes a list without it as empty. Agreeing was tested with a simulated server, not yet with a real game client.
+
+Tested with a real game client on Paper 1.21.8 (plugin 0.3.0, when players were shown unless they hid): a move shows on the server's list after 12 s, hiding and spectating take 3 s, and hidden players stay hidden. Browsers ask every 3 s on top. Automated tests cover vanished, invisible and lobby players, world offsets, bad lists and wrong tokens; `tools/check-players.mjs` covers the page.
 
 Not tried: Folia, Minecraft 26.3 with a player online, real vanish plugins, Bedrock players through Geyser, many players at once.
 
@@ -218,7 +220,7 @@ A button under the search box flies to a random build (`web/src/explore.ts`). `/
 
 ## Known limits
 
-- `/bteearth hide` applies per server, so someone who plays on several has to use it on each.
+- `/bteearth show` and `hide` apply per server, so someone who plays on several has to choose on each.
 - Open maps redraw the planet's ground at most every 5 minutes after a change; the builds themselves update within 15 s.
 
 ## Next
