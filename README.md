@@ -166,7 +166,7 @@ ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
 
 `ingest add-server NAME` prints a token for a team server, `ingest revoke-server NAME` blocks it, and `ingest convert-again` rebuilds every tile, for example after `WORK_DIR` was lost or the renderer changed.
 
-Teams put `plugin/build/libs/BteEarth.jar` in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent.
+Teams put `plugin/build/libs/BteEarth.jar` in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent. Of a player head, only the name of its picture on Mojang's server is sent, not whose head it is.
 
 Without a Minecraft server, this stands in for one:
 
@@ -285,4 +285,4 @@ Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, con
 
 ## Hosting tiles
 
-`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/roads/`, `/api/names/`, `/api/places/` and `/api/claims/` as well, and to follow the `Cache-Control` headers.
+`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/roads/`, `/api/names/`, `/api/places/`, `/api/heads/` and `/api/claims/` as well, and to follow the `Cache-Control` headers.

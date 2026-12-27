@@ -5,8 +5,8 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Reduces a chunk to what the map needs: visible blocks and biomes.
- * Containers, signs, command blocks, entities and light are dropped, so none of it ever leaves the server.
+ * Reduces a chunk to what the map needs: visible blocks, biomes and the pictures on player heads.
+ * Containers, names of heads, signs, command blocks, entities and light are dropped, so none of it ever leaves the server.
  */
 public final class ChunkStripper {
     private static final String FILLER = "minecraft:stone";
@@ -49,11 +49,35 @@ public final class ChunkStripper {
             } else {
                 copy(chunk, out, "xPos", "zPos", "yPos", "Status");
                 out.put("sections", sections(list(chunk.get("sections"))));
+                List<Object> heads = heads(chunk.get("block_entities"));
+                // left out if there are none, so that chunks without heads are the same as before this was added
+                if (!heads.isEmpty()) out.put("block_entities", heads);
             }
             return Nbt.write(out);
         } catch (ClassCastException | NullPointerException | IndexOutOfBoundsException e) {
             throw new IOException("Unexpected chunk layout", e);
         }
+    }
+
+    /** Player heads with a picture, in a fixed order, and nothing else about them. */
+    private static List<Object> heads(Object entities) {
+        SortedMap<List<Integer>, Object> out = new TreeMap<>(Comparator.<List<Integer>>comparingInt(p -> p.get(1)).thenComparingInt(p -> p.get(2)).thenComparingInt(p -> p.get(0)));
+        if (entities instanceof List<?> all) for (Object o : all) {
+            if (!(o instanceof Map<?, ?> e) || !"minecraft:skull".equals(e.get("id")) || !(e.get("x") instanceof Integer x) || !(e.get("y") instanceof Integer y) || !(e.get("z") instanceof Integer z)) continue;
+            String skin = HeadSkin.of(e);
+            if (skin == null) continue;
+            Map<String, Object> head = new LinkedHashMap<>();
+            head.put("id", "minecraft:skull");
+            head.put("x", x);
+            head.put("y", y);
+            head.put("z", z);
+            Map<String, Object> property = new LinkedHashMap<>();
+            property.put("name", "textures");
+            property.put("value", HeadSkin.property(skin));
+            head.put("profile", Map.of("properties", List.of(property)));
+            out.put(List.of(x, y, z), head);
+        }
+        return new ArrayList<>(out.values());
     }
 
     private static final class Section {

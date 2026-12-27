@@ -24,8 +24,10 @@ export type Job = {kind: 'setup'; setup: Setup}
   /** Roads for a square of blocks; see roadSquare. */
   | {kind: 'roads'; x: number; z: number; level: number; size: number; tops?: ArrayBuffer; unit: number}
   /** A converted tile. */
-  | {kind: 'tile'; url: string};
-export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh}
+  | {kind: 'tile'; url: string}
+  /** The pictures of a tile's heads. */
+  | {kind: 'heads'; url: string};
+export interface Results {setup: null; image: ImageBitmap; heights: Float32Array; height: number; ground: GroundTile | null; roadImage: ImageBitmap; roads: ImageBitmap | null; tile: Mesh; heads: ArrayBuffer}
 export type Reply = {id: number; result?: Results[Job['kind']]; error?: string};
 
 const SIZE = 256;
@@ -564,7 +566,11 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
     }
     case 'tile': {
       const mesh = readTile(await (await get(job.url)).arrayBuffer());
-      return [mesh, [mesh.rects, mesh.quads]];
+      return [mesh, [mesh.rects, mesh.quads, ...mesh.heads ? [mesh.heads] : []]];
+    }
+    case 'heads': {
+      const pictures = await (await get(job.url)).arrayBuffer();
+      return [pictures, [pictures]];
     }
   }
 }

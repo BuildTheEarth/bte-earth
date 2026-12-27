@@ -5,21 +5,25 @@ import {promisify} from 'node:util';
 const SIZE = 256;
 const pack = promisify(gzip);
 
-/** Reads the elevation pictures: 8 bits per channel, RGB or RGBA, not interlaced. */
-export function decodePng(file: Uint8Array): {data: Uint8Array; channels: number; width: number; height: number} {
+/** Reads elevation pictures and skins: any PNG that is not interlaced. Pixels of fewer than 8 bits stay packed, and colours of a palette stay numbers. */
+export function decodePng(file: Uint8Array): {data: Uint8Array; channels: number; width: number; height: number; bits: number; type: number; palette?: Uint8Array; alpha?: Uint8Array} {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength), parts: Uint8Array[] = [];
-  let width = 0, height = 0, channels = 0;
+  let width = 0, height = 0, channels = 0, bits = 0, colors = 0, palette: Uint8Array | undefined, alpha: Uint8Array | undefined;
   for (let at = 8; at + 12 <= file.length;) {
     const length = view.getUint32(at), type = String.fromCharCode(...file.subarray(at + 4, at + 8)), body = file.subarray(at + 8, at + 8 + length);
     if (type === 'IHDR') {
       width = view.getUint32(at + 8);
       height = view.getUint32(at + 12);
-      channels = {2: 3, 6: 4}[body[9]] ?? 0;
-      if (body[8] !== 8 || !channels || body[12]) throw new Error('This kind of PNG is not supported');
-    } else if (type === 'IDAT') parts.push(body);
+      bits = body[8];
+      colors = body[9];
+      channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colors] ?? 0;
+      if (!(bits === 8 || bits < 8 && channels === 1) || !channels || body[12] || width * height > 1 << 24) throw new Error('This kind of PNG is not supported');
+    } else if (type === 'PLTE') palette = body;
+    else if (type === 'tRNS') alpha = body;
+    else if (type === 'IDAT') parts.push(body);
     at += length + 12;
   }
-  const raw = inflateSync(Buffer.concat(parts)), row = width * channels, data = new Uint8Array(row * height);
+  const raw = inflateSync(Buffer.concat(parts)), row = Math.ceil(width * channels * bits / 8), data = new Uint8Array(row * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (row + 1)], from = y * (row + 1) + 1, to = y * row;
     for (let i = 0; i < row; i++) {
@@ -35,7 +39,7 @@ export function decodePng(file: Uint8Array): {data: Uint8Array; channels: number
       data[to + i] = raw[from + i] + guess;
     }
   }
-  return {data, channels, width, height};
+  return {data, channels, width, height, bits, type: colors, palette, alpha};
 }
 
 /** Metres per height step: about a 25th of the size of a pixel, but blocks never need less than half a metre. */

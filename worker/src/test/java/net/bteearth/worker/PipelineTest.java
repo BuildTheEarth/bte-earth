@@ -231,6 +231,34 @@ class PipelineTest {
     }
 
     @Test
+    void headsKeepTheirPictures() throws Exception {
+        String picture = "ab".repeat(32);
+        blocks.head(100, 50, 100, "minecraft:player_head[rotation=5]", picture);
+        blocks.head(101, 50, 100, "minecraft:player_wall_head[facing=west]", picture);
+        blocks.write(world().resolve("region"));
+        sync();
+        try (LiveConverter c = converter()) {
+            while (c.convertNext()) ;
+        }
+        Set<String> files = tileFiles(published(folder.resolve("live")));
+        assertEquals(expected(), files);
+        List<byte[]> found = new ArrayList<>();
+        for (String f : files) try (var in = new java.util.zip.GZIPInputStream(Files.newInputStream(folder.resolve("live").resolve(f)))) {
+            byte[] tile = in.readAllBytes();
+            if (new String(tile, 0, 4, StandardCharsets.US_ASCII).equals("BTE5")) found.add(tile);
+        }
+        assertEquals(1, found.size());
+        byte[] tile = found.getFirst();
+        var end = java.nio.ByteBuffer.wrap(tile, tile.length - 4 - 64 - 14 - 4, 86).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        assertEquals(2, end.getInt());
+        byte[] rows = new byte[14], name = new byte[64];
+        end.get(rows).get(name);
+        assertArrayEquals(new byte[]{100, 101, 114, 114, 0, 0, 100, 100, 5, 19, 0, 0, 0, 0}, rows); // the world starts at -64
+        assertEquals(picture, new String(name, StandardCharsets.US_ASCII));
+        assertEquals(1, end.getInt());
+    }
+
+    @Test
     void convertsEverythingAgainWhenBlocksAreDrawnDifferently() throws Exception {
         blocks.write(world().resolve("region"));
         sync();
