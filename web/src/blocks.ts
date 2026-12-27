@@ -268,6 +268,8 @@ export class GpuTile {
   readonly headCount: number;
   /** Upward faces, to look up heights. */
   readonly tops: DataView;
+  /** What else tells solid from air: downward faces, and the surface of water and glass, with 1 for those facing up. */
+  private readonly others: [DataView, number][];
   private rects?: any;
   private quads?: any;
   private readonly arrays = new Map<string, any>();
@@ -282,6 +284,11 @@ export class GpuTile {
     this.headCount = (mesh.heads?.byteLength ?? 0) / QUAD_BYTES;
     const before = mesh.rectCounts.slice(0, 5).reduce((a, b) => a + b, 0);
     this.tops = new DataView(rects.slice(before * RECT_BYTES, (before + mesh.rectCounts[5]) * RECT_BYTES));
+    const side = (i: number) => {
+      const from = mesh.rectCounts.slice(0, i).reduce((a, b) => a + b, 0);
+      return new DataView(rects.slice(from * RECT_BYTES, (from + mesh.rectCounts[i]) * RECT_BYTES));
+    };
+    this.others = [[side(0), 0], [side(12), 0], [side(17), 1]];
     this.axes = [0, 3, 6, 9].map(i => Cartesian3.fromArray(mesh.axes, i));
     this.toLocal = inverse([...mesh.origin, ...mesh.axes]);
     this.matrix = Matrix4.fromTranslation(Cartesian3.fromArray(mesh.origin));
@@ -308,6 +315,25 @@ export class GpuTile {
       best = Math.max(best, this.tops.getUint16(i, true));
     }
     return best < 0 ? undefined : best / 16;
+  }
+
+  /**
+   * What is above a point, in cells and vertical units: from inside something solid, the first level face upwards is one that is seen from above.
+   * @return how high the solid part reaches if the point is in one, or null in the air; undefined if there is nothing in this column
+   */
+  solidAt(x: number, y: number, z: number): number | null | undefined {
+    let first = Infinity, up = 0, any = false;
+    const see = (height: number, facesUp: number) => {
+      any = true;
+      if (height > y && (height < first || height === first && !facesUp)) [first, up] = [height, facesUp];
+    };
+    for (const [faces, facesUp] of [[this.tops, 1], ...this.others] as [DataView, number][]) for (let i = 0; i < faces.byteLength; i += RECT_BYTES) {
+      const a = faces.getUint8(i + 4), b = faces.getUint16(i + 2, true);
+      if (x >= a && z >= b && x < a + faces.getUint8(i + 5) + 1 && z < b + faces.getUint8(i + 6) + 1) see(faces.getUint16(i, true) / 16, facesUp);
+    }
+    const {flats} = this.mesh;
+    if (flats) for (let i = 0; i < flats.length; i += 6) if (x >= flats[i] && z >= flats[i + 1] && x < flats[i + 2] && z < flats[i + 3]) see(flats[i + 4], flats[i + 5]);
+    return !any ? undefined : up ? first : null;
   }
 
   upload(context: any) {
