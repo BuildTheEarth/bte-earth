@@ -9,6 +9,7 @@ const open = async (options, hash, builds = false, lookup = 0) => {
   const context = await browser.newContext(options);
   if (!builds) await context.route('**/tiles/manifest.json', r => r.fulfill({status: 404}));
   await context.route('**/api/players', r => r.fulfill({json: {players: [{name: 'Kaat', skin: '', lon: 4.3528, lat: 50.8485, height: 60}]}}));
+  await context.route('**/api/showcase', r => r.fulfill({json: {results: [{kind: 'claim', name: 'Town hall', detail: 'Uccle', lon: 4.3375, lat: 50.789, size: 100}]}}));
   if (lookup) await context.route('**/api/place*', async r => { await new Promise(resolve => setTimeout(resolve, lookup)); await r.continue(); });
   const page = await context.newPage();
   page.on('pageerror', e => { throw e; });
@@ -115,7 +116,7 @@ const fingers = async () => {
 
 const mouse = async () => {
   const page = await open({viewport: {width: 1000, height: 640}}, '');
-  await until(page, 'computer: opens on the whole planet with places to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
+  await until(page, 'computer: opens on the whole planet with a random build to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
   const layers = page.getByRole('button', {name: 'Layers', exact: true}), roads = page.getByRole('switch', {name: /Roads/});
   await until(page, 'computer: the planet has names of countries', () => page.evaluate(() => bteEarth.names.visible().length > 5));
   await layers.click();
@@ -141,8 +142,8 @@ const mouse = async () => {
   assert.equal(await page.getByRole('combobox').inputValue(), '22');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', {name: 'Uccle'}).click();
-  await until(page, 'computer: a place to explore opens, and the list goes away', async () => (await camera(page)).height < 400 && !await page.locator('#places').isVisible());
+  await page.getByRole('button', {name: 'Random build'}).click();
+  await until(page, 'computer: a random build opens, and the button goes away', async () => (await camera(page)).height < 400 && !await page.locator('#places').isVisible());
   const button = name => page.locator('#controls').getByRole('button', {name});
   const before = await camera(page);
   await button('Zoom in').click();

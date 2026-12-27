@@ -15,6 +15,7 @@ const ICONS = {
   town: ['.....r......', '....rrr.....', '...rrrrr....', '..rrrrrrrYY.', '..sssssssYYY', '..swwswwsbbb', '..swwswwsbwb', '..sssssssbbb', '..ssBBswwbwb', '..ssBBswwbbb', '..ssBBsssbbb', 'gggggggggggg'],
   pin: ['...rrrrrr...', '..rrrrrrrr..', '..rrrccrrr..', '..rrccccrr..', '..rrccccrr..', '..rrrccrrr..', '..rrrrrrrr..', '...rrrrrr...', '....rrrr....', '....rrrr....', '.....rr.....', '.....rr.....'],
   clock: ['...kkkkkk...', '..k......k..', '.k...kk...k.', 'k....kk....k', 'k....kk....k', 'k....kk....k', 'k....kkkk..k', 'k....kkkk..k', 'k..........k', '.k........k.', '..k......k..', '...kkkkkk...'],
+  dice: ['.rrrrrrrrrr.', 'rrrrrrrrrrrr', 'rrccrrrrccrr', 'rrccrrrrccrr', 'rrrrrrrrrrrr', 'rrrrrccrrrrr', 'rrrrrccrrrrr', 'rrrrrrrrrrrr', 'rrccrrrrccrr', 'rrccrrrrccrr', 'mmmmmmmmmmmm', '.mmmmmmmmmm.'],
   search: ['..####....', '.######...', '##....##..', '##....##..', '##....##..', '##....##..', '.######...', '..######..', '......###.', '.......###'],
   close: ['##....##', '###..###', '.######.', '..####..', '..####..', '.######.', '###..###', '##....##'],
   plus: ['...##...', '...##...', '...##...', '########', '########', '...##...', '...##...', '...##...'],
