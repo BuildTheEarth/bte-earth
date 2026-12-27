@@ -9,7 +9,7 @@ import {seconds, setUpControls} from './controls';
 import {setUpCredits} from './credits';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
-import {furthestNorth, limitView} from './limits';
+import {furthestNorth, keepOutOfGround, limitView} from './limits';
 import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {OnlineList} from './online';
@@ -87,6 +87,7 @@ function saveView() {
 }
 
 limitView(viewer, planet()[2] * 1.8);
+keepOutOfGround(viewer, world);
 goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : planet(), 0);
 
 // a link pasted into the address bar of an open map

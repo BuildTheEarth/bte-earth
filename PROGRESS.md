@@ -118,6 +118,10 @@ Player heads show their own picture, and zombie, skeleton, wither skeleton and c
 - A selected area is in the link as its OpenStreetMap id, after the position. Names on the map can be clicked, and select the same areas.
 - The address belongs to the team that owns the land. Where another team's chunks fill a gap, it is not the server the chunks came from.
 
+## Camera
+
+The camera stays out of the ground, walls and water (`keepOutOfGround` in `web/src/limits.ts`). Cesium does this only for its own terrain and does not know our blocks. The next level face above the camera tells whether it is in something solid (`GpuTile.solidAt`), so it can still go below bridges and into rooms. It climbs over steps and slopes and stops at walls. Flights are left alone and corrected where they end. `node tools/check-ui.mjs ground` checks it.
+
 ## Players layer
 
 Faces and names of everyone online, toggleable, seen through buildings but not through the planet. Clicking one flies there.
