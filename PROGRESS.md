@@ -174,6 +174,10 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 - Crimea is inside both the Ukrainian and Russian borders in OpenStreetMap; the smaller area, Ukraine, wins.
 - Theme Parks and Military Builders are worldwide and own no land, so they only show where no other team has chunks, unless areas are drawn for them.
 
+## Container images
+
+`.github/workflows/images.yml` builds `web`, `ingest` and `worker` from one `Dockerfile` and pushes them to ghcr.io. `.dockerignore` lists what may get in, so `data/` with Mojang's files never can. Tested from images: setup, upload of the test world, conversion, and the map in a browser. The monitor is in the `ingest` image but not in `compose.yaml`, because it belongs on another machine.
+
 ## Known limits
 
 - `/bteearth hide` applies per server, so someone who plays on several has to use it on each.
