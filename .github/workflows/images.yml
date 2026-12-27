@@ -1,5 +1,5 @@
-# Builds the three images and puts them in the GitHub container registry.
-# Every push to main gets the next version, the same for all three; see "Versions" in README.md.
+# Builds the three images for the GitHub container registry, and the plugin for the page with releases.
+# Every push to main gets the next version, the same for all of them; see "Versions" in README.md.
 name: Images
 on:
   push:
@@ -69,9 +69,27 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-  # Only when all three images exist. If one failed, the next push uses the number again.
-  tag:
-    needs: [version, images]
+  plugin:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - run: ./gradlew :sync:test :plugin:test :plugin:jar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin
+          path: plugin/build/libs/BteEarth.jar
+          if-no-files-found: error
+
+  # Only when the images and the plugin exist. If one failed, the next push uses the number again.
+  release:
+    needs: [version, images, plugin]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -79,4 +97,10 @@ jobs:
       TAG: v${{ needs.version.outputs.number }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugin
       - run: git tag "$TAG" && git push origin "$TAG"
+      - run: gh release create "$TAG" BteEarth.jar --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
