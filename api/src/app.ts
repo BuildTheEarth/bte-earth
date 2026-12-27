@@ -14,7 +14,8 @@ import {HEAD_BYTES, headNames, headOf, limiter} from './heads.ts';
 import {Land, landName} from './land.ts';
 import {MAX_LEVEL} from './landcover.ts';
 import {MAX_ROAD_LEVEL, packNames, packPlaces, packRoads, packSpots} from './roads.ts';
-import {indexClaims, loadPlaces, readClaims, search, type Claim, type SearchIndex} from './search.ts';
+import {indexClaims, loadPlaces, readClaims, search, type Claim, type Result, type SearchIndex} from './search.ts';
+import {convertedLand, showcase} from './showcase.ts';
 import {boxOfSquare, type Box} from './squares.ts';
 
 const TYPES: Record<string, string> = {'.html': 'text/html', '.json': 'application/json', '.geojson': 'application/json', '.png': 'image/png', '.tile': 'application/octet-stream', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.xml': 'text/xml', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml'};
@@ -247,6 +248,17 @@ export function createApp(folders: Folders) {
     return {team: team ?? null, claim: claim ? {name: details?.byId.get(String(claim.properties.id))?.name ?? '', finished: !!claim.properties.finished} : null};
   }
 
+  let shown = {time: 0, results: Promise.resolve([] as Result[])};
+  /** Builds to suggest. Which ones there are changes slowly, and finding out means reading the lists of all worlds. */
+  function suggestions(): Promise<Result[]> {
+    if (Date.now() - shown.time > 10 * 60_000) {
+      const results = Promise.all([claimDetails(), convertedLand(folders.tiles)]).then(([claims, there]) => showcase(claims?.byId.values() ?? [], there));
+      const mine = shown = {time: Date.now(), results};
+      results.catch(() => mine.time = 0);
+    }
+    return shown.results;
+  }
+
   let players = {time: 0, text: '{"players":[]}', packed: undefined as Promise<Buffer> | undefined, skins: new Set<string>()};
   let asking: Promise<void> | undefined, countries: Countries | undefined;
 
@@ -353,6 +365,10 @@ export function createApp(folders: Folders) {
     if (p === '/api/health') {
       const problems = await health();
       await sendJson(req, res, JSON.stringify({problems}), 'no-store');
+      return true;
+    }
+    if (p === '/api/showcase') {
+      await sendJson(req, res, JSON.stringify({results: await suggestions()}), 'public, max-age=600');
       return true;
     }
     if (p === '/api/search') {
