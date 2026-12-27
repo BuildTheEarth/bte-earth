@@ -1,4 +1,4 @@
-import {Credit, Event, ImageryLayer, type ImageryProvider, type Viewer} from 'cesium';
+import {Event, ImageryLayer, type ImageryProvider, type Viewer} from 'cesium';
 import {pool} from './jobs';
 import type {Layer} from './layers';
 import type {MapNames} from './names';
@@ -33,9 +33,7 @@ export class RoadsLayer implements Layer {
   readonly definition = {id: 'roads', name: 'Roads', icon: 'roads', hint: 'With street names', defaultOn: true} as const;
   private images?: ImageryLayer;
 
-  constructor(private readonly viewer: Viewer, private readonly world: MinecraftWorld, private readonly soft: () => SoftGlobe, private readonly names: MapNames, public enabled: boolean) {
-    viewer.creditDisplay.addStaticCredit(new Credit('Roads, borders and place names: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://openmaptiles.org">OpenMapTiles</a>, <a href="https://openfreemap.org">OpenFreeMap</a>'));
-  }
+  constructor(private readonly viewer: Viewer, private readonly world: MinecraftWorld, private readonly soft: () => SoftGlobe, private readonly names: MapNames, public enabled: boolean) {}
 
   update() {
     this.world.showRoads(this.enabled);
