@@ -41,8 +41,10 @@ interface Listed {
 
 /** Cells per side of a tile, blocks per side of a cell, and the coarsest level, where one tile fills a cell. */
 const TILE = 128, CELL = 4096, TOP = 5;
-/** Blocks are drawn up to this many metres away. Beyond that, builds are only part of the picture on the ground. */
-const RANGE = 12_000;
+/** Blocks are drawn up to this many metres away, and not at all from higher up than the ceiling. Beyond that, builds are only part of the picture on the ground. */
+const RANGE = 12_000, CEILING = 10_000;
+/** From high up they are drawn farther away, so that they fill the whole screen until all of them go at once. */
+const rangeAt = (height: number) => RANGE * (1 + 0.35 * smooth((height - 4000) / 4000));
 /** What was loaded stays until it is this much farther away, so that small moves do not load it again. */
 const KEEP = 1.15;
 /** Heads get their own picture when the camera comes this close to the square they are in, in metres. From further away they are a few pixels. */
@@ -341,19 +343,19 @@ export class MinecraftWorld {
   }
 
   private async find() {
-    const camera = this.scene.camera.positionWC.clone();
+    const camera = this.scene.camera.positionWC.clone(), at = Cartographic.fromCartesian(camera), range = rangeAt(at.height);
     if (this.scanned && Cartesian3.distance(camera, this.scanned) < 500) return;
-    const near = (this.manifest?.groups ?? []).filter(g => this.distance(g.center) < RANGE * KEEP + g.radius * 1000);
+    const near = (this.manifest?.groups ?? []).filter(g => at.height < CEILING * KEEP && this.distance(g.center) < range * KEEP + g.radius * 1000);
     // the ground does not wait for the lists of builds, unless there are some here
     const answers = await Promise.allSettled(near.map(g => this.group(g.uri))), listed = answers.flatMap(a => a.status === 'fulfilled' ? a.value : []);
     for (const uri of this.groups.keys()) if (!near.some(g => g.uri === uri)) this.groups.delete(uri);
 
     const builds = new Map(listed.map(c => [c.id, c]));
-    for (const [id, cell] of this.cells) if (cell.kind === 'build' && !builds.has(id) && answers.every(a => a.status === 'fulfilled') || Cartesian3.distance(camera, cell.center) > RANGE * KEEP) this.forget(cell);
+    for (const [id, cell] of this.cells) if (cell.kind === 'build' && !builds.has(id) && answers.every(a => a.status === 'fulfilled') || at.height > CEILING * KEEP || Cartesian3.distance(camera, cell.center) > range * KEEP) this.forget(cell);
     for (const c of listed) {
       let cell = this.cells.get(c.id);
       if (!cell) {
-        if (Cartesian3.distance(camera, this.point(c.frame, CELL / 2, 0, CELL / 2)) > RANGE) continue;
+        if (at.height > CEILING || Cartesian3.distance(camera, this.point(c.frame, CELL / 2, 0, CELL / 2)) > range) continue;
         cell = this.make(c.id, 'build', c.origin[0], c.origin[1], c.frame, c.top);
       }
       cell.uri = c.uri;
@@ -365,8 +367,8 @@ export class MinecraftWorld {
     }
 
     // squares of ground around the camera
-    const at = Cartographic.fromCartesian(camera), lat = CesiumMath.toDegrees(at.latitude), lon = CesiumMath.toDegrees(at.longitude);
-    const reach = Math.sqrt(Math.max(0, RANGE ** 2 - Math.max(0, at.height - 1000) ** 2)), wanted = new Set<string>();
+    const lat = CesiumMath.toDegrees(at.latitude), lon = CesiumMath.toDegrees(at.longitude);
+    const reach = at.height > CEILING ? 0 : Math.sqrt(Math.max(0, range ** 2 - Math.max(0, at.height - 1000) ** 2)), wanted = new Set<string>();
     if (reach) for (let north = -reach; north <= reach; north += 1500) for (let east = -reach; east <= reach; east += 1500) {
       if (north ** 2 + east ** 2 > reach ** 2 || Math.abs(lat) > 84) continue;
       try {
@@ -383,7 +385,7 @@ export class MinecraftWorld {
       if (!cell) {
         const frame = frameOf(x, 0, z, CELL, 1, 1);
         // by the same measure as for forgetting it, or it would come and go with every look around
-        if (!frame || Cartesian3.distance(camera, this.point(frame, CELL / 2, 0, CELL / 2)) > RANGE * KEEP) continue;
+        if (!frame || Cartesian3.distance(camera, this.point(frame, CELL / 2, 0, CELL / 2)) > range * KEEP) continue;
         cell = this.make(id, 'ground', x, z, frame, 'v0');
         cell.holes = holes;
       } else if (cell.holes !== holes) {
@@ -554,11 +556,22 @@ export class MinecraftWorld {
   private select(frameState: any): {choices: Map<string, Choice>; wanted: Wanted[]} {
     const {camera, canvas} = this.scene, volume = frameState.cullingVolume, choices = new Map<string, Choice>(), wanted: Wanted[] = [], now = performance.now();
     const pixels = canvas.clientHeight / 2 / Math.tan((camera.frustum as any).fovy / 2), time = ++this.clock;
+    const ahead = camera.directionWC, steep = smooth((-Cartesian3.dot(ahead, Cartesian3.normalize(camera.positionWC, new Cartesian3())) - 0.6) / 0.3);
+    /** How far one block to the east, up and south goes along the line of sight, in blocks. */
+    const along = ({frame: f}: Cell) => {
+      const size = Math.hypot(f[6], f[7], f[8]); // heights have the real scale everywhere
+      return [3, 6, 9].map(i => (f[i] * ahead.x + f[i + 1] * ahead.y + f[i + 2] * ahead.z) / size);
+    };
     this.missing = 0;
     const want = (node: Node, priority: number, visible: boolean) => {
       if (visible) this.missing++;
       if (!node.loading && now > node.retry && !this.uploads.some(u => u.node === node)) wanted.push({node, priority});
     };
+    /** How far a box is along the line of sight, to its nearest corner. */
+    const depthOf = ([a, b, c]: number[], local: number[], x: number, z: number, size: number, lo: number, hi: number) =>
+      Math.min(a * (x - local[0]), a * (x + size - local[0])) + Math.min(b * (lo - local[1]), b * (hi - local[1])) + Math.min(c * (z - local[2]), c * (z + size - local[2]));
+    /** The nearest that any build in view comes. Seen from above, whatever is about as near gets the detail for that, so that tall roofs do not make sharper patches. */
+    let nearest = Infinity;
     const ready = (n: Node) => !!n.gpu || !!n.empty && n.shownName === n.name;
 
     /** What is known below a square, if that covers all of it. */
@@ -578,19 +591,26 @@ export class MinecraftWorld {
       return out;
     };
 
-    const visit = (node: Node, above: Node | undefined, lo: number, hi: number, local: number[]): Choice[] => {
+    const visit = (node: Node, above: Node | undefined, lo: number, hi: number, local: number[], sight: number[]): Choice[] => {
       const scale = 2 ** node.level, size = TILE * scale, x = node.x * size, z = node.z * size;
       lo = node.lo ?? lo;
       hi = node.hi ?? hi;
       const dx = Math.max(x - local[0], 0, local[0] - x - size), dy = Math.max(lo - local[1], 0, local[1] - hi), dz = Math.max(z - local[2], 0, local[2] - z - size);
       const distance = Math.max(1, Math.hypot(dx, dy, dz)), visible = volume.computeVisibility(this.sphereOf(node, lo, hi)) !== Intersect.OUTSIDE;
-      const large = scale * pixels / distance / (visible ? 1 : 2.5) > this.detail * (node.cell.kind === 'ground' ? 1.5 : 1);
+      // Things at the edge of the screen are farther away than in the middle, but look just as large. Seen from above, they get the same detail.
+      // Not when looking to the side: there, turning around would change the detail of everything.
+      let near = distance;
+      if (visible && steep) {
+        const depth = Math.min(distance, Math.max(distance * 0.7, depthOf(sight, local, x, z, size, lo, hi)));
+        near += ((depth < nearest * 1.25 ? Math.min(depth, nearest) : depth) - distance) * steep;
+      }
+      const large = scale * pixels / near / (visible ? 1 : 2.5) > this.detail * (node.cell.kind === 'ground' ? 1.5 : 1);
       const known = node.gpu ? node : above;
       if (node.level && large && !node.final) {
         const children = this.childrenOf(node);
         if (children) {
           node.used = time;
-          const parts = children.map(c => visit(c, known, lo, hi, local)), flat = parts.flat();
+          const parts = children.map(c => visit(c, known, lo, hi, local, sight)), flat = parts.flat();
           // four quarters of the same coarser tile are one piece
           if (known?.gpu && children.length === 4 && parts.every((p, i) => p.length === 1 && p[0].tile === known.gpu && p[0].clip && this.square(children[i], known).every((v, k) => v === p[0].clip![k])))
             return [this.part(node, known)];
@@ -624,9 +644,11 @@ export class MinecraftWorld {
     };
 
     const position = camera.positionWC;
+    if (steep) for (const cell of this.cells.values()) if (cell.kind === 'build' && volume.computeVisibility(this.sphereOf(cell.root, cell.root.lo!, cell.root.hi!)) !== Intersect.OUTSIDE)
+      nearest = Math.min(nearest, Math.max(1, depthOf(along(cell), cell.toLocal(position.x, position.y, position.z), 0, 0, CELL, cell.root.hi!, cell.root.hi!)));
     for (const cell of this.cells.values()) {
       const local = cell.toLocal(position.x, position.y, position.z);
-      for (const c of visit(cell.root, undefined, Math.min(0, local[1] - 50), local[1], local)) choices.set(c.key, c);
+      for (const c of visit(cell.root, undefined, Math.min(0, local[1] - 50), local[1], local, along(cell))) choices.set(c.key, c);
     }
     return {choices, wanted};
   }
