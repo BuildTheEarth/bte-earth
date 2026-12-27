@@ -135,6 +135,9 @@ create table if not exists groups (
     primary key (x, z)
 );
 
+-- its pictures from above, for the view from far away; see TileFiles.Group
+alter table groups add column if not exists pictures text[];
+
 -- The file with one colour for every cell on the planet; at most one row.
 create table if not exists overview (
     uri text not null,
