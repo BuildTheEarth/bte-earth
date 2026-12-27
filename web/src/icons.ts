@@ -6,6 +6,7 @@ const COLOURS: Record<string, string> = {
 const ICONS = {
   globe: ['....wwwwww....', '..wWWggwwwww..', '.wWggggggwwww.', '.wgggggggwwgw.', 'wWggggggwwwggw', 'wWwgggwwwwgGGw', 'wwwwgwwwwwwGGw', 'wwwwwggwwwwwGw', 'wwwwggggwwwwww', 'wwwwgggGwwwwww', '.wwwwgGGwwwww.', '.wwwwgGwwwwww.', '..wwwwGwwwww..', '....wwwwww....'],
   claims: ['..byy.......', '..byyyyy....', '..byyyyyyyy.', '..byyyyyyyy.', '..bYyyyyyy..', '..bYYYyyyyy.', '..b..YYYYYY.', '..b.........', '..B.........', '..B.........', '.gggggg.....', 'gGggGgggg...'],
+  ground: ['.gggggggggg.', 'gggGgggggGgg', 'ggggggGggggg', 'gGggGgggGggg', 'GgGbGGgbGgGG', 'bbbbbGbbbbbb', 'bBbbbbbbBbbb', 'bbbbBbbbbbbb', 'bbbbbbbbbbBb', 'bbBbbbBbbbbb', 'bbbbbbbbbbbb', '.bbbBbbbbBb.'],
   roads: ['gggggkkggggg', 'gggGkkkkgggg', 'ggggkcckgggg', 'gGgkkcckkggg', 'gggkkkkkkgGg', 'ggGkkkkkkggg', 'ggkkkcckkkgg', 'ggkkkcckkkgg', 'gGkkkcckkkgg', 'gkkkkkkkkkkG', 'gkkkkcckkkkg', 'KkkkkcckkkkK'],
   borders: ['............', '.rr..rr..rr.', '.r........r.', '......g.....', '.r..gggg..r.', '.r.ggggGg.r.', '...ggGGgg...', '.r..gGgg..r.', '.r...gg...r.', '............', '.rr..rr..rr.', '............'],
   names: ['............', 'bbbbbbbbbbbb', 'bssssssssssb', 'bsBBBsBBBBsb', 'bssssssssssb', 'bsBBBBBsBBsb', 'bssssssssssb', 'bbbbbbbbbbbb', '.....BB.....', '.....BB.....', '.....BB.....', '.....BB.....'],
@@ -15,6 +16,7 @@ const ICONS = {
   town: ['.....r......', '....rrr.....', '...rrrrr....', '..rrrrrrrYY.', '..sssssssYYY', '..swwswwsbbb', '..swwswwsbwb', '..sssssssbbb', '..ssBBswwbwb', '..ssBBswwbbb', '..ssBBsssbbb', 'gggggggggggg'],
   pin: ['...rrrrrr...', '..rrrrrrrr..', '..rrrccrrr..', '..rrccccrr..', '..rrccccrr..', '..rrrccrrr..', '..rrrrrrrr..', '...rrrrrr...', '....rrrr....', '....rrrr....', '.....rr.....', '.....rr.....'],
   clock: ['...kkkkkk...', '..k......k..', '.k...kk...k.', 'k....kk....k', 'k....kk....k', 'k....kk....k', 'k....kkkk..k', 'k....kkkk..k', 'k..........k', '.k........k.', '..k......k..', '...kkkkkk...'],
+  dice: ['.rrrrrrrrrr.', 'rrrrrrrrrrrr', 'rrccrrrrccrr', 'rrccrrrrccrr', 'rrrrrrrrrrrr', 'rrrrrccrrrrr', 'rrrrrccrrrrr', 'rrrrrrrrrrrr', 'rrccrrrrccrr', 'rrccrrrrccrr', 'mmmmmmmmmmmm', '.mmmmmmmmmm.'],
   search: ['..####....', '.######...', '##....##..', '##....##..', '##....##..', '##....##..', '.######...', '..######..', '......###.', '.......###'],
   close: ['##....##', '###..###', '.######.', '..####..', '..####..', '.######.', '###..###', '##....##'],
   plus: ['...##...', '...##...', '...##...', '########', '########', '...##...', '...##...', '...##...'],

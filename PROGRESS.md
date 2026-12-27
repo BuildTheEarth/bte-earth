@@ -22,6 +22,7 @@ Not done:
 - 30 fps on a mid-range laptop is not measured; the development machine has no graphics card. A street view draws about 1.9 million triangles.
 - No real team world or height datapack has been tried.
 - Live refresh swaps only the changed cell (`tools/check-refresh.mjs`, needs the dev server); not tried with a really re-converted world.
+- Generated ground fills everything the worlds leave open, also inside a tile: the page reads where chunks are from each cell's picture from above (`shapeOf` in `web/src/ground.worker.ts`), so worlds need no new conversion. Next to builds it reaches 64 blocks further down, in case they are lower. It is made again only when a build's outline changes. `AT=lon,lat node tools/check-ui.mjs gaps` checks a place at the edge of a world.
 
 ## Phase 2: one team, automatic
 
@@ -83,7 +84,10 @@ Everything ran on one machine with 4 cores, including the tools that made the lo
 | 1,000 visitors arriving at once (with nginx) | not tried | 5.7 s, slowest 5% 9.3 s; no failures, 3,700 requests/s |
 | Finding overlaps after a world of 500,000 tiles moves | more than 45 s | 3 s |
 
-- The world is published in groups of 32 x 32 cells. Browsers load groups and builds within 25 km of the camera (12 km on phones). Farther away builds are part of the picture on the ground: exact up to level 11, 16 x 16 colours per cell above that, and one colour per cell for the whole planet. The one for the whole planet is at most 10 minutes old.
+- The world is published in groups of 32 x 32 cells. Browsers draw blocks within 12 km of the camera, and within 16 km from high up, so that they fill the screen until all of them give way to the picture on the ground at 10 to 11.5 km.
+- Seen from above, detail goes by the depth into the screen and not by the distance to the camera, and tiles that are about as near as the highest build all get the same (`select` in `web/src/world.ts`). Otherwise the middle of the screen is sharper than the edges, with sharper patches around tall buildings. Looking to the side it goes by distance, or turning around would change everything. `node tools/check-ui.mjs even` checks it.
+- Farther away builds are part of the picture on the ground: the pictures of cells (8 blocks per pixel) up to level 11, those of 8 x 8 cells (64 blocks) for levels 9 and 10, the small pictures of cells (256 blocks) for level 8, those of whole groups (1024 blocks) for levels 6 and 7, and one colour per cell for the whole planet. The one for the whole planet is at most 10 minutes old.
+- Those of 8 x 8 cells and of groups (`FarPictures`) are averages made from the pictures of cells whenever a group is published, only for what changed, so they need no conversion: 1,133 cells took 0.7 s, and 0.03 s when nothing had changed. The page averages them further to the scale of each map tile (`web/src/far.ts`, about 23 ms per tile in the background). A pixel that is only partly built is partly see-through. Maps from older versions keep working with the pictures they have, and get the new ones when the converter starts.
 - Builds are spread over 4,096 folders, because one folder cannot hold the tens of millions of files a planet needs.
 - The web server kept a file open for every visitor who left during a download, and would have stopped working after some thousands. Fixed.
 - 20 servers doing their first sync at once: 5,000 to 6,000 chunks/s, nothing refused. The converter handles about 15 tiles/s (0.24 km2/s, 16 core-seconds/km2) on 4 cores, so a first sync waits for processors: about 4.5 core-hours per 1,000 km2, more for detailed builds. New edits go first and waited at most 25 s during this.
@@ -117,11 +121,17 @@ Player heads show their own picture, and zombie, skeleton, wither skeleton and c
 - A selected area is in the link as its OpenStreetMap id, after the position. Names on the map can be clicked, and select the same areas.
 - The address belongs to the team that owns the land. Where another team's chunks fill a gap, it is not the server the chunks came from.
 
+## Camera
+
+The camera stays out of the ground, walls and water (`keepOutOfGround` in `web/src/limits.ts`). Cesium does this only for its own terrain and does not know our blocks. The next level face above the camera tells whether it is in something solid (`GpuTile.solidAt`), so it can still go below bridges and into rooms. It climbs over steps and slopes and stops at walls. Flights are left alone and corrected where they end. `node tools/check-ui.mjs ground` checks it.
+
 ## Players layer
 
 Faces and names of everyone online, toggleable, seen through buildings but not through the planet. Clicking one flies there.
 
 The button with the builder's face opens a list of them (`web/src/online.ts`), sorted by country, with a flag each and a filter from 9 players on. The web server adds the country (`api/src/countries.ts`, Natural Earth); up to 20 km off a coast the nearest one counts, and further out a player is "At sea".
+
+Players are shown unless they hide. Plugin 0.5 only showed those who agreed, which was undone in 0.6; whoever hid before 0.5 stays hidden, and players who got the message of 0.5 are told again.
 
 Tested with a real game client on Paper 1.21.8 (plugin 0.3.0): a move shows on the server's list after 12 s, hiding and spectating take 3 s, and hidden players stay hidden. Browsers ask every 3 s on top. Automated tests cover vanished, invisible and lobby players, world offsets, bad lists and wrong tokens; `tools/check-players.mjs` covers the page.
 
@@ -135,7 +145,8 @@ The page has its own loader and renderer for blocks (`web/src/world.ts`, `blocks
 - Tiles have their own format (`TileWriter`): 16 instead of 104 bytes per face on the graphics card, about half the download. There are six levels instead of four.
 - The ground between the builds is made in the visitor's browser from one 21 KB file per square, which replaced two files of about 100 KB.
 - The server prepares the next zoom level in quiet moments. The first visit to a region is still slower, because its data is downloaded then.
-- Water is solid from afar, in the same colour as in the ground around the builds. Each coarse cell also knows how much of its surface is water, and looks like water from a quarter on, so that streams of 3 blocks stay whole up to cells of 8 blocks (`CellGrid`).
+- Water is solid from afar, in the same colour as in the ground around the builds. Coarse cells have blended colours instead of the most common block (`CellGrid`): what one sees from above for the top, everything for the sides, on a white square of the texture picture. Blocks are at most two pixels wide there, so their textures were not visible anyway. To keep files small, neighbours that differ little get one colour: coarse tiles are 5% larger than with textures (exact colours: 50%), and all tiles together 1%.
+- Each coarse cell also knows how much of its surface is water, and looks like water from a quarter on, so that streams of 3 blocks stay whole up to cells of 8 blocks (`CellGrid`).
 - A map in the old format, or with blocks drawn by an older `RENDERER_VERSION`, is converted again by itself when the new converter starts; `tools/try.mjs` does the same for the test world.
 
 Measured with `tools/check-loading.mjs` at 50 Mbit/s and 40 ms, without drawing, on a 4-core machine without a graphics card, before and after: opening the city 5.9 s and 4.1 s, moving 700 m 1.6 s and 0.9 to 2.0 s, a valley without builds 2.7 s and 1.0 to 2.0 s. A mountain region the server had never prepared: 14.8 s and 7.4 s.
@@ -177,6 +188,8 @@ The same layer shows water, parks, airports, stations, metro stations, sights, h
 
 ## The planet from far away
 
+- The layer "Generated ground" (`web/src/generated.ts`) is on by default. Without it, everything that no team sent is a plain model of the land with water, from the closest view to the whole planet. Links only mention it when it is off (`plain`), so older links keep their look. Selecting a place without chunks tells that the ground was made by the map. `node tools/check-ui.mjs generated` checks it.
+- Generated ground has the flat colours of a paper map by land cover, and no trees (`SHADES` in `web/src/generated.ts`). From space the planet has natural colours. Between 2,000 and 6,000 km the paper map fades by the height of the camera (`paperAt`), so the whole view changes evenly: both are complete pictures on top of each other (`web/src/terrain.ts`), and the one that cannot be seen is not loaded. After a quick zoom, the fade waits until both are there.
 - Clouds with their shadows drift around the planet, as a layer that is on by default (`web/src/clouds.ts`). They fade out between 9,000 and 3,000 km. The picture is made up, not today's weather: `node tools/make-clouds.mjs` draws it, with storms, clear deserts and clouds over the poles.
 - The planet stays upright and the poles stay near its edge (`web/src/limits.ts`): from 13,000 km the camera gets to 39 degrees north or south, from 2,000 km to 70, and close by to 84. It also cannot become smaller than about half the usual size.
 - The line at the bottom and the "Map data" sheet name the sources (`web/src/credits.ts`). Add new ones there: Cesium's own line is not shown.
@@ -202,6 +215,10 @@ Staff decisions needed (`tools/area-overrides.json`). Until then the first name 
 - British Indian Ocean Territory: UK or South Asia
 - Crimea is inside both the Ukrainian and Russian borders in OpenStreetMap; the smaller area, Ukraine, wins.
 - Theme Parks and Military Builders are worldwide and own no land, so they only show where no other team has chunks, unless areas are drawn for them.
+
+## Random build
+
+A button under the search box flies to a random build (`web/src/explore.ts`). `/api/showcase` picks up to 500 named claims from the BTE API that lie on converted land, finished ones first and spread over cities (`api/src/showcase.ts`). Without any, there is no button.
 
 ## Container images
 

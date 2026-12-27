@@ -21,6 +21,8 @@ interface Shown {
 export class SoftGlobe {
   private readonly shown = new WeakMap<object, Shown>();
   private readonly layers = new WeakSet<object>();
+  /** The coarser picture that is drawn now, and how much the sharper ones above it leave of it. */
+  private under?: {picture: object; left: number};
   /** The picture whose layer was asked for last: Cesium asks for the strength of a layer right after that. */
   private current?: object;
   private now = 0;
@@ -35,12 +37,19 @@ export class SoftGlobe {
     scene.preRender.addEventListener(() => this.now = performance.now());
   }
 
-  /** Pictures of this layer fade in. */
-  add(layer: ImageryLayer) {
+  /**
+   * Pictures of this layer fade in.
+   * @param opacity of the whole layer, which must stay the same during a frame
+   */
+  add(layer: ImageryLayer, opacity = () => 1) {
     this.layers.add(layer);
     Object.defineProperty(layer, 'alpha', {get: () => {
       const start = this.current && this.shown.get(this.current)?.start;
-      return start === undefined ? 1 : this.strength(start);
+      const strength = start === undefined ? 1 : this.strength(start), whole = opacity();
+      if (whole === 1) return strength;
+      // the coarser and sharper pictures on top of each other must hide as much as one picture would
+      const left = this.under?.left ?? 1;
+      return whole * strength * left / (1 - whole * (1 - left));
     }, set() {}});
   }
 
@@ -60,7 +69,7 @@ export class SoftGlobe {
       if (frame - info.drawn > 2) info.start = frame - info.finer <= 2 ? -Infinity : this.now;
       info.drawn = frame;
       const texture = entry.useWebMercatorT ? 'textureWebMercator' : 'texture';
-      let below = picture, strength = this.strength(info.start);
+      let below = picture, strength = this.strength(info.start), left = 1;
       const lowest = i;
       for (let p = picture.parent, n = 0; p && n < 3; p = p.parent, n++) if (this.watch(p)) this.shown.get(p)!.finer = frame;
       while (strength < 1) {
@@ -68,11 +77,16 @@ export class SoftGlobe {
         if (!below || !this.watch(below)) break;
         const under = new TileImagery(undefined, entry.textureCoordinateRectangle, entry.useWebMercatorT);
         below.addReference();
-        under.readyImagery = below;
+        left *= 1 - strength;
+        const its = this.shown.get(below)!, now = {picture: below, left};
+        let ready = below;
+        Object.defineProperty(under, 'readyImagery', {get: () => {
+          this.under = now;
+          return ready;
+        }, set: v => ready = v});
         under.isBelow = true;
         list.splice(lowest, 0, under);
         i++; // where the entry is now
-        const its = this.shown.get(below)!;
         if (its.start === Infinity) its.start = -Infinity;
         strength = this.strength(its.start);
       }
@@ -87,6 +101,7 @@ export class SoftGlobe {
     this.shown.set(picture, {start: Infinity, drawn: -Infinity, finer: -Infinity});
     Object.defineProperty(picture, 'imageryLayer', {configurable: true, get: () => {
       this.current = picture;
+      if (this.under?.picture !== picture) this.under = undefined;
       return layer;
     }});
     return true;

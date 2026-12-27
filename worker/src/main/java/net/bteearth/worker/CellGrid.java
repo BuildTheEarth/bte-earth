@@ -6,7 +6,10 @@ import java.nio.file.*;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-/** Coarse grid of block looks, used for the lower detail levels. */
+/**
+ * Coarse grid of colours, used for the lower detail levels. Blocks are at most two pixels wide there, so nobody would see their textures;
+ * colours can be blended, so that small things fade into their surroundings instead of coming and going.
+ */
 final class CellGrid {
     /** Cell values: empty, solid but never visible, or a look made by {@link #look}. */
     static final long EMPTY = 0, HIDDEN = 1;
@@ -19,11 +22,40 @@ final class CellGrid {
 
     /**
      * How a solid cell looks from afar.
-     * @param top, side atlas indices of textures without holes, below 8192
-     * @param tint      biome colour, applied to the faces that have it
+     * @param top, side colours of the upward face and of the others
      */
-    static long look(int top, boolean tintTop, int side, boolean tintSide, int tint) {
-        return VISIBLE | (long) top << 38 | (long) side << 25 | (tintTop ? 1L << 51 : 0) | (tintSide ? 1L << 52 : 0) | tint & 0xFFFFFF;
+    static long look(int top, int side) {
+        return VISIBLE | (long) (top & 0xFFFFFF) << 24 | side & 0xFFFFFF;
+    }
+
+    private static int top(long cell) {
+        return (int) (cell >> 24) & 0xFFFFFF;
+    }
+
+    private static int side(long cell) {
+        return (int) cell & 0xFFFFFF;
+    }
+
+    /** Adds up colours. */
+    private static final class Mix {
+        private long r, g, b;
+        private int n;
+
+        void clear() {
+            r = g = b = 0;
+            n = 0;
+        }
+
+        void add(int rgb) {
+            r += rgb >> 16 & 255;
+            g += rgb >> 8 & 255;
+            b += rgb & 255;
+            n++;
+        }
+
+        int color() {
+            return (int) ((r + n / 2) / n << 16 | (g + n / 2) / n << 8 | (b + n / 2) / n);
+        }
     }
 
     /** Makes a look count as water, which stays visible from further away than other narrow things. */
@@ -56,14 +88,16 @@ final class CellGrid {
     /**
      * Halves the resolution. A cell is solid when at least half of its children are,
      * which keeps one-block walls and roofs intact through every level.
-     * It gets the most common look among its children, the upper one if there is a tie, or that of water if there is enough of it on top.
+     * Its top has the average colour of what one sees of its children from above, its sides that of all of them. It is water if there is enough of that on top.
      */
     CellGrid half() {
         CellGrid out = new CellGrid(size / 2, (height + 1) / 2, baseY);
-        long[] looks = new long[8];
+        Mix tops = new Mix(), sides = new Mix(), waters = new Mix();
         for (int y = 0; y < out.height; y++) for (int z = 0; z < out.size; z++) for (int x = 0; x < out.size; x++) {
-            int solid = 0, visible = 0, wet = 0, columns = 0;
-            long water = EMPTY;
+            int solid = 0, wet = 0, columns = 0, seen = 0;
+            tops.clear();
+            sides.clear();
+            waters.clear();
             for (int i = 7; i >= 0; i--) {
                 int cy = y * 2 + (i >> 2);
                 if (cy >= height) continue;
@@ -75,27 +109,34 @@ final class CellGrid {
                     columns |= 1 << (i & 3);
                     wet += wet(c);
                 }
-                if ((c & WATER) != 0 && c != HIDDEN) water = c;
-                else if (c != HIDDEN) looks[visible++] = c & ~WET;
+                if (c == HIDDEN) continue;
+                if ((c & WATER) != 0) {
+                    waters.add(top(c));
+                    continue;
+                }
+                sides.add(side(c));
+                // not what lies below another one
+                if ((seen >> (i & 3) & 1) == 0) {
+                    seen |= 1 << (i & 3);
+                    tops.add(top(c));
+                }
             }
             if (solid < 4) continue;
             wet /= 4;
-            if (water != EMPTY && (wet >= LOOKS_WET || visible == 0)) {
-                looks[0] = water & ~WET;
-                visible = 1;
-            }
-            long best = HIDDEN;
-            for (int i = 0, most = 0; i < visible; i++) {
-                int n = 0;
-                for (int j = i; j < visible; j++) if (looks[j] == looks[i]) n++;
-                if (n > most) {
-                    most = n;
-                    best = looks[i];
-                }
-            }
-            out.cells[out.index(x, y, z)] = best == HIDDEN ? HIDDEN : best | (long) wet << WET_SHIFT;
+            long look = waters.n > 0 && (wet >= LOOKS_WET || sides.n == 0) ? look(waters.color(), waters.color()) | WATER : sides.n > 0 ? look(tops.color(), sides.color()) : HIDDEN;
+            out.cells[out.index(x, y, z)] = look == HIDDEN ? HIDDEN : look | (long) wet << WET_SHIFT;
         }
         return out;
+    }
+
+    /** First number of a file with colours. Older ones start with the size. */
+    private static final int COLORS = -1;
+
+    /** Older cells have the numbers of two textures, a tint, and which of them have that tint. They are used until everything around them is converted again. */
+    private static long fromTextures(long c, int[] average) {
+        if (c == EMPTY || c == HIDDEN) return c;
+        int tint = (int) c & 0xFFFFFF, top = average[(int) (c >> 38) & 8191], side = average[(int) (c >> 25) & 8191];
+        return look((c >> 51 & 1) == 1 ? Shade.multiply(top, tint) : top, (c >> 52 & 1) == 1 ? Shade.multiply(side, tint) : side) | c & (WATER | WET);
     }
 
     /** Saves the grid, so that a later change nearby does not need to read this tile's blocks again. */
@@ -103,19 +144,24 @@ final class CellGrid {
         Files.createDirectories(file.getParent());
         Path temporary = Files.createTempFile(file.getParent(), "new", ".tmp");
         try (var out = new GZIPOutputStream(Files.newOutputStream(temporary), 1 << 16)) {
-            ByteBuffer b = ByteBuffer.allocate(12 + cells.length * 8).putInt(size).putInt(height).putInt(baseY);
+            ByteBuffer b = ByteBuffer.allocate(16 + cells.length * 8).putInt(COLORS).putInt(size).putInt(height).putInt(baseY);
             b.asLongBuffer().put(cells);
             out.write(b.array());
         }
         Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    /** @return null if the file does not exist */
-    static CellGrid load(Path file) throws IOException {
+    /**
+     * @param average colours of the textures, which files from older versions name
+     * @return null if the file does not exist
+     */
+    static CellGrid load(Path file, int[] average) throws IOException {
         try (var in = new GZIPInputStream(Files.newInputStream(file), 1 << 16)) {
             ByteBuffer b = ByteBuffer.wrap(in.readAllBytes());
-            CellGrid grid = new CellGrid(b.getInt(), b.getInt(), b.getInt());
+            int first = b.getInt();
+            CellGrid grid = new CellGrid(first == COLORS ? b.getInt() : first, b.getInt(), b.getInt());
             b.asLongBuffer().get(grid.cells);
+            if (first != COLORS) for (int i = 0; i < grid.cells.length; i++) grid.cells[i] = fromTextures(grid.cells[i], average);
             return grid;
         } catch (NoSuchFileException e) {
             return null;
@@ -140,26 +186,88 @@ final class CellGrid {
     }
 
     /** Colours seen from straight above, 0 where there is nothing. */
-    int[] topView(int[] averageColors) {
+    int[] topView() {
         int[] out = new int[size * size];
         for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) for (int y = height - 1; y >= 0; y--) {
             long c = get(x, y, z);
             if (c == EMPTY || c == HIDDEN) continue;
-            int rgb = averageColors[(int) (c >> 38) & 8191];
-            if ((c >> 51 & 1) == 1) rgb = (rgb >> 16 & 255) * ((int) c >> 16 & 255) / 255 << 16 | (rgb >> 8 & 255) * ((int) c >> 8 & 255) / 255 << 8 | (rgb & 255) * ((int) c & 255) / 255;
-            out[z * size + x] = 0xFF000000 | rgb;
+            out[z * size + x] = 0xFF000000 | top(c);
             break;
         }
         return out;
     }
 
     /**
-     * Draws the visible cells as cubes, in units of one cell. Textures keep their real size, so they repeat inside a cell.
-     * @param cellBlocks blocks per cell
+     * Neighbouring faces get exactly the same colour if theirs differ by at most this much, or hardly any could be merged. Walls may differ more.
+     * With these numbers, files are about 5% larger than with one texture per face; exact colours would take 50% more.
      */
-    MeshBuffer mesh(int cellBlocks) {
+    private static final int ALIKE = 24, ALIKE_SIDE = 40;
+    /** Colours that share a step of this size become one. */
+    private static final int ROUND = 32;
+
+    /** Few colours for many: those that are close together all become their average, so that large plain areas keep their own. */
+    private static final class Palette {
+        private static final int STEPS = 255 / ROUND + 1;
+        private final Mix[] mixes = new Mix[STEPS * STEPS * STEPS];
+
+        private static int index(int c) {
+            return ((c >> 16 & 255) / ROUND * STEPS + (c >> 8 & 255) / ROUND) * STEPS + (c & 255) / ROUND;
+        }
+
+        void add(int color) {
+            int i = index(color);
+            if (mixes[i] == null) mixes[i] = new Mix();
+            mixes[i].add(color);
+        }
+
+        int get(int color) {
+            return mixes[index(color)].color();
+        }
+    }
+
+    /** Colours of the faces to one side, so far. */
+    private final class Paint {
+        private final int[] colors = new int[size * size], levels = new int[size * size];
+        private final int axis;
+        private final boolean up;
+        private final Palette palette = new Palette();
+
+        Paint(int side) {
+            this.axis = side >> 1;
+            this.up = side == 3;
+            java.util.Arrays.fill(levels, -2);
+        }
+
+        /** Cells have to come in the order y, z, x. */
+        int color(int x, int y, int z, int wanted) {
+            int i = z * size + x, best = palette.get(wanted), least = (up ? ALIKE : ALIKE_SIDE) + 1;
+            for (int k = 0; k < 3; k++) {
+                if (k == axis) continue;
+                if (k == 0 ? x == 0 : k == 2 && z == 0) continue;
+                int j = k == 0 ? i - 1 : k == 2 ? i - size : i;
+                if (levels[j] != (k == 1 ? y - 1 : y)) continue;
+                int c = colors[j], d = Math.max(Math.abs((c >> 16 & 255) - (wanted >> 16 & 255)), Math.max(Math.abs((c >> 8 & 255) - (wanted >> 8 & 255)), Math.abs((c & 255) - (wanted & 255))));
+                if (d < least) {
+                    least = d;
+                    best = c;
+                }
+            }
+            colors[i] = best;
+            levels[i] = y;
+            return best;
+        }
+    }
+
+    /**
+     * Draws the visible cells as cubes, in units of one cell.
+     * @param white texture that shows a colour as it is
+     */
+    MeshBuffer mesh(int white) {
         FaceMerger.Looks looks = new FaceMerger.Looks();
         FaceMerger merger = new FaceMerger(size, height, looks);
+        Paint[] paints = new Paint[6];
+        for (int i = 0; i < 6; i++) paints[i] = new Paint(i);
+        for (long c : cells) if (c != EMPTY && c != HIDDEN) for (int i = 0; i < 6; i++) paints[i].palette.add(i == 3 ? top(c) : side(c));
         for (int y = 0; y < height; y++) for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
             long c = get(x, y, z);
             if (c == EMPTY || c == HIDDEN) continue;
@@ -170,12 +278,10 @@ final class CellGrid {
                 int nx = x + (axis == 0 ? d : 0), ny = y + (axis == 1 ? d : 0), nz = z + (axis == 2 ? d : 0);
                 boolean inside = nx >= 0 && nz >= 0 && ny >= 0 && nx < size && nz < size && ny < height;
                 if (inside ? get(nx, ny, nz) != EMPTY : ny < 0) continue;
-                boolean top = axis == 1 && positive, tinted = (c >> (top ? 51 : 52) & 1) == 1;
-                int texture = (int) (c >> (top ? 38 : 25)) & 8191, color = Shade.apply(tinted ? (int) c & 0xFFFFFF : 0xFFFFFF, axis, positive);
+                int color = Shade.apply(paints[face].color(x, y, z, axis == 1 && positive ? top(c) : side(c)), axis, positive);
                 int plane = (axis == 0 ? x : axis == 1 ? y : z) + (positive ? 1 : 0);
                 int a = axis == 0 ? z : x, b = axis == 1 ? z : y;
-                merger.add(plane * 16, a, b, looks.id(new FaceMerger.Look(axis, positive, texture, color, MeshBuffer.OPAQUE,
-                        cellBlocks, 0, 0, axis == 1 ? cellBlocks : -cellBlocks)));
+                merger.add(plane * 16, a, b, looks.id(new FaceMerger.Look(axis, positive, white, color, MeshBuffer.OPAQUE, 1, 0, 0, axis == 1 ? 1 : -1)));
             }
         }
         MeshBuffer out = new MeshBuffer();

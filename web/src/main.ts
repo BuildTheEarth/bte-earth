@@ -7,9 +7,10 @@ import {BordersLayer} from './borders';
 import {CloudsLayer} from './clouds';
 import {seconds, setUpControls} from './controls';
 import {setUpCredits} from './credits';
+import {GeneratedGround, PLAIN} from './generated';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
-import {furthestNorth, limitView} from './limits';
+import {furthestNorth, keepOutOfGround, limitView} from './limits';
 import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {OnlineList} from './online';
@@ -18,15 +19,10 @@ import {PHONE, Quality} from './quality';
 import {MapNames, PlaceNamesLayer} from './names';
 import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
+import {setUpExplore} from './explore';
 import {Ground, groundHeight} from './terrain';
 import {MinecraftWorld} from './world';
 
-const PLACES = [
-  {name: 'Brussels centre', view: [4.3525, 50.8435, 330, 0, -32]},
-  {name: 'Uccle', view: [4.3375, 50.7865, 320, 0, -35]},
-  {name: 'Sonian Forest', view: [4.4195, 50.7722, 330, 0, -32]},
-  {name: 'Coastal polder', view: [2.93, 51.1665, 260, 0, -32]},
-];
 const FAR = 1_000_000; // from here on the planet is seen as a whole
 const REFRESH_SECONDS = 15, GROUND_REFRESH_MINUTES = 5;
 
@@ -66,13 +62,17 @@ function goTo(v: number[], duration: number) {
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
 const world = new MinecraftWorld(scene);
+const generated = new GeneratedGround(plain => {
+  world.showPlain(plain);
+  ground.showPlain(plain);
+}, !activeLayers?.has(PLAIN));
 const names = new MapNames(viewer, world);
 const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLayers?.has('roads') ?? true);
 const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
 layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 const clouds = new CloudsLayer(viewer, activeLayers?.has('clouds') ?? true);
-layers.push(players, clouds);
+layers.push(players, generated, clouds);
 const outline = new AreaOutline(scene);
 const card = new PlaceCard(scene, world, () => {
   if (!card.place?.area) void outline.show(undefined);
@@ -83,10 +83,11 @@ function saveView() {
   const p = camera.positionCartographic;
   const view = [CesiumMath.toDegrees(p.longitude).toFixed(6), CesiumMath.toDegrees(p.latitude).toFixed(6), p.height.toFixed(0),
     CesiumMath.toDegrees(camera.heading).toFixed(0), CesiumMath.toDegrees(camera.pitch).toFixed(0)];
-  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
+  history.replaceState(null, '', `#${view.join(',')}/${layers.flatMap(l => l === generated ? l.enabled ? [] : PLAIN : l.enabled ? l.definition.id : []).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
 limitView(viewer, planet()[2] * 1.8);
+keepOutOfGround(viewer, world);
 goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : planet(), 0);
 
 // a link pasted into the address bar of an open map
@@ -201,16 +202,6 @@ home.onclick = () => {
 document.querySelector('#clear')!.append(icon('close'));
 document.querySelector('#magnifier')!.append(icon('search'));
 document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: `data:image/svg+xml,${encodeURIComponent(iconSvg('globe'))}`}));
-for (const place of PLACES) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = place.name;
-  button.onclick = () => {
-    flight++;
-    goTo(place.view, 2.5);
-  };
-  document.querySelector('#places')!.append(button);
-}
 const messages = new Messages();
 setUpControls(viewer, text => messages.say(text), (lon, lat) => {
   card.close();
@@ -230,9 +221,12 @@ const online = new OnlineList(players, name => {
   saveView();
 });
 document.querySelector('#controls [aria-controls=layers]')!.after(online.button);
+void setUpExplore(build => {
+  card.show(build);
+  flyAbove(build.lon, build.lat, build.size);
+});
 const seeHeight = () => {
   const far = camera.positionCartographic.height > FAR;
-  document.body.toggleAttribute('data-far', far);
   scene.globe.maximumScreenSpaceError = far && !PHONE ? 1 : 2; // the whole planet is only a few tiles, so it can be sharp
   panel.refresh();
 };
@@ -245,7 +239,7 @@ camera.moveEnd.addEventListener(() => {
   seeHeight();
   layers.forEach(l => l.update());
 });
-const ground = new Ground(viewer);
+const ground = new Ground(viewer, !generated.enabled);
 layers.forEach(l => l.update());
 
 // --- world ---

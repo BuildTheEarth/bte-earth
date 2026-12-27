@@ -169,8 +169,7 @@ final class BlockTypes {
         }
         if (top[0] < 0) top = side;
         if (side[0] < 0) side = top;
-        boolean tintTop = top[1] != 0xFFFFFF, tintSide = side[1] != 0xFFFFFF;
-        long look = top[0] < 0 ? CellGrid.HIDDEN : CellGrid.look(top[0], tintTop, side[0], tintSide, tintTop ? top[1] : side[1]);
+        long look = top[0] < 0 ? CellGrid.HIDDEN : CellGrid.look(Shade.multiply(world.atlas.average[top[0]], top[1]), Shade.multiply(world.atlas.average[side[0]], side[1]));
         return new Template(faces.toArray(Face[]::new), look, solid);
     }
 
