@@ -175,6 +175,12 @@ Countries, regions, cities, towns, villages, suburbs and hamlets, on by default.
 
 The same layer shows water, parks, airports, stations, metro stations, sights, hospitals and universities, and mountains, with a small icon (`packSpots` in `api/src/roads.ts`, `/api/spots/`). At most the 4 to 16 most important of each kind per map tile are sent, and no shops or restaurants. At most 60 names are on the screen at once.
 
+## The planet from far away
+
+- Blocky clouds with their shadows drift around the planet, as a layer that is on by default (`web/src/clouds.ts`). They fade out between 9,000 and 3,000 km. The picture is made up, not today's weather: `node tools/make-clouds.mjs` draws it, with storms, clear deserts and clouds over the poles.
+- The planet stays upright and the poles stay near its edge (`web/src/limits.ts`): from 13,000 km the camera gets to 39 degrees north or south, from 2,000 km to 70, and close by to 84. It also cannot become smaller than about half the usual size.
+- The line at the bottom and the "Map data" sheet name the sources (`web/src/credits.ts`). Add new ones there: Cesium's own line is not shown.
+
 ## Phase 3: whole planet, every team
 
 Done: real Minecraft textures at every zoom level, the planet's ground, team areas, a production web server.

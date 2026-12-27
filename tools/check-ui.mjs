@@ -158,7 +158,31 @@ const towns = async () => {
   await until(page, 'towns: names can be switched off', () => page.evaluate(() => !bteEarth.names.visible().includes('Wetteren')));
 };
 
-const jobs = {fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
+/** The planet stays upright with the poles out of sight, and does not become a dot. */
+const planet = async () => {
+  const page = await open({viewport: {width: 400, height: 400}}, '#10,30,13000000,0,-90/clouds'), highest = await page.evaluate(() => bteEarth.viewer.scene.screenSpaceCameraController.maximumZoomDistance);
+  await until(page, 'planet: clouds from far away', () => page.evaluate(() => bteEarth.clouds.strength === 1), 40);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(180, 160);
+    await page.mouse.down();
+    await page.mouse.move(180, 300, {steps: 3});
+    await page.mouse.up();
+  }
+  await until(page, 'planet: springs back from the pole, still upright', async () => { const c = await camera(page); return c.lat > 32 && c.lat < 41 && Math.abs(Math.sin(c.heading / 57.29578)) < 0.02; });
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 900);
+  await page.waitForTimeout(1500);
+  await until(page, 'planet: keeps its size', async () => (await camera(page)).height < highest * 1.01);
+  await page.evaluate(() => bteEarth.goTo([20, 78, 60_000, 0, -90], 0));
+  await until(page, 'planet: the far north can be seen from close by, without clouds', async () => Math.abs((await camera(page)).lat - 78) < 0.01 && await page.evaluate(() => bteEarth.clouds.strength === 0));
+  const sources = page.locator('#sources');
+  await page.getByRole('button', {name: 'Map data'}).click();
+  assert.match(await sources.textContent(), /OpenStreetMap contributors.*GeoNames.*ESA WorldCover/);
+  await page.keyboard.press('Escape');
+  assert.equal(await sources.isVisible(), false);
+  console.log('ok: planet: the sources can be read');
+};
+
+const jobs = {planet, fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {

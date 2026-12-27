@@ -30,7 +30,7 @@ export function setUpControls(viewer: Viewer, say: (text: string) => void, goThe
   };
   const zoom = (part: number) => {
     const target = middle(viewer) ?? Cartesian3.add(camera.positionWC, Cartesian3.multiplyByScalar(camera.directionWC, camera.positionCartographic.height, new Cartesian3()), new Cartesian3());
-    if (part < 0 && camera.positionCartographic.height > 3e7) return;
+    if (part < 0 && camera.positionCartographic.height > scene.screenSpaceCameraController.maximumZoomDistance * 0.9) return;
     camera.flyTo({destination: Cartesian3.lerp(camera.positionWC, target, part, new Cartesian3()), orientation: {heading: camera.heading, pitch: camera.pitch, roll: 0}, duration: seconds(0.35)});
   };
 
