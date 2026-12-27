@@ -1,6 +1,7 @@
 import {Cartesian3, Cartographic, Color, PointPrimitiveCollection, type PointPrimitive, type Scene} from 'cesium';
 import {behindPlanet} from './horizon';
 import {icon} from './icons';
+import {pool} from './jobs';
 import type {MinecraftWorld} from './world';
 
 export interface Place {
@@ -155,6 +156,9 @@ export class PlaceCard {
     content.append(header, team, element('h3', 'Teleport there in Minecraft'), teleport, share);
     this.card.replaceChildren(element('div', '', 'handle'), close, content);
     this.card.hidden = false;
+    if (!place.area) void pool.run({kind: 'chunks', lon: place.lon, lat: place.lat}, 0, 0, -1).then(real => {
+      if (!real && this.place === place) header.append(element('p', 'No build team has sent this place to the map yet. The ground here is made from map data.', 'made'));
+    }).catch(error => console.error(error));
     let parts: HTMLElement[];
     try {
       const response = await fetch(`/api/place?lon=${lon}&lat=${lat}`, {signal: AbortSignal.timeout(30_000)});

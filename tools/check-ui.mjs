@@ -107,7 +107,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers', exact: true}).tap();
-  assert.equal(await page.getByRole('switch').count(), 6);
+  assert.equal(await page.getByRole('switch').count(), 7);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -238,7 +238,36 @@ const gaps = async () => {
   console.log('ok: gaps: there is ground wherever nothing was generated');
 };
 
-const jobs = {gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
+/** Generated ground can be told apart from real chunks, by switching it off and by selecting it. */
+const generated = async () => {
+  const page = await open({viewport: {width: 700, height: 500}}, '#4.3525,50.8415,300,0,-60/', true), note = page.locator('#place .made');
+  const settled = () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0);
+  /** The textures of the ground on the screen. */
+  const textures = () => page.evaluate(() => {
+    const found = new Set(), look = n => { if (n.gpu) { const r = new Uint8Array(n.gpu.mesh.rects); for (let i = 0; i < r.length; i += 16) found.add(r[i + 12] | r[i + 13] << 8); } n.children?.forEach(look); };
+    for (const c of bteEarth.world.cells.values()) if (c.kind === 'ground') look(c.root);
+    return [...found].sort().join();
+  });
+  await until(page, 'generated: the ground is there', settled, 60);
+  assert.equal(await page.evaluate(() => bteEarth.layers.find(l => l.definition.id === 'generated').enabled), true, 'links from before the switch keep the generated ground');
+  const before = await textures();
+  let plain;
+  await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8415}));
+  await until(page, 'generated: selecting it tells that it is made up', async () => /No build team/.test(await note.textContent({timeout: 100}).catch(() => '')));
+  await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8480}));
+  await page.waitForTimeout(1500);
+  assert.equal(await note.count(), 0, 'real chunks are not called made up');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await page.getByRole('switch', {name: /Generated ground/}).click();
+  assert.match(page.url(), /plain/);
+  await until(page, 'generated: only the shape of the land is left', async () => await settled() && (plain = await textures()) !== before && !plain.includes(','), 60);
+  await page.reload();
+  await page.waitForFunction(() => window.bteEarth);
+  await until(page, 'generated: the link remembers it', async () => await settled() && await textures() === plain, 60);
+};
+
+const jobs = {generated, gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
