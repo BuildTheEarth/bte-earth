@@ -51,6 +51,42 @@ export function packPlaces(tile: Uint8Array): Uint8Array {
   return Buffer.from(JSON.stringify(out.sort((a, b) => a[2] - b[2]).filter(([, kind]) => !kind || (count.set(kind, (count.get(kind) ?? 0) + 1), count.get(kind)! <= 60))));
 }
 
+/** What is worth finding besides towns: water, parks, airports, stations, metro stations, sights, hospitals and universities, mountains. The page has a look for each, in this order. */
+const WATER = 0, PARK = 1, AIRPORT = 2, STATION = 3, METRO = 4, SIGHT = 5, PUBLIC = 6, PEAK = 7;
+const SPOTS: Record<string, number> = {
+  'park/park': PARK, 'park/nature_reserve': PARK, 'railway/station': STATION, 'railway/halt': STATION, 'railway/subway': METRO,
+  museum: SIGHT, castle: SIGHT, zoo: SIGHT, stadium: SIGHT, monument: SIGHT, attraction: SIGHT, theatre: SIGHT, 'art_gallery/museum': SIGHT, 'town_hall/townhall': SIGHT, theme_park: SIGHT, aquarium: SIGHT, 'library/library': SIGHT,
+  'college/university': PUBLIC, 'college/college': PUBLIC, 'hospital/hospital': PUBLIC,
+};
+/** Most of each kind in one map tile: the most important ones. */
+const MOST_SPOTS = [12, 10, 4, 12, 12, 16, 8, 6];
+
+/** Landmarks, parks, stations and water in a map tile, as JSON: [name, kind, rank, x, y]. A low rank is an important place. */
+export function packSpots(tile: Uint8Array): Uint8Array {
+  const {layers} = new VectorTile(new PbfReader(tile)), out: [string, number, number, number, number][] = [], seen = new Set<string>();
+  const add = (layerName: string, kindOf: (p: Record<string, unknown>) => number | undefined, rankOf = (p: Record<string, unknown>) => Number(p.rank) || 30) => {
+    const layer = layers[layerName];
+    for (let i = 0; layer && i < layer.length; i++) {
+      const feature = layer.feature(i), p = feature.properties, kind = kindOf(p), name = String(p['name:latin'] || p.name || '').trim();
+      if (kind === undefined || !name || name.length > 60) continue;
+      // lakes are named along a line; its middle will do
+      const line = feature.type === 3 ? undefined : feature.loadGeometry()[0], middle = line?.[line.length >> 1];
+      if (!middle) continue;
+      const n = 4096 / feature.extent, [a, b] = [Math.round(middle.x * n), Math.round(middle.y * n)], key = `${kind} ${name}`;
+      if (a < 0 || b < 0 || a >= 4096 || b >= 4096 || seen.has(key)) continue; // a station is often there once for each platform
+      seen.add(key);
+      out.push([name, kind, rankOf(p), a, b]);
+    }
+  };
+  add('water_name', () => WATER, p => ({ocean: 1, sea: 2, bay: 8}[String(p.class)] ?? 20));
+  add('park', p => p.class === 'national_park' && Number(p.rank) <= 3 ? PARK : undefined, () => 1);
+  add('aerodrome_label', p => p.iata ? AIRPORT : undefined, p => p.class === 'international' ? 1 : 5);
+  add('mountain_peak', p => p.class === 'peak' && Number(p.rank) <= 2 ? PEAK : undefined);
+  add('poi', p => SPOTS[`${p.class}/${p.subclass}`] ?? SPOTS[String(p.class)] ?? SPOTS[String(p.subclass)]);
+  const count = MOST_SPOTS.map(() => 0);
+  return Buffer.from(JSON.stringify(out.sort((a, b) => a[2] - b[2]).filter(([, kind]) => count[kind]++ < MOST_SPOTS[kind])));
+}
+
 /** Street names and road numbers of a map tile, as JSON: [text, kind, 1 for a number, x, y, step x, step y, ...]. */
 export function packNames(tile: Uint8Array): Uint8Array {
   const layer = new VectorTile(new PbfReader(tile)).layers.transportation_name, out: (string | number)[][] = [];
