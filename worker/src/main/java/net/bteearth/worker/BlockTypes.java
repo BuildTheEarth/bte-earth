@@ -22,6 +22,8 @@ final class BlockTypes {
 
     /** Index 0 means "not looked up yet". */
     final class Type {
+        /** For heads that are drawn with their own picture, otherwise null. */
+        final Heads.Kind head;
         final int id;
         final BlockState state;
         final byte kind;
@@ -42,6 +44,7 @@ final class BlockTypes {
             this.leaves = state.getId().getValue().endsWith("_leaves");
             this.hidesItself = p.getCullingIdentical();
             this.randomOffset = p.isRandomOffset();
+            this.head = Heads.kind(state);
         }
 
         boolean isLava() {

@@ -5,12 +5,13 @@ import net.bteearth.projection.OutOfBoundsException;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
  * Writes a mesh in the map's own format, which web/src/mesh.ts reads. Everything is little-endian:
  * <pre>
- * uint32    "BTE4"
+ * uint32    "BTE4", or "BTE5" if there are heads
  * uint32    number of quads of any shape: opaque, with holes, translucent
  * uint32    number of rectangles for each kind and side: kind * 6 + axis * 2 + (faces the positive direction)
  * float64   x 3: earth-centred position of the tile's corner
@@ -19,12 +20,16 @@ import java.util.*;
  * uint32    number of looks, then for each: red, green, blue, turn (1 = texture on its side, 2 = u backwards, 4 = v backwards), uint16 texture
  * bytes     rectangles, column by column: plane, b (both as steps from the last one), a, width - 1, height - 1, look
  * bytes     quads, column by column: 12 coordinates, 8 texture coordinates, texture, red, green, blue
+ * uint32    only with heads, as all that follows: number of heads
+ * bytes     heads, column by column: x, y, z, turn (0 to 15 from north by east, 16 to 19 on a wall), picture
+ * ascii     x 64 for each picture: its name, filled up with spaces
+ * uint32    number of pictures
  * </pre>
  * Numbers of 16 bits are split into a column of low and one of high bytes, because similar bytes next to each other compress far better.
  * Rectangles are sorted by kind and side, so that sides that face away can be skipped.
  */
 final class TileWriter {
-    private static final int MAGIC = 0x34455442;
+    private static final int MAGIC = 0x34455442, MAGIC_WITH_HEADS = 0x35455442;
     /** Steps per cell for the corners of quads. They may stick out one cell to every side, and be up to 2000 cells high. */
     static final int STEPS = 256, STEPS_UP = 32;
     static final int UV_STEPS = 128;
@@ -124,9 +129,19 @@ final class TileWriter {
             q.narrow(mesh.color[i]);
         }
 
+        Columns h = new Columns(mesh.heads.size(), 7);
+        for (int[] head : mesh.heads) {
+            h.narrow(head[0]);
+            h.wide(head[1]);
+            h.narrow(head[2]);
+            h.narrow(head[3]);
+            h.wide(head[4]);
+        }
+        boolean heads = !mesh.heads.isEmpty();
+
         double[] heights = mesh.heights();
-        ByteBuffer out = ByteBuffer.allocate(4 + 21 * 4 + 24 + 48 + 12 + 4 + looks.size() * 6 + r.data.length + q.data.length).order(ByteOrder.LITTLE_ENDIAN);
-        out.putInt(MAGIC);
+        ByteBuffer out = ByteBuffer.allocate(4 + 21 * 4 + 24 + 48 + 12 + 4 + looks.size() * 6 + r.data.length + q.data.length + (heads ? 8 + h.data.length + mesh.pictures.size() * 64 : 0)).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(heads ? MAGIC_WITH_HEADS : MAGIC);
         for (int n : quadCounts) out.putInt(n);
         for (int n : rectCounts) out.putInt(n);
         double[] f = frame.numbers();
@@ -135,7 +150,13 @@ final class TileWriter {
         out.putFloat(place.cellBlocks).putFloat((float) heights[0]).putFloat((float) heights[1]);
         out.putInt(looks.size());
         for (long k : looks.keySet()) out.put((byte) (k >> 16)).put((byte) (k >> 8)).put((byte) k).put((byte) (k >> 48)).putShort((short) (k >> 24));
-        return out.put(r.data).put(q.data).array();
+        out.put(r.data).put(q.data);
+        if (heads) {
+            out.putInt(mesh.heads.size()).put(h.data);
+            for (String name : mesh.pictures.keySet()) out.put("%-64s".formatted(name).getBytes(StandardCharsets.US_ASCII));
+            out.putInt(mesh.pictures.size());
+        }
+        return out.array();
     }
 
     private static int side(FaceMerger.Look k) {

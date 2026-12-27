@@ -17,7 +17,7 @@ for (const g of JSON.parse(fs.readFileSync(`${dir}/manifest.json`)).groups) for 
     }
   });
 }
-let tiles = 0, faces = 0;
+let tiles = 0, faces = 0, heads = 0;
 for (const name of listed) {
   const data = zlib.gunzipSync(fs.readFileSync(`${dir}/tiles/${name.slice(0, 3)}/${name}.tile`)), m = readTile(new Uint8Array(data).buffer), view = new DataView(m.rects);
   const bad = text => { throw new Error(`${name}: ${text}`); };
@@ -33,7 +33,18 @@ for (const name of listed) {
     }
   });
   if (row * RECT_BYTES !== m.rects.byteLength || m.quads.byteLength !== m.quadCounts.reduce((a, b) => a + b) * QUAD_BYTES) bad('wrong number of faces');
+  if (m.heads) {
+    const at = new Uint16Array(m.heads);
+    for (let q = 0; q < at.length; q += QUAD_BYTES / 2) {
+      if (at[q + 18] >= m.pictures) bad('a head has no picture');
+      for (let c = 0; c < 12; c++) {
+        const p = c % 3 === 1 ? at[q + c] / 32 : at[q + c] / 256 - 1;
+        if (c % 3 === 1 ? p < m.lo - 0.001 || p > m.hi + 0.001 : p < 0 || p > SIZE) bad('a head lies outside');
+      }
+    }
+    heads += m.heads.byteLength / QUAD_BYTES / 12;
+  }
   faces += row + m.quads.byteLength / QUAD_BYTES;
   tiles++;
 }
-console.log(`${tiles} tiles valid, ${faces} faces`);
+console.log(`${tiles} tiles valid, ${faces} faces, ${heads} heads`);

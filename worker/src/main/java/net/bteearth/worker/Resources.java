@@ -28,6 +28,7 @@ final class Resources {
     /** Textures by the material index BlueMap assigns to faces. */
     final List<Texture> textures;
     final TextureAtlas atlas;
+    final Heads heads;
     /** Atlas index by texture name, plus the biome colour map, for the ground between the builds. */
     final byte[] names;
 
@@ -61,6 +62,13 @@ final class Resources {
         textures = new ArrayList<>(Collections.nCopies(byId.isEmpty() ? 1 : byId.lastKey() + 1, Texture.MISSING));
         byId.forEach(textures::set);
         atlas = new TextureAtlas(textures);
+        heads = new Heads(name -> {
+            for (Path root : roots) {
+                byte[] png = read(root, "assets/minecraft/textures/" + name + ".png");
+                if (png != null) return ImageIO.read(new ByteArrayInputStream(png));
+            }
+            return null;
+        });
 
         JsonObject index = new JsonObject(), out = new JsonObject();
         pack.getTextures().entrySet().stream().sorted(Comparator.comparing(e -> e.getKey().getFormatted()))

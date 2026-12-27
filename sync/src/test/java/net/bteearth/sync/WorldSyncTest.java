@@ -50,6 +50,21 @@ class WorldSyncTest {
     }
 
     @Test
+    void anUpdateOfThePluginSendsOnlyWhatTurnsOutDifferent() throws Exception {
+        world.save();
+        pass();
+        // as if an older version had uploaded everything, but one chunk differently
+        Path file = folder.resolve("state/r.0.0.state");
+        var state = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(file));
+        state.putInt(0, 1).putLong(20 + 2 * 12 + 4, 12345);
+        java.nio.file.Files.write(file, state.array());
+        live.clear();
+        assertEquals(1, pass().uploaded());
+        assertEquals(List.of(false), live, "in the background");
+        assertEquals(0, pass().uploaded());
+    }
+
+    @Test
     void sendsAgainAfterAFailedUpload() throws Exception {
         offline = true;
         assertThrows(IOException.class, this::pass);

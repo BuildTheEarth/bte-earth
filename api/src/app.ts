@@ -8,6 +8,7 @@ import {gzip} from 'node:zlib';
 import {contains, flatten, TeamAreas} from './areas.ts';
 import {MAX_BORDER_LEVEL, packBorders} from './borders.ts';
 import {download, FileCache} from './files.ts';
+import {HEAD_BYTES, headNames, headOf, limiter} from './heads.ts';
 import {Land, landName} from './land.ts';
 import {MAX_LEVEL} from './landcover.ts';
 import {MAX_ROAD_LEVEL, packNames, packPlaces, packRoads} from './roads.ts';
@@ -262,6 +263,35 @@ export function createApp(folders: Folders) {
     return data;
   }
 
+  const downloads = limiter(16);
+  const usualHead = () => fsp.readFile(path.join(folders.tiles, 'heads/player.bin')).catch(() => Buffer.alloc(HEAD_BYTES));
+  /** The heads in a converted tile, one picture after the other. The game's usual player stands in for pictures that cannot be had. */
+  async function heads(tile: string): Promise<{data: Buffer; complete: boolean} | undefined> {
+    const file = await fsp.readFile(path.join(folders.tiles, 'tiles', tile.slice(0, 3), `${tile}.tile`)).catch(() => undefined);
+    const names = file && headNames(file);
+    if (!names?.length) return undefined;
+    let failed = 0;
+    const pictures = await Promise.all(names.map(async name => {
+      try {
+        // the converter has those from the game, and gives them shorter names
+        const picture = name.length === 20 ? await fsp.readFile(path.join(folders.tiles, 'heads', `${name}.bin`)) : await fsp.readFile(path.join(folders.cache, await cached(`heads-1/${name.slice(0, 2)}/${name}.bin`, 1e6, () => downloads(async () => {
+          try {
+            return headOf(await downloadSkin(name));
+          } catch (error) {
+            if (/: 404$/.test(String(error))) return usualHead(); // does not exist any more
+            throw error;
+          }
+        }))));
+        if (picture.length === HEAD_BYTES) return picture;
+      } catch (error) {
+        if (!failed) console.error(`Heads of tile ${tile}:`, error);
+      }
+      failed++;
+      return usualHead();
+    }));
+    return {data: await pack(Buffer.concat(pictures)), complete: !failed};
+  }
+
   function readFeatures(file: string): Indexed[] {
     const time = fs.statSync(file).mtimeMs;
     let entry = collections.get(file);
@@ -343,6 +373,14 @@ export function createApp(folders: Folders) {
       // only skins in use, so that nobody can fill the disk with others
       if (!(await online()).skins.has(skin)) return fail(res, 404), true;
       await sendFile(req, res, folders.cache, `/${await cached(`skins/${skin}.png`, 1e6, () => downloadSkin(skin))}`, {'Cache-Control': MONTH});
+      return true;
+    }
+    const headTile = /^\/api\/heads\/([0-9a-f]{20})$/.exec(p)?.[1];
+    if (headTile) {
+      const found = await heads(headTile);
+      if (!found) return fail(res, 404), true;
+      res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Content-Encoding': 'gzip', 'Content-Length': found.data.length, 'Cache-Control': found.complete ? FOREVER : 'public, max-age=300'});
+      res.end(found.data);
       return true;
     }
     return false;

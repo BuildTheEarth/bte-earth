@@ -41,6 +41,8 @@ const TILE = 128, CELL = 4096, TOP = 5;
 const RANGE = 12_000;
 /** What was loaded stays until it is this much farther away, so that small moves do not load it again. */
 const KEEP = 1.15;
+/** Heads get their own picture when the camera comes this close to the square they are in, in metres. From further away they are a few pixels. */
+const HEADS = PHONE ? 50 : 90;
 /** A change of detail: blocks take the shape of coarser ones (only when those replace them), dissolve, and grow into their own shape. */
 const SHRINK_MS = 250, DISSOLVE_MS = 250, GROW_MS = 400;
 const smooth = (t: number) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -188,6 +190,18 @@ export class MinecraftWorld {
     } catch (error) {
       console.error(error);
       setTimeout(() => tile.roads = tile.roads === 'waiting' ? undefined : tile.roads, 5000);
+    }
+  }
+
+  /** Loads the pictures on the heads in a tile. */
+  private async portray(node: Node, tile: GpuTile, distance: number) {
+    tile.pictures = 'waiting';
+    try {
+      const data = await pool.run({kind: 'heads', url: `/api/heads/${tile.name}`}, node.cell.x >> 12, node.cell.z >> 12, 1000 + distance);
+      if (tile.pictures === 'waiting') tile.pictures = {data};
+    } catch (error) {
+      console.error(error);
+      setTimeout(() => tile.pictures = tile.pictures === 'waiting' ? undefined : tile.pictures, 30_000);
     }
   }
 
@@ -452,6 +466,7 @@ export class MinecraftWorld {
       node.hi = hi;
       node.final = final;
       if (tile) {
+        tile.name = name;
         const add = () => {
           if (waiting) this.uploads.push({node, tile, name});
           waiting = false;
@@ -660,6 +675,17 @@ export class MinecraftWorld {
       if (!tile.roads) void this.pave(tile, 1000 * tile.mesh.cell);
       else if (sent < UPLOAD_BYTES) {
         const bytes = tile.uploadRoads(context, now);
+        sent += bytes;
+        this.bytes += bytes;
+      }
+    }
+    for (const {item: {tile}, on} of this.items.values()) if (tile.headCount) {
+      if (!tile.pictures) {
+        const {size, mesh: {lo, hi}} = tile, [x, y, z] = tile.toLocal(position.x, position.y, position.z);
+        const distance = Math.hypot(Math.max(-x, 0, x - size), Math.max(lo - y, 0, y - hi), Math.max(-z, 0, z - size));
+        if (distance < HEADS) void this.portray(on, tile, distance);
+      } else if (sent < UPLOAD_BYTES) {
+        const bytes = tile.uploadPictures(context);
         sent += bytes;
         this.bytes += bytes;
       }

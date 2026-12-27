@@ -15,6 +15,7 @@ public final class RegionWriter {
     private final int regionX, regionZ, minY, sections;
     private final List<String> palette = new ArrayList<>(List.of("minecraft:air"));
     private final Map<String, Integer> paletteIds = new HashMap<>(Map.of("minecraft:air", 0));
+    private final Map<Integer, List<Object>> heads = new HashMap<>();
     private final short[][] blocks; // [chunk * sections + section][4096]
 
     /** @param minY lowest block, a multiple of 16 */
@@ -36,6 +37,18 @@ public final class RegionWriter {
             palette.add(k);
             return palette.size() - 1;
         });
+    }
+
+    /**
+     * Adds what a player head stores, with private data like on a real server.
+     * @param picture name of the skin on Mojang's server
+     */
+    public void head(int x, int y, int z, String state, String picture) {
+        set(x, y, z, state);
+        String textures = "{\"profileName\":\"SecretPlayer\",\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + picture + "\"}}}";
+        String value = Base64.getEncoder().encodeToString(textures.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Map<String, Object> profile = Map.of("name", "SecretPlayer", "id", new int[]{1, 2, 3, 4}, "properties", List.of(Map.of("name", "textures", "value", value, "signature", "SecretSignature")));
+        heads.computeIfAbsent((z >> 4) * 32 + (x >> 4), k -> new ArrayList<>()).add(Map.of("id", "minecraft:skull", "x", regionX * 512 + x, "y", y, "z", regionZ * 512 + z, "profile", profile));
     }
 
     public String get(int x, int y, int z) {
@@ -74,7 +87,7 @@ public final class RegionWriter {
         chunk.put("LastUpdate", 0L);
         chunk.put("InhabitedTime", 0L);
         chunk.put("sections", list);
-        chunk.put("block_entities", List.of());
+        chunk.put("block_entities", heads.getOrDefault(c, List.of()));
         return chunk;
     }
 

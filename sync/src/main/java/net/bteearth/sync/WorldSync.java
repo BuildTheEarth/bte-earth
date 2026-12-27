@@ -71,7 +71,7 @@ public final class WorldSync {
                 if (a.size() == 0) continue; // just created
                 Found found = new Found(f, p, a.lastModifiedTime().toMillis(), a.size());
                 long[] before = known.get(p);
-                if (before == null) fresh.add(found);
+                if (before == null || before[0] < 0) fresh.add(found);
                 else if (before[0] != found.modified || before[1] != found.size) changed.add(found);
             }
         }

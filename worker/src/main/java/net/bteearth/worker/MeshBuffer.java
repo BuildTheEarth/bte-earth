@@ -1,6 +1,6 @@
 package net.bteearth.worker;
 
-import java.util.Arrays;
+import java.util.*;
 
 /** Growable lists of faces in tile-local cell units: merged rectangles, and quads of any other shape. */
 final class MeshBuffer {
@@ -21,8 +21,17 @@ final class MeshBuffer {
     int[] texture = new int[64];
     byte[] kind = new byte[64];
 
+    /** Heads with their own picture: x, y, z, turn, index of the picture. */
+    final List<int[]> heads = new ArrayList<>();
+    /** Names of the pictures and their index. */
+    final Map<String, Integer> pictures = new LinkedHashMap<>();
+
+    void addHead(int x, int y, int z, int turn, String picture) {
+        heads.add(new int[]{x, y, z, turn, pictures.computeIfAbsent(picture, k -> pictures.size())});
+    }
+
     boolean isEmpty() {
-        return rects + quads == 0;
+        return rects + quads + heads.size() == 0;
     }
 
     void add(int plane16, int a, int b, int w, int h, FaceMerger.Look k) {
@@ -61,6 +70,10 @@ final class MeshBuffer {
         for (int i = 0; i < quads * 4; i++) {
             lo = Math.min(lo, position[i * 3 + 1]);
             hi = Math.max(hi, position[i * 3 + 1]);
+        }
+        for (int[] h : heads) {
+            lo = Math.min(lo, h[1]);
+            hi = Math.max(hi, h[1] + 1);
         }
         for (int i = 0; i < rects; i++) {
             boolean flat = look[i].axis() == 1;
