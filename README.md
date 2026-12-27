@@ -196,9 +196,9 @@ Before opening the map to the public, and now and then after that, make the grou
 Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v1/players`, for the web server or `npm run dev` to show who is online. Give the web server its own `PORT`, because both services use 8080 by default.
 
 - Positions are shown 10 seconds late by default. The plugin holds newer ones back.
-- Nobody is shown until they agree: `/bteearth show` tells what becomes public, `/bteearth show yes` agrees, and `/bteearth hide` takes it back at once. This is per server, and players are told about it once.
-- The upload service ignores players from plugins before 0.5, which did not ask. Update it before the plugins.
-- Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams choose with `players.show` in `config.yml` whether their players can do this at all; it is off in a new configuration.
+- Players are shown unless they use `/bteearth hide`; `/bteearth show` undoes that. Both are for everyone and apply to that server only. Players are told about this once.
+- Vanished, invisible and spectating players and those in unlisted worlds are never sent. Teams can turn the layer off with `players.show` in `config.yml`; it is on in a new configuration.
+- The upload service from 0.3.8 and 0.3.9 only takes players from plugin 0.5. Newer ones take them from every plugin, so update the upload service before the plugins.
 - Positions are only kept in memory and are forgotten 20 seconds after a server goes silent. Names, skins and positions are public while shown; player ids are never sent.
 - The web server downloads skins from Mojang and keeps them in `CACHE_DIR`.
 - The button with the builder's face lists everyone online with their country and its flag, and flies to who is chosen. The country is worked out by the web server from the position, using borders that are right to about a kilometre.

@@ -1,13 +1,13 @@
 name: BteEarth
-version: "0.5.0"
+version: "0.6.0"
 main: net.bteearth.plugin.BteEarthPlugin
 api-version: "1.21"
 folia-supported: true
 description: Sends this server's builds to the BTE Earth map.
 commands:
   bteearth:
-    description: Shows you on the map or hides you, or shows the sync status
-    usage: /bteearth [show | hide | reload]
+    description: Hides you from the map, or shows the sync status
+    usage: /bteearth [hide | show | reload]
 permissions:
   bteearth.admin:
     description: See the sync status and reload the settings

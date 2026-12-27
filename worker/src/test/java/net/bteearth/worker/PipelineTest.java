@@ -131,19 +131,18 @@ class PipelineTest {
             uploader.register("shifted", 1000, -50, 2000);
             double[] block = net.bteearth.projection.BteProjection.fromGeo(4.35, 50.85);
             String player = "{\"name\":\"%s\",\"skin\":\"%s\",\"world\":\"%s\",\"x\":" + (block[0] - 1000) + ",\"y\":120,\"z\":" + (block[1] - 2000) + "}";
-            String agreed = "{\"consent\":true,\"players\":[%s]}";
-            uploader.sendPlayers(agreed.formatted(player.formatted("Builder", "ab12", "shifted") + "," + player.formatted("Elsewhere", "", "unknown") + "," + player.formatted("Odd", "../x", "shifted")));
+            uploader.sendPlayers("[" + player.formatted("Builder", "ab12", "shifted") + "," + player.formatted("Elsewhere", "", "unknown") + "," + player.formatted("Odd", "../x", "shifted") + "]");
             String answer = client.send(list, HttpResponse.BodyHandlers.ofString()).body();
             assertTrue(answer.contains("{\"name\":\"Builder\",\"skin\":\"ab12\",\"lon\":4.35,\"lat\":50.85,\"height\":70.0}"), answer);
             assertFalse(answer.contains("Elsewhere") || answer.contains(".."), answer);
-            for (String bad : List.of("{", "{}", "1", agreed.formatted("1"), agreed.formatted("{}"), agreed.formatted("null"), player.formatted("a", "", "shifted")))
+            for (String bad : List.of("{", "{}", "1", "[1]", "[{}]", "[null]", "{\"players\":1}", player.formatted("a", "", "shifted")))
                 assertThrows(IOException.class, () -> uploader.sendPlayers(bad), bad);
-            // what plugins send that never asked their players
-            uploader.sendPlayers("[" + player.formatted("Builder", "ab12", "shifted") + "]");
+            uploader.sendPlayers("[]");
             assertEquals("{\"players\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
-            uploader.sendPlayers(agreed.formatted(player.formatted("Builder", "ab12", "shifted")));
+            // as plugin 0.5 sends it
+            uploader.sendPlayers("{\"consent\":true,\"players\":[" + player.formatted("Builder", "ab12", "shifted") + "]}");
             assertTrue(client.send(list, HttpResponse.BodyHandlers.ofString()).body().contains("Builder"));
-            uploader.sendPlayers(agreed.formatted(""));
+            uploader.sendPlayers("[]");
             assertEquals("{\"players\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
             try (var stranger = new HttpUploader(url, "wrong", new RateLimiter(0))) {
                 assertThrows(IOException.class, () -> stranger.sendPlayers("[]"));
