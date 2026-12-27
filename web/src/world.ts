@@ -27,6 +27,8 @@ export interface Group {
 interface Listed {
   id: string;
   uri: string;
+  /** Address of its picture from above. */
+  map: string;
   center: [number, number];
   origin: [number, number];
   top: string;
@@ -354,7 +356,7 @@ export class MinecraftWorld {
     }
     for (const key of wanted) {
       const [cx, cz] = key.split(',').map(Number), id = `ground ${key}`, x = cx * CELL, z = cz * CELL;
-      const holes = listed.filter(c => Math.abs(c.origin[0] - x) < CELL + 100 && Math.abs(c.origin[1] - z) < CELL + 100).map(c => `${c.origin}:${c.footprint}`).sort().join();
+      const holes = listed.filter(c => Math.abs(c.origin[0] - x) < CELL + 100 && Math.abs(c.origin[1] - z) < CELL + 100).map(c => `${c.origin} ${c.footprint} ${c.map}`).sort().join('\n');
       let cell = this.cells.get(id);
       if (!cell) {
         const frame = frameOf(x, 0, z, CELL, 1, 1);
@@ -363,7 +365,9 @@ export class MinecraftWorld {
         cell = this.make(id, 'ground', x, z, frame, 'v0');
         cell.holes = holes;
       } else if (cell.holes !== holes) {
+        const same = await this.sameShape(cell.holes, holes);
         cell.holes = holes;
+        if (same) continue;
         cell.version++;
         const renew = (n: Node) => {
           this.rename(n, `v${cell!.version}`);
@@ -380,6 +384,18 @@ export class MinecraftWorld {
       this.scanned = undefined;
       throw (failed as PromiseRejectedResult).reason;
     }
+  }
+
+  /** Whether builds still end at the same places. They change all the time, and the ground around them seldom has to. */
+  private async sameShape(before: string, now: string): Promise<boolean> {
+    const a = before.split('\n').map(l => l.split(' ')), b = now.split('\n').map(l => l.split(' '));
+    if (a.length !== b.length || a.some((l, i) => l[0] !== b[i][0] || l[1] !== b[i][1])) return false;
+    const outline = (uri: string) => pool.run({kind: 'outline', uri}, 0, 0, 0).catch(() => null);
+    for (let i = 0; i < a.length; i++) if (a[i][2] !== b[i][2]) {
+      const [old, fresh] = await Promise.all([outline(a[i][2]), outline(b[i][2])]);
+      if (old === null || old !== fresh) return false;
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- loading

@@ -182,7 +182,24 @@ const planet = async () => {
   console.log('ok: planet: the sources can be read');
 };
 
-const jobs = {planet, fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
+/** There is something below every spot, also where a world ends in the middle of a tile. Only says much for a world with missing chunks; AT is a place at its edge. */
+const gaps = async () => {
+  const [lon, lat] = (process.env.AT ?? '4.3525,50.8450').split(',').map(Number);
+  const page = await open({viewport: {width: 400, height: 400}}, `#${lon},${lat},350,0,-90/`, true);
+  await until(page, 'gaps: the blocks are there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 60);
+  const empty = await page.evaluate(([lon, lat]) => {
+    const {viewer, world} = bteEarth, Cartographic = viewer.camera.positionCartographic.constructor, found = [];
+    for (let i = -15; i <= 15; i++) for (let j = -15; j <= 15; j++) {
+      const at = [lon + i * 1e-4, lat + j * 6e-5];
+      if (world.getHeight(Cartographic.fromDegrees(...at)) === undefined) found.push(at.map(v => v.toFixed(4)).join());
+    }
+    return found;
+  }, [lon, lat]);
+  assert.equal(empty.length, 0, `nothing at ${empty.length} of 961 spots, such as ${empty.slice(0, 5).join(' ')}`);
+  console.log('ok: gaps: there is ground wherever nothing was generated');
+};
+
+const jobs = {gaps, planet, fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
