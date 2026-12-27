@@ -147,6 +147,18 @@ export class MapNames {
     return [...this.shown].filter(l => l.wanted).map(l => l.text);
   }
 
+  /** The town, park and so on whose name is at this point of the screen. `area` is true for what can have an outline. */
+  at(x: number, y: number): {name: string; lon: number; lat: number; area: boolean; size: number} | undefined {
+    for (const l of this.shown) {
+      if (!l.town || !l.wanted) continue;
+      const [p] = this.place(l) ?? [];
+      if (!p || Math.abs(x - p.x) > Math.max(l.width / 2, 12) + 4 || y > p.y + l.size * 0.7 || y < p.y - (l.town.icon ? BELOW + ICON / 2 + 2 : l.size * 0.7)) continue;
+      const spot = SPOTS.includes(l.town), [lon, lat] = l.line[0];
+      return {name: l.name, lon: CesiumMath.toDegrees(lon), lat: CesiumMath.toDegrees(lat), area: !spot, size: spot ? 300 : [1_000_000, 200_000, 15_000, 10_000, 4000, 3000, 1500, 1500][l.kind]};
+    }
+    return undefined;
+  }
+
   // ---------------------------------------------------------------- loading
 
   /** Finds the map tiles in view: small ones nearby, with all streets, and larger ones with only the main roads. */

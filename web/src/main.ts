@@ -2,6 +2,7 @@ import {Cartesian2, Cartesian3, Cartographic, Color, Credit, IntersectionTests, 
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import '@fontsource-variable/rubik';
 import './style.css';
+import {above, AreaOutline, findArea, type AreaHint} from './area';
 import {BordersLayer} from './borders';
 import {seconds, setUpControls} from './controls';
 import {icon, iconSvg} from './icons';
@@ -39,7 +40,7 @@ scene.screenSpaceCameraController.minimumZoomDistance = 3;
 // as sharp as the screen; Cesium would draw fewer pixels on most new screens
 viewer.useBrowserRecommendedResolution = false;
 
-// --- view state in the URL: #lon,lat,height,heading,pitch/layer+layer/lat,lon of the selected place ---
+// --- view state in the URL: #lon,lat,height,heading,pitch/layer+layer/lat,lon of the selected place,id of the selected area ---
 const [viewPart, layerPart, placePart] = location.hash.slice(1).split('/');
 const saved = viewPart.split(',').map(Number);
 const activeLayers = layerPart === undefined ? undefined : new Set(layerPart.split('+'));
@@ -64,13 +65,17 @@ const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
 layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 layers.push(players);
-const card = new PlaceCard(scene, world, saveView);
+const outline = new AreaOutline(scene);
+const card = new PlaceCard(scene, world, () => {
+  if (!card.place?.area) void outline.show(undefined);
+  saveView();
+});
 
 function saveView() {
   const p = camera.positionCartographic;
   const view = [CesiumMath.toDegrees(p.longitude).toFixed(6), CesiumMath.toDegrees(p.latitude).toFixed(6), p.height.toFixed(0),
     CesiumMath.toDegrees(camera.heading).toFixed(0), CesiumMath.toDegrees(camera.pitch).toFixed(0)];
-  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}` : ''}`);
+  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
 goTo(saved.length === 5 && saved.every(Number.isFinite) ? saved : planet(), 0);
@@ -103,12 +108,63 @@ function keepVisible(point: Cartesian3) {
   const shift = Cartesian3.subtract(point, there, new Cartesian3());
   camera.flyTo({destination: Cartesian3.add(camera.positionWC, shift, shift), orientation: {heading: camera.heading, pitch: camera.pitch, roll: 0}, duration: seconds(0.5)});
 }
-setUpSearch(result => {
-  card.show(result);
-  flyAbove(result.lon, result.lat, result.size);
+/** Flies to where all of an area can be seen from above, beside the card. */
+function flyOver(box: [number, number, number, number]) {
+  flight++;
+  const phone = card.coversFrom !== undefined, wide = scene.canvas.clientWidth;
+  camera.flyTo({destination: above(camera, box, phone || wide < 700 ? 0 : 400 / wide, phone ? 0.45 : 0), orientation: {heading: 0, pitch: -Math.PI / 2, roll: 0}, duration: seconds(2.5)});
+}
+/** Selects a country, region or town: its card, and its outline as soon as that is known. */
+async function selectArea(hint: AreaHint & {type?: string; box?: [number, number, number, number]}, fly = true) {
+  const place = {lon: hint.lon, lat: hint.lat, name: hint.name, detail: hint.detail, type: hint.type, osm: hint.osm, area: true}, mine = flight + 1;
+  void outline.show(undefined);
+  void card.show(place);
+  if (fly) {
+    if (hint.box) flyOver(hint.box);
+    else if (hint.size > 5000) {
+      const d = hint.size / 222_000, e = d / Math.cos(CesiumMath.toRadians(hint.lat));
+      flyOver([hint.lon - e, hint.lat - d, hint.lon + e, hint.lat + d]);
+    } else flyAbove(hint.lon, hint.lat, hint.size);
+  }
+  const started = performance.now();
+  try {
+    const area = await findArea(hint);
+    if (card.place !== place) return;
+    if (!area) {
+      place.area = false; // a village without borders of its own gets a marker
+      return;
+    }
+    place.osm = area.osm;
+    void outline.show(area);
+    saveView();
+    // now that its size is known, unless the visitor already moved on
+    if (fly && !hint.box && flight === mine && performance.now() - started < 6000) flyOver(area.box);
+    return area;
+  } catch (error) {
+    if (card.place !== place) return;
+    console.error(error);
+    place.area = false;
+  }
+}
+setUpSearch({
+  choose(result) {
+    if (result.kind === 'player') return void players.visit(result.name);
+    if (result.kind === 'place' || result.kind === 'area') return void selectArea(result);
+    card.show(result);
+    flyAbove(result.lon, result.lat, result.size);
+  },
+  players: text => players.find(text),
+  near() {
+    const {longitude, latitude, height} = camera.positionCartographic;
+    return height < 300_000 ? {lon: CesiumMath.toDegrees(longitude), lat: CesiumMath.toDegrees(latitude)} : undefined;
+  },
 });
 new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cartesian2}) => {
   if (players.visit(scene.pick(click.position, PHONE ? 25 : 5, PHONE ? 25 : 5)?.id)) return;
+  // names can be clicked as well
+  const label = names.at(click.position.x, click.position.y);
+  if (label?.area) return void selectArea({...label, size: label.size}, true);
+  if (label) return void card.show({lon: label.lon, lat: label.lat, name: label.name});
   const ray = camera.getPickRay(click.position), hit = scene.pickPosition(click.position) ?? (ray && scene.globe.pick(ray, scene)) ?? camera.pickEllipsoid(click.position);
   if (!hit) return card.close();
   const at = Cartographic.fromCartesian(hit);
@@ -116,9 +172,15 @@ new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cart
   card.show(place).then(() => card.place === place && keepVisible(hit)); // the sheet grows when the team is known
   keepVisible(hit);
 }, ScreenSpaceEventType.LEFT_CLICK);
-const [placeLat, placeLon] = (placePart ?? '').split(',').map(Number);
+const [placeLat, placeLon] = (placePart ?? '').split(',').map(Number), sharedArea = /,([RWN]\d+)$/.exec(placePart ?? '')?.[1];
 const shared = Math.abs(placeLat) <= 90 && Math.abs(placeLon) <= 180 ? {lon: placeLon, lat: placeLat} : undefined;
-const sharedShown = shared && card.show(shared);
+const sharedShown = shared && !sharedArea ? card.show(shared) : undefined;
+if (shared && sharedArea) {
+  findArea({...shared, osm: sharedArea, size: 0}).then(a => {
+    if (a) void selectArea({...a, size: 0}, false);
+    else void card.show(shared);
+  }, () => void card.show(shared));
+}
 
 // --- around the map ---
 const home = document.querySelector<HTMLButtonElement>('#home')!;
@@ -191,7 +253,7 @@ await refresh();
 const loadNear = () => void world.move().catch(error => console.error(error)); // the next refresh tries again and tells the visitor
 camera.changed.addEventListener(loadNear);
 camera.moveEnd.addEventListener(loadNear);
-if (shared) {
+if (shared && sharedShown) {
   const untouched = camera.positionWC.clone();
   // once the sheet has its size and the ground has settled, unless the visitor already moved on
   sharedShown!.then(async () => {
@@ -207,4 +269,4 @@ if (shared) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, outline, quality, goTo}});

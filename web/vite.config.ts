@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {defineConfig, type Plugin} from 'vite';
 import {createApp, sendFile} from '../api/src/app.ts';
+import {Geocoder} from '../api/src/geocoder.ts';
 
 const root = import.meta.dirname;
 const cesium = path.join(root, 'node_modules/cesium/Build/Cesium');
@@ -13,7 +14,7 @@ function backend(): Plugin {
     name: 'bte-earth',
     configureServer(server) {
       server.middlewares.use('/cesium', (req, res) => void sendFile(req, res, cesium, req.url!));
-      server.middlewares.use(createApp({tiles: path.resolve(process.env.TILES_DIR ?? path.join(data, 'tiles')), cache: path.join(data, 'cache'), players: process.env.PLAYERS_URL, areas: path.join(data, 'areas.geojson')}));
+      server.middlewares.use(createApp({tiles: path.resolve(process.env.TILES_DIR ?? path.join(data, 'tiles')), cache: path.join(data, 'cache'), players: process.env.PLAYERS_URL, areas: path.join(data, 'areas.geojson'), geocoder: new Geocoder('https://nominatim.openstreetmap.org', 'minecraft-earth-map/1.0', 1100)}));
     },
     writeBundle(options) {
       for (const f of ['Assets', 'ThirdParty', 'Workers', 'Widgets']) fs.cpSync(path.join(cesium, f), path.join(options.dir!, 'cesium', f), {recursive: true});
