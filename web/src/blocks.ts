@@ -56,9 +56,9 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  // a little larger, which hides the hairline gaps between faces of different sizes
-  vec2 at = mix(from, to, corner) + (corner * 2.0 - 1.0) / 256.0;
-  vec2 uv = (at - start) * vec2(u_size.x, axis == 1 ? u_size.x : u_size.y);
+  // a little larger, which hides the hairline gaps between faces of different sizes; the texture ends at the real edge, or its other side would show there
+  vec2 at = mix(from, to, corner), uv = (at - start) * vec2(u_size.x, axis == 1 ? u_size.x : u_size.y);
+  at += (corner * 2.0 - 1.0) / 256.0;
   if ((turn & 1) != 0) uv = uv.yx;
   if ((turn & 2) != 0) uv.x = -uv.x;
   if ((turn & 4) != 0) uv.y = -uv.y;
@@ -136,6 +136,7 @@ interface Shared {
   rectsFading: any;
   quads: any;
   solid: any;
+  holes: any;
   blended: any;
   /** The four corners of a face. */
   corners: any;
@@ -187,6 +188,8 @@ export class BlockLook {
       corners,
       rects: program(RECTS, false, RECT_NAMES), rectsFading: program(RECTS, true, RECT_NAMES), quads: program(QUADS, true, QUAD_NAMES),
       solid: RenderState.fromCache({cull: {enabled: true}, depthTest: {enabled: true}, ...mark}),
+      // a little closer, because some lie in the same place as a solid face: the green edge on the side of a grass block
+      holes: RenderState.fromCache({cull: {enabled: true}, depthTest: {enabled: true}, polygonOffset: {enabled: true, factor: -1, units: -4}, ...mark}),
       blended: RenderState.fromCache({cull: {enabled: true}, depthTest: {enabled: true}, depthMask: false, blending: BlendingState.ALPHA_BLEND}),
     };
     return true;
@@ -335,10 +338,10 @@ export class Item {
     const {mesh, axes} = this.tile, {shared} = look;
     const size = new Cartesian2(mesh.cell, mesh.unit);
     const add = (kind: number, part: 'sides' | 'top' | 'all' | 'quads') => {
-      const cutoff = kind === 1 ? 0.5 : 0, bare = kind === 1; // no roads on leaves
+      const cutoff = kind === 1 ? 0.5 : 0, bare = kind === 1 && part !== 'sides'; // no roads on leaves, but on the green edge of a step in the ground
       const command = new DrawCommand({
         boundingVolume: this.sphere, modelMatrix: this.tile.matrix, primitiveType: PrimitiveType.TRIANGLE_STRIP, count: 4, owner: this,
-        pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : shared!.solid,
+        pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : kind ? shared!.holes : shared!.solid,
         uniformMap: {
           u_east: () => axes[0], u_up: () => axes[1], u_south: () => axes[2], u_twist: () => axes[3], u_clip: () => this.clip, u_size: () => size,
           u_blocks: () => look.blocks, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_thin: () => look.thin,

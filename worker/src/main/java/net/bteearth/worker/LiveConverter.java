@@ -28,6 +28,9 @@ final class LiveConverter implements AutoCloseable {
     private final Database database;
     private final Archive archive;
     private final Resources resources;
+    /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. */
+    private static final String RENDERER_VERSION = "5";
+
     private final Path tilesFolder, work;
     private final TileFiles files;
     private final ExecutorService pool;
@@ -46,6 +49,7 @@ final class LiveConverter implements AutoCloseable {
         this.files = new TileFiles(resources, tilesFolder, this::keepFile);
         this.pool = Executors.newFixedThreadPool(threads);
         convertOldCells();
+        convertOldMeshes();
         publishManifest(true); // in case the last run stopped just before this
     }
 
@@ -307,6 +311,16 @@ final class LiveConverter implements AutoCloseable {
             c.commit();
         }
         System.out.println("The map was made by an older version: converting " + database.convertAgain() + " tiles again");
+    }
+
+    /** Everything is made again after a change to how blocks are drawn. */
+    private void convertOldMeshes() throws SQLException, IOException {
+        Path file = work.resolve("renderer-version");
+        if (Files.exists(file) && Files.readString(file).strip().equals(RENDERER_VERSION)) return;
+        int tiles = database.convertAgain();
+        Files.createDirectories(work);
+        Files.writeString(file, RENDERER_VERSION);
+        if (tiles > 0) System.out.println("Blocks are drawn better now: converting " + tiles + " tiles again");
     }
 
     private static List<Cell> cells(Connection c, String where, Object... values) throws SQLException {

@@ -135,6 +135,7 @@ const loading = async () => {
   const page = await open({viewport: {width: 500, height: 400}}, '#4.3375,50.7865,320,0,-35/', true), bar = page.locator('#loading');
   await until(page, 'the bar shows loading', () => bar.isVisible());
   await until(page, 'the bar goes away when everything is loaded', async () => !await bar.isVisible() && await page.evaluate(() => window.bteEarth.world.waiting() === 0), 60);
+  await until(page, 'all blocks have their own shape after the change of detail', () => page.evaluate(() => !bteEarth.world.changes.size && [...bteEarth.world.items.values()].every(d => d.item.grow.z === 1)));
 };
 
 const roads = async () => {
