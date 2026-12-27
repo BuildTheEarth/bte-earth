@@ -54,7 +54,7 @@ once('minecraft', 'Downloading the Minecraft client', () => run(process.execPath
 if (!live) {
   once('fixtures', 'Downloading map data for the test world', () => run(process.execPath, [at('tools/fetch-fixtures.mjs')]));
   once('world', 'Building the test world', () => run(java, program('testworld', '2g', ['data/fixtures', 'data/testworld'])));
-  once('tiles-5', 'Converting it for the map', () => {
+  once('tiles-6', 'Converting it for the map', () => {
     fs.rmSync(at('data/tiles'), {recursive: true, force: true}); // from an earlier version
     run(java, program('worker', '4g', ['data/testworld/world', 'data/tiles', client()]));
   });

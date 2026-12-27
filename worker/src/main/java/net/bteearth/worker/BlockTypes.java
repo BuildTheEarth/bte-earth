@@ -27,7 +27,7 @@ final class BlockTypes {
         final byte kind;
         /** Liquids depend on their neighbours and are drawn block by block. */
         final boolean liquid;
-        final boolean leaves, hidesItself, randomOffset;
+        final boolean alwaysWet, leaves, hidesItself, randomOffset;
         private Biome lastBiome;
         private Template last;
         private final Map<Biome, Template> templates = new IdentityHashMap<>();
@@ -37,10 +37,15 @@ final class BlockTypes {
             this.state = state;
             BlockProperties p = world.resources.getBlockProperties(state);
             this.kind = state.isAir() ? AIR : p.isCulling() ? OPAQUE : SEE_THROUGH;
-            this.liquid = state.isWater() || state.isWaterlogged() || p.isAlwaysWaterlogged() || state.getId().getValue().equals("lava");
+            this.alwaysWet = p.isAlwaysWaterlogged();
+            this.liquid = state.isWater() || state.isWaterlogged() || alwaysWet || isLava();
             this.leaves = state.getId().getValue().endsWith("_leaves");
             this.hidesItself = p.getCullingIdentical();
             this.randomOffset = p.isRandomOffset();
+        }
+
+        boolean isLava() {
+            return state.getId().getValue().equals("lava");
         }
 
         Template template(Biome biome) {
