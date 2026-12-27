@@ -27,6 +27,44 @@ const camera = page => page.evaluate(() => {
   const {camera: c} = window.bteEarth.viewer, p = c.positionCartographic;
   return {lon: p.longitude * 57.29578, lat: p.latitude * 57.29578, height: p.height, heading: c.heading * 57.29578, pitch: c.pitch * 57.29578};
 });
+/** The camera stays out of the ground and walls, but can go wherever there is room. */
+const ground = async () => {
+  const page = await open({viewport: {width: 400, height: 400}}, '#4.3525,50.8450,150,0,-60/', true);
+  await until(page, 'ground: the blocks are there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 60);
+  const solid = () => page.evaluate(() => bteEarth.world.solidAt(bteEarth.viewer.camera.positionCartographic) ?? null);
+  const place = page => page.evaluate(() => { const {camera} = bteEarth.viewer, p = camera.positionCartographic; return {height: p.height, top: bteEarth.world.getHeight(p)}; });
+  const {top} = await place(page);
+  await page.evaluate(h => bteEarth.goTo([4.3525, 50.8450, h, 0, -60], 0), top - 8);
+  await until(page, 'ground: comes up from inside it', async () => { const p = await place(page); return p.height > top + 1 && p.height < top + 3; });
+  await page.evaluate(h => bteEarth.goTo([4.3525, 50.8450, h, 0, -90], 0), top + 60);
+  await page.waitForTimeout(500);
+  await page.mouse.move(200, 250);
+  for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(1500);
+  assert.equal(await solid(), null);
+  console.log('ok: ground: zooming in stops above it');
+  // straight ahead at the height of a person, in three directions, until something is in the way
+  const walked = await page.evaluate(async () => {
+    const {viewer: {camera, scene}, world} = bteEarth, results = [];
+    const frame = () => new Promise(done => { const stop = scene.postRender.addEventListener(() => { stop(); done(); }); });
+    for (let turn = 0; turn < 3; turn++) {
+      const from = camera.positionCartographic;
+      bteEarth.goTo([from.longitude * 180 / Math.PI, from.latitude * 180 / Math.PI, from.height, turn * 120, 0], 0);
+      let inside = 0;
+      for (let i = 0; i < 9; i++) {
+        camera.moveForward(8);
+        await frame();
+        const end = world.solidAt(camera.positionCartographic);
+        if (typeof end === 'number') inside = Math.max(inside, end - camera.positionCartographic.height);
+      }
+      results.push(inside);
+    }
+    return results;
+  });
+  assert.ok(walked.every(depth => depth < 1), `was this many metres inside something: ${walked}`);
+  console.log('ok: ground: walls and hills are in the way');
+};
+
 const marker = page => page.evaluate(() => {
   const {card, viewer} = window.bteEarth, at = viewer.scene.cartesianToCanvasCoordinates(card.position);
   return at && {x: at.x, y: at.y, top: card.coversFrom};
@@ -199,7 +237,7 @@ const gaps = async () => {
   console.log('ok: gaps: there is ground wherever nothing was generated');
 };
 
-const jobs = {gaps, planet, fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
+const jobs = {gaps, planet, fingers, shared, mouse, loading, roads, towns, ground}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
