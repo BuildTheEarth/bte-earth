@@ -146,6 +146,7 @@ export class MinecraftWorld {
   /** By the key of the square. */
   private readonly changes = new Map<string, Change>();
   private roads = false;
+  private plain = false;
   private painted = 0; // time of the last frame with roads
   private readonly calm = !seconds(1);
   private readonly uploads: {node: Node; tile: GpuTile; name: string}[] = [];
@@ -179,6 +180,25 @@ export class MinecraftWorld {
   /** Paints roads on the ground, or takes them off. */
   showRoads(show: boolean) {
     this.roads = show;
+    this.dirty = true;
+  }
+
+  /** Shows the ground between the builds as generated blocks, or only its shape. */
+  showPlain(plain: boolean) {
+    if (plain === this.plain) return;
+    this.plain = plain;
+    for (const cell of this.cells.values()) if (cell.kind === 'ground') this.remake(cell);
+  }
+
+  /** Has a square of ground made again. What is on the screen stays there meanwhile. */
+  private remake(cell: Cell) {
+    cell.version++;
+    const renew = (n: Node) => {
+      this.rename(n, `v${cell.version}`);
+      n.final = false;
+      n.children?.forEach(renew);
+    };
+    renew(cell.root);
     this.dirty = true;
   }
 
@@ -370,14 +390,7 @@ export class MinecraftWorld {
         const same = await this.sameShape(cell.holes, holes);
         cell.holes = holes;
         if (same) continue;
-        cell.version++;
-        const renew = (n: Node) => {
-          this.rename(n, `v${cell!.version}`);
-          n.final = false;
-          n.children?.forEach(renew);
-        };
-        renew(cell.root);
-        this.dirty = true;
+        this.remake(cell);
       }
     }
     this.scanned = camera;
@@ -508,7 +521,7 @@ export class MinecraftWorld {
     };
     const work = cell.kind === 'build'
       ? pool.run({kind: 'tile', url: `/tiles/tiles/${name.slice(0, 3)}/${name}.tile`}, cell.x >> 12, cell.z >> 12, priority).then(mesh => done(new GpuTile(mesh, mesh.rects, mesh.quads, TILE), node.lo!, node.hi!, false))
-      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level}, cell.x >> 12, cell.z >> 12, priority).then(r => {
+      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, plain: this.plain}, cell.x >> 12, cell.z >> 12, priority).then(r => {
         if (!r) done(undefined, 0, 0, true);
         else done(r.mesh ? new GpuTile(r.mesh, r.mesh.rects, r.mesh.quads, TILE) : undefined, r.lo, r.hi, r.flat);
       });

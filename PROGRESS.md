@@ -184,6 +184,7 @@ The same layer shows water, parks, airports, stations, metro stations, sights, h
 
 ## The planet from far away
 
+- The layer "Generated ground" (`web/src/generated.ts`) is on by default. Without it, everything that no team sent is a plain model of the land with water, from the closest view to the whole planet. Links only mention it when it is off (`plain`), so older links keep their look. Selecting a place without chunks tells that the ground was made by the map. `node tools/check-ui.mjs generated` checks it.
 - Clouds with their shadows drift around the planet, as a layer that is on by default (`web/src/clouds.ts`). They fade out between 9,000 and 3,000 km. The picture is made up, not today's weather: `node tools/make-clouds.mjs` draws it, with storms, clear deserts and clouds over the poles.
 - The planet stays upright and the poles stay near its edge (`web/src/limits.ts`): from 13,000 km the camera gets to 39 degrees north or south, from 2,000 km to 70, and close by to 84. It also cannot become smaller than about half the usual size.
 - The line at the bottom and the "Map data" sheet name the sources (`web/src/credits.ts`). Add new ones there: Cesium's own line is not shown.
