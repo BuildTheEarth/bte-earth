@@ -118,6 +118,15 @@ public final class Database {
         }
     }
 
+    public String serverName(int server) throws SQLException {
+        try (Connection c = transaction(); var s = c.prepareStatement("select name from servers where id = ?")) {
+            set(s, server);
+            try (ResultSet r = s.executeQuery()) {
+                return r.next() ? r.getString(1) : "";
+            }
+        }
+    }
+
     private static byte[] sha256(String text) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));

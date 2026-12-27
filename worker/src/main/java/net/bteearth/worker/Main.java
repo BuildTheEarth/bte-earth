@@ -58,6 +58,7 @@ public final class Main {
         int threads = Integer.parseInt(System.getenv().getOrDefault("THREADS", "" + Runtime.getRuntime().availableProcessors()));
         try (LiveConverter converter = new LiveConverter(database, new Archive(Path.of(setting("ARCHIVE_DIR"))), new Resources(packs),
                 Path.of(setting("TILES_DIR")), Path.of(setting("WORK_DIR")), threads)) {
+            converter.metrics.serve(System.getenv());
             System.out.println("Waiting for changed chunks");
             AtomicReference<String> problem = new AtomicReference<>("");
             Thread loop = Thread.currentThread();

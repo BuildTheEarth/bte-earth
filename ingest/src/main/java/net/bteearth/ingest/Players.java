@@ -60,6 +60,15 @@ final class Players {
         reports.put(server, new Report(now, players));
     }
 
+    /** @return the number of players per server, by its id */
+    Map<Integer, Integer> count(long now) {
+        Map<Integer, Integer> out = new TreeMap<>();
+        reports.forEach((server, r) -> {
+            if (now - r.time <= KEEP) out.put(server, r.players.size());
+        });
+        return out;
+    }
+
     /** Everyone as JSON. A player who just switched servers is listed once, where they were seen last. */
     String list(long now) {
         reports.values().removeIf(r -> now - r.time > KEEP);
