@@ -797,15 +797,14 @@ export class MinecraftWorld {
     }
   }
 
-  /** Height in metres of the highest block at a place, if something is loaded there. */
-  getHeight(place: Cartographic): number | undefined {
+  /** The finest loaded tile of every cell at a place, and where in it that is. */
+  private *tilesAt(place: Cartographic): Generator<{cell: Cell; tile: GpuTile; u: number; v: number}> {
     let p: {x: number; y: number};
     try {
       p = BTE_PROJECTION.fromGeo({lon: CesiumMath.toDegrees(place.longitude), lat: CesiumMath.toDegrees(place.latitude)});
     } catch {
-      return undefined;
+      return;
     }
-    let best: number | undefined;
     for (const cell of this.cells.values()) {
       const x = p.x - cell.x, z = p.y - cell.z;
       if (x < 0 || z < 0 || x >= CELL || z >= CELL) continue;
@@ -816,11 +815,41 @@ export class MinecraftWorld {
         node = node.children?.find(c => c.x === Math.floor(x / size) && c.z === Math.floor(z / size));
       }
       if (!finest?.gpu) continue;
-      const scale = 2 ** finest.level, u = x / scale - finest.x * TILE, v = z / scale - finest.z * TILE, top = finest.gpu.topAt(u, v);
+      const scale = 2 ** finest.level;
+      yield {cell, tile: finest.gpu, u: x / scale - finest.x * TILE, v: z / scale - finest.z * TILE};
+    }
+  }
+
+  /** Height in metres of the highest block at a place, if something is loaded there. */
+  getHeight(place: Cartographic): number | undefined {
+    let best: number | undefined;
+    for (const {tile, u, v} of this.tilesAt(place)) {
+      const top = tile.topAt(u, v);
       if (top === undefined) continue;
-      const height = Cartographic.fromCartesian(finest.gpu.position(u, top, v)).height;
+      const height = Cartographic.fromCartesian(tile.position(u, top, v)).height;
       if (best === undefined || height > best) best = height;
     }
     return best;
+  }
+
+  /**
+   * Whether a point is inside the ground, a wall or water.
+   * @return the height in metres where that ends above it, null in the air, or undefined if nothing is loaded there
+   */
+  solidAt(place: Cartographic): number | null | undefined {
+    const at = Cartographic.toCartesian(place);
+    let answer: number | null | undefined, fromBuild = false;
+    for (const {cell, tile, u, v} of this.tilesAt(place)) {
+      const build = cell.kind === 'build';
+      if (fromBuild && !build) continue; // somebody may have dug there
+      const end = tile.solidAt(u, tile.toLocal(at.x, at.y, at.z)[1], v);
+      if (end === undefined) continue;
+      const height = end === null ? null : Cartographic.fromCartesian(tile.position(u, end, v)).height;
+      if (build && !fromBuild) answer = height;
+      else if (height !== null) answer = Math.max(answer ?? -Infinity, height);
+      else answer ??= null;
+      fromBuild ||= build;
+    }
+    return answer;
   }
 }
