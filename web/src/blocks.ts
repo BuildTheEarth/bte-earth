@@ -17,11 +17,23 @@ flat out vec3 v_color;
 flat out int v_layer;
 out vec2 v_ground;
 // "into" moves from a side into its block, to find the road that it belongs to
+vec4 project(vec3 p) {
+  return czm_modelViewProjection * vec4(u_east * p.x + u_up * p.y + u_south * p.z + u_twist * p.x * p.z, 1.0);
+}
 void place(vec3 p, bool paved, vec2 into) {
   // starts in the shape of the coarser blocks that it replaces and grows into its own
+  vec3 real = p;
   if (u_grow.z < 1.0) p = mix(floor(p / u_grow.xyx + 0.5) * u_grow.xyx, p, u_grow.z);
   v_ground = paved ? (p.xz + into) / 128.0 : vec2(-1.0); // follows the corner while it moves
-  gl_Position = czm_modelViewProjection * vec4(u_east * p.x + u_up * p.y + u_south * p.z + u_twist * p.x * p.z, 1.0);
+  gl_Position = project(p);
+  // thin blocks and gaps have no thickness in the coarser shape, so faces end up in the same place: those that are really in front must still win
+  vec4 apart = gl_Position;
+  if (u_grow.z < 0.25) apart = project(p + (real - p) * (0.25 - u_grow.z) / (1.0 - u_grow.z));
+  if (apart.w > 0.0 && gl_Position.w > 0.0) gl_Position.z = apart.z / apart.w * gl_Position.w;
+  czm_vertexLogDepth();
+#ifdef LOG_DEPTH
+  v_depthFromNearPlusOne += apart.w - gl_Position.w; // Cesium usually stores this distance instead
+#endif
 }`;
 
 /** One rectangle per instance; its corners are worked out here. */
