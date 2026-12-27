@@ -121,20 +121,14 @@ public class BteEarthPlugin extends JavaPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        boolean show = args.length > 0 && args[0].equalsIgnoreCase("show"), hide = args.length == 1 && args[0].equalsIgnoreCase("hide");
-        boolean agreed = show && args.length == 2 && args[1].equalsIgnoreCase("yes");
-        if (hide || agreed || show && args.length == 1) {
+        if (args.length == 1 && (args[0].equalsIgnoreCase("hide") || args[0].equalsIgnoreCase("show"))) {
             if (!(sender instanceof Player player)) sender.sendMessage("Only players can use this.");
             else if (players == null) sender.sendMessage("This server does not show players on the BTE Earth map.");
-            else if (hide) {
-                players.setShown(player, false);
-                sender.sendMessage("You are not shown on the BTE Earth map.");
-            } else if (agreed) {
-                players.setShown(player, true);
-                sender.sendMessage("You are now shown on the BTE Earth map while you play here. /bteearth hide stops that at once.");
-            } else if (players.isShown(player)) sender.sendMessage("You are shown on the BTE Earth map. /bteearth hide stops that at once.");
-            else sender.sendMessage("Anyone on the internet would see your name, your skin and where you are on this server, " + players.delaySeconds()
-                    + " seconds late. The map keeps no history, and /bteearth hide stops it at once. If you want that, type /bteearth show yes");
+            else {
+                boolean hide = args[0].equalsIgnoreCase("hide");
+                players.setHidden(player, hide);
+                sender.sendMessage(hide ? "You are now hidden from the BTE Earth map on this server." : "You are now shown on the BTE Earth map.");
+            }
             return true;
         }
         if (!sender.hasPermission("bteearth.admin")) {
