@@ -1,7 +1,7 @@
 import {Credit, Event, ImageryLayer, type ImageryProvider, type Viewer} from 'cesium';
 import {pool} from './jobs';
 import type {Layer} from './layers';
-import {StreetNames} from './names';
+import type {MapNames} from './names';
 import {PHONE} from './quality';
 import type {SoftGlobe} from './soft';
 import {tilingScheme} from './terrain';
@@ -30,18 +30,16 @@ class RoadImagery {
 
 /** Roads and street names from OpenStreetMap, painted on whatever ground there is. */
 export class RoadsLayer implements Layer {
-  readonly definition = {id: 'roads', name: 'Roads', icon: 'roads', hint: 'With street names', defaultOn: false} as const;
-  readonly names: StreetNames;
+  readonly definition = {id: 'roads', name: 'Roads', icon: 'roads', hint: 'With street names', defaultOn: true} as const;
   private images?: ImageryLayer;
 
-  constructor(private readonly viewer: Viewer, private readonly world: MinecraftWorld, private readonly soft: () => SoftGlobe, public enabled: boolean) {
-    this.names = new StreetNames(viewer, world);
-    viewer.creditDisplay.addStaticCredit(new Credit('Roads and borders: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://openmaptiles.org">OpenMapTiles</a>, <a href="https://openfreemap.org">OpenFreeMap</a>'));
+  constructor(private readonly viewer: Viewer, private readonly world: MinecraftWorld, private readonly soft: () => SoftGlobe, private readonly names: MapNames, public enabled: boolean) {
+    viewer.creditDisplay.addStaticCredit(new Credit('Roads, borders and place names: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://openmaptiles.org">OpenMapTiles</a>, <a href="https://openfreemap.org">OpenFreeMap</a>'));
   }
 
   update() {
     this.world.showRoads(this.enabled);
-    this.names.enabled = this.enabled;
+    this.names.show('names', this.enabled);
     if (this.enabled && !this.images) {
       this.images = this.viewer.imageryLayers.addImageryProvider(new RoadImagery() as unknown as ImageryProvider);
       this.soft().add(this.images);

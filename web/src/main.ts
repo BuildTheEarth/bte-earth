@@ -10,6 +10,7 @@ import {LayerPanel, Messages, setUpLoadingBar} from './panel';
 import {PlaceCard} from './place';
 import {PlayersLayer} from './players';
 import {PHONE, Quality} from './quality';
+import {MapNames, PlaceNamesLayer} from './names';
 import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
 import {Ground, groundHeight} from './terrain';
@@ -57,9 +58,10 @@ function goTo(v: number[], duration: number) {
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
 const world = new MinecraftWorld(scene);
-const roads = new RoadsLayer(viewer, world, () => ground.soft, activeLayers?.has('roads') ?? false);
-const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? false);
-layers.push(roads, borders);
+const names = new MapNames(viewer, world);
+const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLayers?.has('roads') ?? true);
+const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
+layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
 layers.push(players);
 const card = new PlaceCard(scene, world, saveView);
@@ -167,7 +169,7 @@ layers.forEach(l => l.update());
 // --- world ---
 let groundTime = 0;
 const quality = new Quality(viewer, world);
-setUpLoadingBar(() => world.waiting() + borders.waiting() + roads.names.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
+setUpLoadingBar(() => world.waiting() + borders.waiting() + names.waiting() + (scene.globe.tilesLoaded ? 0 : 1));
 async function refresh() {
   try {
     const manifest = await world.refresh();
@@ -205,4 +207,4 @@ if (shared) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, roads, borders, players, card, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, quality, goTo}});

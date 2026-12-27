@@ -9,7 +9,7 @@ on:
 
 # Raised by hand
 env:
-  RELEASE: "0.1"
+  RELEASE: "0.2"
 
 permissions:
   contents: read

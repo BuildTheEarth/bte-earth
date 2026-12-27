@@ -18,7 +18,7 @@ function save(file: string, data: Uint8Array) {
 
 const DAY_MS = 864e5;
 /** Folders that grow with every place somebody looks at. What is in them can always be made again. */
-const GROWING = ['land', 'borders-1', 'roads-1', 'names-1', 'skins', 'elevation', 'ground'];
+const GROWING = ['land', 'borders-1', 'roads-1', 'names-1', 'places-1', 'skins', 'elevation', 'ground'];
 
 /** Files that were downloaded or worked out before. */
 export class FileCache {
