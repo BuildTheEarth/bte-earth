@@ -4,24 +4,21 @@ import type {Layer} from './layers';
 
 const HEIGHT = 40_000, GONE = 3_000_000, FULL = 9_000_000;
 
-/** Every row of blocks has as many as fit around the planet there, so that they are square everywhere. */
 const SHADER = `
-const float ROWS = 400.0;
 float cloudAt(vec2 st) {
-  float row = (floor(st.t * ROWS) + 0.5) / ROWS, count = max(8.0, floor(2.0 * ROWS * sin(row * czm_pi)));
-  return smoothstep(0.25, 0.75, texture(picture, vec2(fract((floor(fract(st.s + drift) * count) + 0.5) / count), row)).r);
+  return texture(picture, vec2(fract(st.s + drift), st.t)).r;
 }
 czm_material czm_getMaterial(czm_materialInput materialInput) {
   czm_material material = czm_getDefaultMaterial(materialInput);
-  float cloud = cloudAt(materialInput.st), shadow = cloudAt(materialInput.st + vec2(0.003, 0.005));
+  float cloud = cloudAt(materialInput.st), shadow = cloudAt(materialInput.st + vec2(0.0015, 0.003));
   // a cloud, or the shadow of the one next to it
-  float a = cloud * 0.9, b = shadow * 0.28 * (1.0 - a);
+  float a = cloud * 0.92, b = shadow * 0.28 * (1.0 - a);
   material.diffuse = vec3(1.0) * a / max(a + b, 0.001) + vec3(0.03, 0.06, 0.16) * b / max(a + b, 0.001);
   material.alpha = (a + b) * strength;
   return material;
 }`;
 
-/** Blocky clouds that drift around the planet, only seen from far away. */
+/** Clouds that drift around the planet, only seen from far away. */
 export class CloudsLayer implements Layer {
   readonly definition = {id: 'clouds', name: 'Clouds', icon: 'clouds', hint: 'Seen from space', defaultOn: true} as const;
   private clouds?: Primitive;
