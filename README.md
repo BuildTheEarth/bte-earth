@@ -285,4 +285,4 @@ Elevation: Mapzen terrain tiles. Land cover: © ESA WorldCover project 2021, con
 
 ## Hosting tiles
 
-`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/roads/`, `/api/names/`, `/api/places/`, `/api/heads/` and `/api/claims/` as well, and to follow the `Cache-Control` headers.
+`tiles/*/*.tile` files are stored gzipped and must be served with `Content-Encoding: gzip`. Everything except `manifest.json` has its content hash in its name and can be cached forever. A CDN in front saves most of the bandwidth; some only cache known file types, so tell it to cache `/tiles/`, `/land/`, `/api/borders/`, `/api/roads/`, `/api/names/`, `/api/places/`, `/api/spots/`, `/api/heads/` and `/api/claims/` as well, and to follow the `Cache-Control` headers.

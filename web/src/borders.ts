@@ -7,18 +7,22 @@ interface Square {
   x: number;
   y: number;
   /** Drawn on the ground, one per kind of border; empty until it is loaded. */
-  lines?: {primitive: GroundPolylinePrimitive; material: Material; color: Color}[];
+  lines?: {primitive: GroundPolylinePrimitive; material: Material; kind: number}[];
   /** 0 is not to be seen. */
   strength: number;
   retry: number;
 }
 
-/** How each kind is drawn: countries, regions, provinces, municipalities. The same order as in api/src/borders.ts. */
+/**
+ * How each kind is drawn: countries, regions, provinces, municipalities. The same order as in api/src/borders.ts.
+ * Quiet, light and dashed, so that they cannot be taken for roads; only countries have a full line.
+ * `within`: height of the camera in metres below which they show; at half of that, they are at full strength.
+ */
 const LOOKS = [
-  {width: 5, color: '#ff2f7d', alpha: 0.95},
-  {width: 4, color: '#ff4d8d', alpha: 0.85},
-  {width: 3.5, color: '#ff5c99', alpha: 0.85},
-  {width: 3, color: '#ff6ea6', alpha: 0.85},
+  {width: 3.5, color: '#ffe3ee', alpha: 0.9, dash: 0, within: Infinity},
+  {width: 2.4, color: '#ffe3ee', alpha: 0.8, dash: 14, within: 2_500_000},
+  {width: 2.2, color: '#ffe3ee', alpha: 0.75, dash: 10, within: 260_000},
+  {width: 2, color: '#ffe3ee', alpha: 0.7, dash: 7, within: 30_000},
 ];
 /** Before this level, there are only countries: from space, regions are a tangle. */
 const REGIONS_FROM = 4;
@@ -36,6 +40,8 @@ export class BordersLayer implements Layer {
   private ready?: Promise<void>;
   private last = performance.now();
   private loading = 0;
+  /** Height of the camera when the lines last got their strength. */
+  private height = 0;
 
   constructor(private readonly viewer: Viewer, public enabled: boolean) {
     viewer.scene.primitives.add(this.drawn);
@@ -103,15 +109,16 @@ export class BordersLayer implements Layer {
         // points on top of each other are not a line
         if (positions.some((p, i) => i && Cartesian3.distance(p, positions[i - 1]) > 0.1))
           // straight on the map, as the source draws them: the shortest way over the planet would leave a border along a parallel
-          kinds[kind].push(new GeometryInstance({geometry: new GroundPolylineGeometry({positions, width: square.z < REGIONS_FROM ? 3 : LOOKS[kind].width, arcType: ArcType.RHUMB})}));
+          kinds[kind].push(new GeometryInstance({geometry: new GroundPolylineGeometry({positions, width: LOOKS[kind].width, arcType: ArcType.RHUMB})}));
       }
       square.lines = kinds.flatMap((geometryInstances, kind) => {
         if (!geometryInstances.length) return [];
         const look = LOOKS[kind], color = Color.fromCssColorString(look.color).withAlpha(0);
-        const material = Material.fromType('Color', {color});
+        const material = look.dash ? Material.fromType('PolylineDash', {color, gapColor: Color.TRANSPARENT, dashLength: look.dash})
+          : Material.fromType('PolylineOutline', {color, outlineColor: Color.fromCssColorString('#141e2d').withAlpha(0), outlineWidth: 1});
         // small borders are painted first, so that a country's lies on top
         const primitive = this.drawn.add(new GroundPolylinePrimitive({geometryInstances, appearance: new PolylineMaterialAppearance({material}), show: true}), kind === 0 ? undefined : 0);
-        return [{primitive, material, color: Color.fromCssColorString(look.color).withAlpha(square.z < REGIONS_FROM ? 0.7 : look.alpha)}];
+        return [{primitive, material, kind}];
       });
       square.retry = 0;
     } catch (error) {
@@ -126,6 +133,7 @@ export class BordersLayer implements Layer {
   private fade() {
     const now = performance.now(), step = Math.min(0.1, (now - this.last) / 1000) / FADE_SECONDS;
     this.last = now;
+    const height = Math.max(0, this.viewer.camera.positionCartographic.height);
     const ready = (s: Square | undefined) => !!s?.lines?.every(l => l.primitive.ready);
     const missing = [...this.wanted].filter(key => !ready(this.squares.get(key))).map(key => this.squares.get(key)!);
     for (const [key, square] of this.squares) {
@@ -135,16 +143,19 @@ export class BordersLayer implements Layer {
         return b.x >> shift === a.x && b.y >> shift === a.y;
       };
       const goal = this.wanted.has(key) || square.strength && missing.some(covers) ? 1 : 0;
-      if (goal === square.strength || !ready(square) && goal) {
+      if (goal === square.strength && (!goal || height === this.height) || !ready(square) && goal) {
         // something hidden costs nothing, but has to be prepared once
         for (const {primitive} of square.lines) if (!square.strength && primitive.ready) primitive.show = false;
         continue;
       }
       square.strength = CesiumMath.clamp(square.strength + (goal ? step : -step), 0, 1);
-      for (const {primitive, material, color} of square.lines) {
-        primitive.show = square.strength > 0;
-        material.uniforms.color.alpha = color.alpha * square.strength;
+      for (const {primitive, material, kind} of square.lines) {
+        const {alpha, within} = LOOKS[kind], strength = square.strength * CesiumMath.clamp(2 - 2 * height / within, 0, 1);
+        primitive.show = strength > 0;
+        material.uniforms.color.alpha = alpha * strength;
+        if (kind === 0) material.uniforms.outlineColor.alpha = 0.6 * strength;
       }
     }
+    this.height = height;
   }
 }
