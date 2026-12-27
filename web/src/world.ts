@@ -620,7 +620,10 @@ export class MinecraftWorld {
 
     for (const [key, change] of this.changes) if (now >= change.end) {
       for (const {item} of change.leaving) item.release();
-      for (const {item} of change.arriving) item.fade.y = 0;
+      for (const {item} of change.arriving) {
+        item.fade.y = 0;
+        item.grow.x = item.grow.y = item.grow.z = 1; // the last frame before this may have been long ago, with blocks only halfway
+      }
       this.changes.delete(key);
       this.dirty = true; // it may have to change again
     }

@@ -231,6 +231,24 @@ class PipelineTest {
     }
 
     @Test
+    void convertsEverythingAgainWhenBlocksAreDrawnDifferently() throws Exception {
+        blocks.write(world().resolve("region"));
+        sync();
+        Path version = folder.resolve("work/renderer-version");
+        try (LiveConverter c = converter()) {
+            while (c.convertNext()) ;
+        }
+        try (LiveConverter c = converter()) {
+            assertFalse(c.convertNext(), "nothing to do after a normal restart");
+        }
+        Files.delete(version); // like a map from before there were versions
+        try (LiveConverter c = converter()) {
+            assertTrue(Files.exists(version));
+            assertTrue(c.convertNext());
+        }
+    }
+
+    @Test
     void overlappingWorldsAreSplitByTeamArea() throws Exception {
         // the same place in two worlds, one of which is stored 512 blocks further west
         RegionWriter other = new RegionWriter(6000, -10210, -64, 64);
