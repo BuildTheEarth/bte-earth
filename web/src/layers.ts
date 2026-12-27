@@ -1,6 +1,6 @@
 import {squaresOf, type Box} from '../../api/src/squares';
 import type {IconName} from './icons';
-import {Cartesian2, Cartesian3, Cartographic, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, type Viewer} from 'cesium';
+import {Cartesian2, Cartesian3, Cartographic, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, Math as CesiumMath, PolylineGraphics, type PolygonHierarchy, type Viewer} from 'cesium';
 
 /** What the panel needs to know about any layer. */
 export interface Layer {
@@ -43,6 +43,12 @@ async function claims(box: Box) {
   return {type: 'FeatureCollection', features: [...found.values()]};
 }
 
+/** A thin veil, so that the builds keep their own colours, and a clear edge. */
+const COLOURS = {
+  finished: [Color.fromCssColorString('#3ddc84').withAlpha(0.14), Color.fromCssColorString('#6ff0a8').withAlpha(0.95)],
+  building: [Color.fromCssColorString('#ffb03b').withAlpha(0.14), Color.fromCssColorString('#ffc163').withAlpha(0.95)],
+};
+
 export const LAYERS: LayerDefinition[] = [
   {
     id: 'claims', name: 'Claims', icon: 'claims', hint: 'Green is finished, orange is being built', defaultOn: true, maxHeight: 60_000,
@@ -50,9 +56,10 @@ export const LAYERS: LayerDefinition[] = [
       const source = await GeoJsonDataSource.load(await claims([w, s, e, n]), {clampToGround: true});
       for (const entity of source.entities.values) {
         if (!entity.polygon) continue;
-        entity.polygon.outline = new ConstantProperty(false); // not supported on terrain
-        const finished = entity.properties?.finished?.getValue();
-        entity.polygon.material = new ColorMaterialProperty(Color.fromCssColorString(finished ? '#3ddc84' : '#ffb03b').withAlpha(0.4));
+        entity.polygon.outline = new ConstantProperty(false); // not supported on terrain, so a line of its own
+        const [fill, line] = COLOURS[entity.properties?.finished?.getValue() ? 'finished' : 'building'], shape = entity.polygon.hierarchy?.getValue() as PolygonHierarchy | undefined;
+        entity.polygon.material = new ColorMaterialProperty(fill);
+        if (shape) entity.polyline = new PolylineGraphics({positions: [...shape.positions, shape.positions[0]], width: 2.5, clampToGround: true, material: line});
       }
       return source;
     },
