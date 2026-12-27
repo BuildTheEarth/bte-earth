@@ -1,15 +1,20 @@
 import {BoundingSphere, Cartesian3, Cartographic, Intersect, Math as CesiumMath, Matrix4, type Viewer} from 'cesium';
+import type {Layer} from './layers';
 import {tilingScheme} from './terrain';
 import type {MinecraftWorld} from './world';
 
-/** A name at one place along its street. */
+/** A name at one place along its street, or of a town. */
 interface Label {
   text: string;
   /** The whole name. */
   name: string;
   /** Road number on a badge, instead of a name along the street. */
   number: boolean;
+  /** For a town and so on instead of a street: its look. */
+  town?: Town;
   kind: number;
+  /** Which names give way: the higher ones. */
+  order: number;
   /** Longitude and latitude in radians. */
   line: [number, number][];
   /** Which stretch of the line the middle is on, and how far along that. */
@@ -30,21 +35,47 @@ interface Label {
   wanted: boolean;
 }
 interface Square {labels?: Label[]; retry: number}
+interface Source {on: boolean; squares: Map<string, Square>; near: Set<Square>; minLevel: number; maxHeight: number}
+/** @property from, to height of the camera above the ground between which it shows, in metres */
+interface Town {size: number; weight: number; color: string; order: number; from: number; to: number; space: number}
+
+/** Countries, regions, cities, towns, villages, suburbs, hamlets, neighbourhoods: the same order as PLACES in api/src/roads.ts. */
+const TOWNS: Town[] = [
+  {size: 16, weight: 700, color: '#5b1f3a', order: -100, from: 250_000, to: Infinity, space: 13},
+  {size: 13, weight: 500, color: '#7a3355', order: -60, from: 80_000, to: 1_500_000, space: 20},
+  {size: 17, weight: 700, color: '#161d29', order: -66, from: 1500, to: 6_000_000, space: 18},
+  {size: 14.5, weight: 600, color: '#1f2937', order: -45, from: 900, to: 250_000, space: 18},
+  {size: 13, weight: 500, color: '#2b3543', order: -40, from: 500, to: 50_000, space: 18},
+  {size: 13, weight: 500, color: '#4a5566', order: -35, from: 600, to: 25_000, space: 18},
+  {size: 12, weight: 500, color: '#4a5566', order: -30, from: 250, to: 12_000, space: 16},
+  {size: 12, weight: 500, color: '#5b6677', order: -25, from: 250, to: 6000, space: 16},
+];
 /** Where the letters of a label go on the screen. */
 type Placed = {x: number; y: number; turn: number}[];
 
-const FONT = '"Rubik Variable", Rubik, system-ui, sans-serif', UNITS = 4096, MIN_LEVEL = 6, MAX_LEVEL = 14, KEEP = 160, MOST = 90, CHOOSE_MS = 200, AT_ONCE = 6, FADE_MS = 200;
+const FONT = '"Rubik Variable", Rubik, system-ui, sans-serif', UNITS = 4096, MAX_LEVEL = 14, KEEP = 160, MOST = 90, CHOOSE_MS = 200, AT_ONCE = 6, FADE_MS = 200;
 /** In these the letters of a word join or stack, so that it must be drawn in one piece. */
 const JOINED = /[\u0590-\u08ff\u0900-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufeff]/;
 const EARTH = 40_075_017;
 
-/** Writes street names along the streets, over the map. They are always upright, never overlap, and leave when there is no room. */
-export class StreetNames {
-  enabled = false;
+/** Names of towns, as a layer of their own. Street names belong to the roads. */
+export class PlaceNamesLayer implements Layer {
+  readonly definition = {id: 'names', name: 'Place names', icon: 'names', hint: 'Countries, cities, towns and villages', defaultOn: true} as const;
+  constructor(private readonly names: MapNames, public enabled: boolean) {}
+  update() {
+    this.names.show('places', this.enabled);
+  }
+}
+
+/** Writes street names along the streets and the names of towns, over the map. They are always upright, never overlap, and leave when there is no room. */
+export class MapNames {
+  /** By the name of the address they come from. */
+  private readonly sources: Record<'names' | 'places', Source> = {
+    names: {on: false, squares: new Map(), near: new Set(), minLevel: 6, maxHeight: 700_000},
+    places: {on: false, squares: new Map(), near: new Set(), minLevel: 2, maxHeight: Infinity},
+  };
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
-  private readonly squares = new Map<string, Square>();
-  private near: Square[] = [];
   private shown = new Set<Label>();
   private chosen = 0;
   private searched?: {position: Cartesian3; direction: Cartesian3};
@@ -66,6 +97,19 @@ export class StreetNames {
     viewer.scene.postRender.addEventListener(() => this.draw());
   }
 
+  private get enabled() {
+    return this.sources.names.on || this.sources.places.on;
+  }
+
+  show(what: 'names' | 'places', on: boolean) {
+    const source = this.sources[what];
+    if (source.on === on) return;
+    source.on = on;
+    if (!on) source.near = new Set();
+    this.searched = undefined;
+    this.chosen = 0;
+  }
+
   waiting(): number {
     return this.enabled ? Math.max(this.loading, this.missing) : 0;
   }
@@ -79,47 +123,60 @@ export class StreetNames {
 
   /** Finds the map tiles in view: small ones nearby, with all streets, and larger ones with only the main roads. */
   private search() {
-    const {positionWC, positionCartographic: {longitude, latitude, height}} = this.viewer.camera, now = performance.now(), wanted: Square[] = [], missing: {square: Square; at: [number, number, number]; distance: number}[] = [];
+    const {positionWC, positionCartographic: {longitude, latitude, height}} = this.viewer.camera, now = performance.now(), missing: {what: 'names' | 'places'; square: Square; at: [number, number, number]; distance: number}[] = [];
     const {camera} = this.viewer, view = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
     const horizon = Math.min(Math.max(400_000, height * 1.6), Math.sqrt(Math.max(0, height) * (2 * 6_371_000 + height)) + 5000);
-    const visit = (z: number, x: number, y: number) => {
+    const visit = (what: 'names' | 'places', source: Source, z: number, x: number, y: number) => {
       const r = tilingScheme.tileXYToRectangle(x, y, z), size = EARTH / 2 ** z * Math.cos((r.north + r.south) / 2), half = (r.east - r.west) / 2, center = r.west + half;
       const lon = center + CesiumMath.clamp(CesiumMath.negativePiToPi(longitude - center), -half, half), distance = Cartesian3.distance(Cartesian3.fromRadians(lon, CesiumMath.clamp(latitude, r.south, r.north)), positionWC);
       if (distance > horizon || z > 5 && view.computeVisibility(new BoundingSphere(Cartesian3.fromRadians(center, (r.north + r.south) / 2), size + 500)) === Intersect.OUTSIDE) return;
-      if (z < MIN_LEVEL || z < MAX_LEVEL && distance < size * 0.7) {
-        for (let i = 0; i < 4; i++) visit(z + 1, x * 2 + (i & 1), y * 2 + (i >> 1));
+      if (z < source.minLevel || z < MAX_LEVEL && distance < size * 0.7) {
+        for (let i = 0; i < 4; i++) visit(what, source, z + 1, x * 2 + (i & 1), y * 2 + (i >> 1));
         return;
       }
-      const key = `${z}/${x}/${y}`, square = this.squares.get(key) ?? {retry: 0};
-      this.squares.delete(key);
-      this.squares.set(key, square); // the most recently used last
-      wanted.push(square);
-      if (!square.labels && now > square.retry) missing.push({square, at: [z, x, y], distance});
+      const key = `${z}/${x}/${y}`, {squares, near} = source, square = squares.get(key) ?? {retry: 0};
+      squares.delete(key);
+      squares.set(key, square); // the most recently used last
+      near.add(square);
+      if (square.labels) return;
+      if (now > square.retry) missing.push({what, square, at: [z, x, y], distance});
+      // meanwhile, what is known from further away
+      for (let up = 1; up <= z; up++) {
+        const above = squares.get(`${z - up}/${x >> up}/${y >> up}`);
+        if (!above?.labels) continue;
+        near.add(above);
+        break;
+      }
     };
-    if (height < 700_000) visit(0, 0, 0);
+    for (const what of ['places', 'names'] as const) {
+      const source = this.sources[what];
+      source.near = new Set();
+      if (source.on && height < source.maxHeight) visit(what, source, 0, 0, 0);
+      for (const key of source.squares.keys()) {
+        if (source.squares.size <= Math.max(KEEP, source.near.size)) break;
+        source.squares.delete(key);
+      }
+    }
     // a few at a time, so that the ground does not have to wait
     this.missing = missing.length;
-    for (const {square, at} of missing.sort((a, b) => a.distance - b.distance).slice(0, Math.max(0, AT_ONCE - this.loading))) void this.load(square, ...at);
-    this.near = wanted;
-    for (const key of this.squares.keys()) {
-      if (this.squares.size <= Math.max(KEEP, wanted.length)) break;
-      this.squares.delete(key);
-    }
+    for (const {what, square, at} of missing.sort((a, b) => a.distance - b.distance).slice(0, Math.max(0, AT_ONCE - this.loading))) void this.load(what, square, ...at);
   }
 
-  private async load(square: Square, z: number, x: number, y: number) {
+  private async load(what: 'names' | 'places', square: Square, z: number, x: number, y: number) {
     square.retry = Infinity;
     this.loading++;
     try {
-      const r = await fetch(`/api/names/${z}/${x}/${y}`);
-      if (!r.ok) throw new Error(`Street names ${z}/${x}/${y}: ${r.status}`);
+      const r = await fetch(`/api/${what}/${z}/${x}/${y}`);
+      if (!r.ok) throw new Error(`Map ${what} ${z}/${x}/${y}: ${r.status}`);
       const n = 2 ** z, labels: Label[] = [];
-      for (const [text, kind, number, ...steps] of await r.json() as [string, number, number, ...number[]][]) {
+      const at = (u: number, v: number): [number, number] => [(x + u / UNITS) / n * 2 * Math.PI - Math.PI, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v / UNITS) / n)))];
+      if (what === 'places') for (const [text, kind, rank, u, v] of await r.json() as [string, number, number, number, number][]) labels.push(this.townLabel(text, kind, rank, at(u, v)));
+      else       for (const [text, kind, number, ...steps] of await r.json() as [string, number, number, ...number[]][]) {
         const line: [number, number][] = [];
         for (let i = 0, u = 0, v = 0; i < steps.length; i += 2) {
           u += steps[i];
           v += steps[i + 1];
-          line.push([(x + u / UNITS) / n * 2 * Math.PI - Math.PI, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v / UNITS) / n)))]);
+          line.push(at(u, v));
         }
         this.along(text, text, kind, !!number, line, labels, EARTH / n);
         // "Rue Neuve - Nieuwstraat": one of the two where both do not fit
@@ -137,6 +194,14 @@ export class StreetNames {
     }
   }
 
+  private townLabel(text: string, kind: number, rank: number, at: [number, number]): Label {
+    const town = TOWNS[kind];
+    this.g.font = `${town.weight} ${town.size}px ${FONT}`;
+    const width = this.g.measureText(text).width;
+    return {text, name: text, number: false, town, kind, order: town.order + rank, line: [at], at: 0, part: 0, room: 0, middle: new Cartographic(...at), spot: new Cartesian3(), measured: 0,
+      letters: [text], widths: [width], width, size: town.size, strength: 0, wanted: false};
+  }
+
   /** Puts a label in the middle of a line, or several on a long one. */
   private along(text: string, name: string, kind: number, number: boolean, line: [number, number][], out: Label[], square: number) {
     const stretch = Math.cos(line[0][1]), lengths = line.slice(1).map((p, i) => Math.hypot((p[0] - line[i][0]) * stretch, p[1] - line[i][1]) * 6_371_000), total = lengths.reduce((a, b) => a + b, 0);
@@ -150,7 +215,7 @@ export class StreetNames {
       let at = 0, before = 0;
       while (at < lengths.length - 1 && before + lengths[at] < middle) before += lengths[at++];
       const part = lengths[at] ? (middle - before) / lengths[at] : 0, [a, b] = [line[at], line[at + 1]];
-      out.push({text, name, number, kind, line, at, part, room: 2 * Math.min(middle, total - middle), middle: new Cartographic(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part), spot: new Cartesian3(), measured: 0, letters, widths, width, size, strength: 0, wanted: false});
+      out.push({text, name, number, kind, order: kind * 3 + (number ? 1 : 0) + (text === name ? 0 : 1), line, at, part, room: 2 * Math.min(middle, total - middle), middle: new Cartographic(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part), spot: new Cartesian3(), measured: 0, letters, widths, width, size, strength: 0, wanted: false});
     }
   }
 
@@ -172,7 +237,7 @@ export class StreetNames {
       label.measured = now;
       this.usual = height;
     }
-    label.points = label.number ? [] : label.line.map(([lon, lat]) => Cartesian3.fromRadians(lon, lat, height + 0.5));
+    label.points = label.number || label.town ? [] : label.line.map(([lon, lat]) => Cartesian3.fromRadians(lon, lat, height + 0.5));
     Cartesian3.fromRadians(label.middle.longitude, label.middle.latitude, height + 0.5, undefined, label.spot);
     return true;
   }
@@ -180,7 +245,7 @@ export class StreetNames {
   private place(label: Label): Placed | undefined {
     const middle = this.project(label.spot);
     if (!middle) return undefined;
-    if (label.number) return [{x: middle[0], y: middle[1], turn: 0}];
+    if (label.number || label.town) return [{x: middle[0], y: middle[1], turn: 0}];
     // the street on the screen, from the middle in both directions, as far as it is needed
     const need = label.width / 2 + 2, sides = [-1, 1].map(direction => {
       const out: [number, number][] = [[middle[0], middle[1]]];
@@ -230,15 +295,17 @@ export class StreetNames {
   private choose(now: number) {
     const {camera} = this.viewer, focal = this.high / 2 / Math.tan((camera.frustum as any).fovy / 2), candidates: {label: Label; order: number}[] = [], eye = camera.positionWC;
     let late = false;
-    const far = camera.positionCartographic.height > 100_000;
-    for (const square of this.near) for (const label of square.labels ?? []) {
+    const far = camera.positionCartographic.height > 100_000, above = camera.positionCartographic.height - (far ? 0 : this.usual);
+    for (const {near} of Object.values(this.sources)) for (const square of near) for (const label of square.labels ?? []) {
+      if (label.town && (above < label.town.from || above > label.town.to)) continue;
       // roughly first: most are off the screen or on a street that is too short
       if (!label.measured) Cartesian3.fromRadians(label.middle.longitude, label.middle.latitude, this.usual, undefined, label.spot);
       const p = this.project(label.spot);
-      if (!p || p[0] < 0 || p[1] < 0 || p[0] > this.wide || p[1] > this.high || !label.number && label.room * focal / p[2] < label.width) continue;
-      // on the other side of the planet
-      if (Cartesian3.dot(label.spot, Cartesian3.subtract(eye, label.spot, new Cartesian3())) < 0) continue;
-      candidates.push({label, order: label.kind * 3 + (label.number ? 1 : 0) + (label.text === label.name ? 0 : 1) - (label.wanted ? 4 : 0) + p[2] / Math.max(500, camera.positionCartographic.height) * 0.5});
+      if (!p || p[0] < 0 || p[1] < 0 || p[0] > this.wide || p[1] > this.high || !label.number && !label.town && label.room * focal / p[2] < label.width) continue;
+      // on the other side of the planet, or so close to its edge that the name would float beside it
+      const toEye = Cartesian3.subtract(eye, label.spot, new Cartesian3());
+      if (Cartesian3.dot(label.spot, toEye) < (far ? 0.2 : 0) * Cartesian3.magnitude(label.spot) * Cartesian3.magnitude(toEye)) continue;
+      candidates.push({label, order: label.order - (label.wanted ? 4 : 0) + p[2] / Math.max(500, camera.positionCartographic.height) * 0.5});
     }
     candidates.sort((a, b) => a.order - b.order);
     const wanted = new Set<Label>(), CELL = 64, taken = new Map<number, [number, number, number][]>(), same = new Map<string, [number, number][]>();
@@ -256,7 +323,7 @@ export class StreetNames {
       if (others.some(o => Math.hypot(o[0] - m.x, o[1] - m.y) < (label.number ? 180 : 260))) continue;
       // circles along the text
       const circles: [number, number, number][] = label.letters.length === 1
-        ? Array.from({length: Math.ceil(label.width / 12) + 1}, (_, i, n = Math.ceil(label.width / 12)) => [m.x + Math.cos(m.turn) * label.width * (i / n - 0.5), m.y + Math.sin(m.turn) * label.width * (i / n - 0.5), label.number ? 24 : 11])
+        ? Array.from({length: Math.ceil(label.width / 12) + 1}, (_, i, n = Math.ceil(label.width / 12)) => [m.x + Math.cos(m.turn) * label.width * (i / n - 0.5), m.y + Math.sin(m.turn) * label.width * (i / n - 0.5), label.number ? 24 : label.town?.space ?? 11])
         : letters.map(l => [l.x, l.y, 10]);
       const cells = (c: [number, number, number]) => [-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => (Math.floor(c[0] / CELL) + i) * 1000 + Math.floor(c[1] / CELL) + k));
       if (circles.some(c => c[0] < 4 || c[1] < 4 || c[0] > this.wide - 4 || c[1] > this.high - 4 || cells(c).some(k => taken.get(k)?.some(o => Math.hypot(o[0] - c[0], o[1] - c[1]) < o[2] + c[2])))) continue;
@@ -271,6 +338,14 @@ export class StreetNames {
     for (const l of this.shown) l.wanted = wanted.has(l);
     for (const l of wanted) {
       l.wanted = true;
+      // the same name from another map tile goes on where the old one was, without a blink
+      if (!this.shown.has(l)) for (const old of this.shown) if (old.name === l.name && !old.wanted) {
+        const [p, q] = [this.project(old.spot), this.project(l.spot)];
+        if (!p || !q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 40) continue;
+        l.strength = old.strength;
+        this.shown.delete(old);
+        break;
+      }
       this.shown.add(l);
     }
   }
@@ -324,7 +399,7 @@ export class StreetNames {
       const letters = this.place(l);
       if (!letters) continue;
       g.globalAlpha = l.strength;
-      g.font = `500 ${l.number ? 11 : l.size}px ${FONT}`;
+      g.font = `${l.town?.weight ?? 500} ${l.number ? 11 : l.size}px ${FONT}`;
       if (l.number) {
         const [{x, y}] = letters, w = Math.round(l.width * 11 / l.size) + 10;
         g.setTransform(ratio, 0, 0, ratio, Math.round(x * ratio), Math.round(y * ratio));
@@ -336,9 +411,9 @@ export class StreetNames {
         g.fillText(l.text, 0, 0.5);
         continue;
       }
-      g.lineWidth = 3.5;
+      g.lineWidth = l.town ? 4 : 3.5;
       g.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-      g.fillStyle = l.kind <= 2 ? '#4a3a12' : '#3a424d';
+      g.fillStyle = l.town?.color ?? (l.kind <= 2 ? '#4a3a12' : '#3a424d');
       for (const halo of [true, false]) letters.forEach(({x, y, turn}, i) => {
         const c = Math.cos(turn) * ratio, s = Math.sin(turn) * ratio;
         g.setTransform(c, s, -s, c, x * ratio, y * ratio);

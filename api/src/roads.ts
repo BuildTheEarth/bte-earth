@@ -33,6 +33,24 @@ export function packRoads(tile: Uint8Array): Uint8Array {
   return Buffer.from(JSON.stringify(out));
 }
 
+/** Kinds of places, the largest first. The page has a look for each, in this order. */
+const PLACES: Record<string, number> = {country: 0, state: 1, province: 1, city: 2, town: 3, village: 4, suburb: 5, quarter: 5, hamlet: 6, neighbourhood: 7};
+
+/** Names of countries, towns and so on in a map tile, as JSON: [name, kind, rank, x, y]. A low rank is an important place. */
+export function packPlaces(tile: Uint8Array): Uint8Array {
+  const layer = new VectorTile(new PbfReader(tile)).layers.place, out: [string, number, number, number, number][] = [];
+  for (let i = 0; layer && i < layer.length; i++) {
+    const feature = layer.feature(i), p = feature.properties, kind = PLACES[String(p.class)], name = String(p.name_en || p['name:latin'] || p.name || '').trim();
+    if (kind === undefined || feature.type !== 1 || !name || name.length > 60) continue;
+    const {x, y} = feature.loadGeometry()[0][0], n = 4096 / feature.extent, [a, b] = [Math.round(x * n), Math.round(y * n)];
+    // tiles repeat what is just outside of them
+    if (a >= 0 && b >= 0 && a < 4096 && b < 4096) out.push([name, kind, Number(p.rank) || 20, a, b]);
+  }
+  // more towns than this never fit on a screen
+  const count = new Map<number, number>();
+  return Buffer.from(JSON.stringify(out.sort((a, b) => a[2] - b[2]).filter(([, kind]) => !kind || (count.set(kind, (count.get(kind) ?? 0) + 1), count.get(kind)! <= 60))));
+}
+
 /** Street names and road numbers of a map tile, as JSON: [text, kind, 1 for a number, x, y, step x, step y, ...]. */
 export function packNames(tile: Uint8Array): Uint8Array {
   const layer = new VectorTile(new PbfReader(tile)).layers.transportation_name, out: (string | number)[][] = [];

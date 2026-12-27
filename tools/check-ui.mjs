@@ -68,7 +68,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers'}).tap();
-  assert.equal(await page.getByRole('switch').count(), 4);
+  assert.equal(await page.getByRole('switch').count(), 5);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -79,17 +79,15 @@ const mouse = async () => {
   const page = await open({viewport: {width: 1000, height: 640}}, '');
   await until(page, 'computer: opens on the whole planet with places to explore', async () => (await camera(page)).height > 1e7 && await page.locator('#places').isVisible());
   const layers = page.getByRole('button', {name: 'Layers'}), roads = page.getByRole('switch', {name: /Roads/});
+  await until(page, 'computer: the planet has names of countries', () => page.evaluate(() => bteEarth.names.visible().length > 5));
   await layers.click();
-  await roads.click();
   assert.equal(await roads.getAttribute('aria-checked'), 'true');
-  assert.match(page.url(), /roads/);
   const borders = page.getByRole('switch', {name: /Borders/});
-  assert.equal(await borders.getAttribute('aria-checked'), 'false');
-  await borders.click();
-  assert.match(page.url(), /borders/);
+  assert.equal(await borders.getAttribute('aria-checked'), 'true');
   await until(page, 'computer: borders appear', () => page.evaluate(() => [...bteEarth.borders.squares.values()].some(s => s.lines?.length && s.strength === 1)));
   await borders.click();
   await until(page, 'computer: borders disappear', () => page.evaluate(() => [...bteEarth.borders.squares.values()].every(s => !s.strength)));
+  assert.doesNotMatch(page.url(), /borders/);
   await roads.click();
   assert.equal(await roads.getAttribute('aria-checked'), 'false');
   assert.doesNotMatch(page.url(), /roads/);
@@ -140,17 +138,26 @@ const loading = async () => {
 };
 
 const roads = async () => {
-  const page = await open({viewport: {width: 600, height: 400}}, '#3.7215,51.0505,500,0,-60', true), roads = page.getByRole('switch', {name: /Roads/});
+  const page = await open({viewport: {width: 600, height: 400}}, '#3.7215,51.0505,500,0,-60/', true), roads = page.getByRole('switch', {name: /Roads/});
   await until(page, 'roads: the ground is there', () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0), 40);
   await page.getByRole('button', {name: 'Layers'}).click();
   await roads.click();
   await until(page, 'roads: painted on ground that was there before', () => page.evaluate(() => [...bteEarth.world.items.values()].some(d => d.item.tile.roads?.texture && d.item.road === 1)));
-  await until(page, 'roads: streets have their names', () => page.evaluate(() => ['Onderbergen', 'Voldersstraat', 'Veldstraat', 'Korenmarkt'].filter(n => bteEarth.roads.names.visible().includes(n)).length > 1));
+  await until(page, 'roads: streets have their names', () => page.evaluate(() => ['Onderbergen', 'Voldersstraat', 'Veldstraat', 'Korenmarkt'].filter(n => bteEarth.names.visible().includes(n)).length > 1));
   await roads.click();
-  await until(page, 'roads: gone again', () => page.evaluate(() => !bteEarth.roads.names.visible().length && [...bteEarth.world.items.values()].every(d => !d.item.road)));
+  await until(page, 'roads: gone again', () => page.evaluate(() => !bteEarth.names.visible().length && [...bteEarth.world.items.values()].every(d => !d.item.road)));
 };
 
-const jobs = {fingers, shared, mouse, loading, roads}, chosen = process.argv.slice(2);
+const towns = async () => {
+  const page = await open({viewport: {width: 800, height: 520}}, '#3.9,51.0,30000,0,-90');
+  await until(page, 'towns: they have their names', () => page.evaluate(() => ['Wetteren', 'Zele', 'Merelbeke', 'Lochristi', 'Laarne', 'Aalst', 'Lokeren', 'Lede'].filter(n => bteEarth.names.visible().includes(n)).length > 3), 40);
+  await until(page, 'towns: and their borders', () => page.evaluate(() => [...bteEarth.borders.squares.values()].some(s => s.z === 11 && s.lines?.length && s.strength === 1)), 40);
+  await page.getByRole('button', {name: 'Layers'}).click();
+  await page.getByRole('switch', {name: /Place names/}).click();
+  await until(page, 'towns: names can be switched off', () => page.evaluate(() => !bteEarth.names.visible().includes('Wetteren')));
+};
+
+const jobs = {fingers, shared, mouse, loading, roads, towns}, chosen = process.argv.slice(2);
 try {
   await Promise.all((chosen.length ? chosen : Object.keys(jobs)).map(name => jobs[name]()));
 } finally {
