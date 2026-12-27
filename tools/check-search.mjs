@@ -44,13 +44,35 @@ try {
     await box.fill('buckingham palace');
     await box.press('Enter'); // before any result is shown
     await until(page, 'pressing Enter quickly works, and a claim is found', async () => near((await camera(page)).lat, 51.5, 0.02) && /Buckingham Palace/.test(await card.locator('h2').textContent()) && /btuk\.org/.test(await card.textContent()));
+    await box.fill('belgi');
+    await until(page, 'countries are suggested', async () => /^Belgium/.test(await results.first().textContent().catch(() => '')));
+    await box.press('Enter');
+    await until(page, 'a country gets its outline, and all of it can be seen', async () => { const c = await camera(page); return c.height > 250_000 && c.height < 900_000 && await page.evaluate(() => bteEarth.outline.shown?.osm === 'R52411' && bteEarth.outline.ready); }, 40);
+    assert.match(await card.textContent(), /Country/);
+    assert.match(page.url(), /,R52411$/);
+    const areaLink = page.url();
+    await page.locator('#clear').click();
+    await until(page, 'earlier searches come back', async () => /^Belgium/.test(await results.first().textContent().catch(() => '')));
+    await box.press('Escape');
+    await card.locator('.close').click();
+    await until(page, 'closing the card removes the outline', () => page.evaluate(() => !bteEarth.outline.shown));
+    const again = await open(areaLink.slice(areaLink.indexOf('#')));
+    await until(again, 'a shared link selects the area again', async () => /Belgium/.test(await again.locator('#place').textContent()) && await again.evaluate(() => bteEarth.outline.shown?.osm === 'R52411'), 40);
+    await again.close();
+    await box.fill('veldstraat gent');
+    await until(page, 'streets can be searched', () => page.locator('#results .more').isVisible());
+    await page.locator('#results .more').click();
+    await until(page, 'and are found', async () => { const c = await camera(page); return near(c.lat, 51.05, 0.03) && near(c.lon, 3.72, 0.03) || /Veldstraat/.test(await results.first().textContent().catch(() => '')) && /Ghent|Gent/.test(await results.first().textContent()); });
     await box.fill('/tpll 35.6586 139.7454');
     await results.first().click();
     await until(page, 'coordinates copied from the game work', async () => near((await camera(page)).lon, 139.7454, 0.01));
     await card.getByRole('button', {name: 'Copy teleport command'}).click();
     assert.equal(await clipboard(page), '/tpll 35.658600 139.745400');
     await box.fill('qwxzqwxz');
-    await until(page, 'finding nothing is explained', async () => /Nothing found/.test(await page.locator('#search-note').textContent()));
+    await until(page, 'finding nothing is explained', async () => {
+      if (await page.locator('#results .more').isVisible()) await box.press('Enter');
+      return /Nothing found/.test(await page.locator('#search-note').textContent());
+    });
     await page.route('**/api/search*', r => r.fulfill({status: 502}));
     await box.fill('paris');
     await until(page, 'a failed search is explained', async () => /not available/.test(await page.locator('#search-note').textContent()));
