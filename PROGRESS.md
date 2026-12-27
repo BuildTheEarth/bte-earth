@@ -69,6 +69,7 @@ Not tried: real players online, other plugins such as WorldEdit or Multiverse, a
 
 - `ingest monitor` checks every service once a minute, tells Discord about problems and serves a status page. README lists what it reports.
 - The plugin (0.4.0) reports its version, first sync, unreadable chunks and its last problem every minute. The worker leaves a heartbeat in the database.
+- The three services count for Prometheus when `METRICS_PORT` is set (`Metrics.java`, `MapMetrics.java`, `api/src/metrics.ts`). The port is separate, because a proxy forwards everything on the normal one. Slow numbers are not measured for every call: tiles are counted every 5 minutes, folders about once an hour.
 - Tested by breaking each part on purpose, with a stand-in for Discord. Not tried: a real Discord channel, or weeks of running.
 
 ## Load test

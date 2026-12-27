@@ -51,7 +51,7 @@ FROM eclipse-temurin:25-jre AS worker
 WORKDIR /app
 COPY --from=java-build /app/worker/build/install/worker worker
 COPY --from=java-build --chown=1000:1000 /app/data data
-ENV ARCHIVE_DIR=/app/data/archive TILES_DIR=/app/data/tiles WORK_DIR=/app/data/work
+ENV HOST=0.0.0.0 ARCHIVE_DIR=/app/data/archive TILES_DIR=/app/data/tiles WORK_DIR=/app/data/work
 USER 1000:1000
 VOLUME /app/data
 ENTRYPOINT ["worker/bin/worker"]
