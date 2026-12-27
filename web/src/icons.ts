@@ -11,6 +11,7 @@ const ICONS = {
   names: ['............', 'bbbbbbbbbbbb', 'bssssssssssb', 'bsBBBsBBBBsb', 'bssssssssssb', 'bsBBBBBsBBsb', 'bssssssssssb', 'bbbbbbbbbbbb', '.....BB.....', '.....BB.....', '.....BB.....', '.....BB.....'],
   players: ['.yyyyyy.', 'yyyYYyyy', 'yyyYYyyy', 'YYYYYYYY', 'ssssssss', 'scessecs', 'ssssssss', 'ssmmmmss'],
   layers: ['.....##.....', '...######...', '.##########.', '############', '.##########.', '#..######..#', '###..##..###', '.####..####.', '#..######..#', '###..##..###', '.####..####.', '...######...'],
+  clouds: ['............', '............', '....cccc....', '....cccccc..', '..cccccccc..', '..cccccccccc', 'cccccccccccc', 'cccccccccccc', 'kkkkkkkkkkkk', '..kkkkkkkk..', '............', '............'],
   town: ['.....r......', '....rrr.....', '...rrrrr....', '..rrrrrrrYY.', '..sssssssYYY', '..swwswwsbbb', '..swwswwsbwb', '..sssssssbbb', '..ssBBswwbwb', '..ssBBswwbbb', '..ssBBsssbbb', 'gggggggggggg'],
   pin: ['...rrrrrr...', '..rrrrrrrr..', '..rrrccrrr..', '..rrccccrr..', '..rrccccrr..', '..rrrccrrr..', '..rrrrrrrr..', '...rrrrrr...', '....rrrr....', '....rrrr....', '.....rr.....', '.....rr.....'],
   clock: ['...kkkkkk...', '..k......k..', '.k...kk...k.', 'k....kk....k', 'k....kk....k', 'k....kk....k', 'k....kkkk..k', 'k....kkkk..k', 'k..........k', '.k........k.', '..k......k..', '...kkkkkk...'],

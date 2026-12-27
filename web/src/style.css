@@ -29,7 +29,7 @@ html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; background:
 #names { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 svg { display: block; flex: none; }
-h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 :focus-visible { outline: 3px solid var(--water); outline-offset: 2px; }
 
@@ -141,11 +141,21 @@ body:has(#results:not([hidden])) #place { display: none; }
 #controls b { position: absolute; right: 1px; bottom: 1px; min-width: 16px; padding: 0 3px; background: var(--water); color: #fff; font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; }
 #controls b:empty { display: none; }
 
-#credits { position: absolute; right: 0; bottom: env(safe-area-inset-bottom); left: 0; padding: 3px var(--right) 3px var(--left); color: #e4eaf5; font-size: 11px; text-shadow: 0 1px 2px #000; }
-#credits a { color: inherit; }
-#credits .cesium-credit-lightbox a { color: revert; }
-#credits .cesium-credit-lightbox { text-shadow: none; }
-#credits .cesium-credit-logoContainer img { height: 18px; vertical-align: middle; }
+#credits { position: absolute; bottom: max(6px, env(safe-area-inset-bottom)); left: var(--left); padding: 3px 10px 4px; background: #111a30a6; clip-path: var(--step); color: #dbe3f2; font-size: 12px; line-height: 17px; white-space: nowrap; }
+#credits :is(a, button) { color: inherit; font-size: inherit; line-height: inherit; text-decoration: none; }
+#credits :is(a, button):hover { color: #fff; text-decoration: underline; }
+#credits :is(a, button):focus-visible { outline: 2px solid #8fb4ff; outline-offset: -1px; }
+#credits i { display: inline-block; width: 3px; height: 3px; margin: 0 8px; background: var(--hud-line); vertical-align: middle; }
+
+/* --- what the map is made of --- */
+#sources { width: min(460px, 100vw - 24px); max-height: min(620px, 100dvh - 24px); margin: auto; padding: 0; border: 0; background: none; color: var(--ink); }
+#sources::backdrop { background: #0b102099; }
+#sources > div { overflow: auto; max-height: min(620px, 100dvh - 24px); padding: 22px 24px 26px; }
+#sources h2 { padding-right: 40px; font-size: 20px; font-weight: 600; }
+#sources dt { margin-top: 14px; color: var(--ink-soft); font-size: 13px; }
+#sources a { color: var(--water-dark); font-weight: 500; }
+#sources p { margin-top: 20px; color: var(--ink-soft); font-size: 13px; }
+#sources .close { position: absolute; z-index: 1; top: 12px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink-soft); }
 
 @media (pointer: coarse) {
   #controls .zoom { display: none; }
@@ -155,6 +165,7 @@ body:has(#results:not([hidden])) #place { display: none; }
 /* --- phones held upright: the place becomes a sheet at the bottom --- */
 @media (max-width: 640px) {
   :root { --gap: 10px; }
+  #credits span { display: none; }
   #top { right: var(--right); bottom: auto; width: auto; }
   #places { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(-1 * var(--gap)); padding: 0 var(--gap); scrollbar-width: none; }
   #places button { flex: none; height: 42px; }
