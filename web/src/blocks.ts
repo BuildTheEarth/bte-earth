@@ -91,7 +91,7 @@ void main() {
  * blending two smaller versions in the distance so that nothing flickers.
  * While detail levels change, the new one takes over pixel by pixel. Both use the same pattern, so there are never holes.
  */
-const fragment = (columns: number, discards: boolean) => `
+const fragment = (columns: number, discards: boolean, heads = false) => `
 in vec2 v_uv;
 flat in vec3 v_color;
 flat in int v_layer;
@@ -103,21 +103,25 @@ uniform vec2 u_fade;
 uniform float u_cutoff;
 uniform vec3 u_haze;
 uniform float u_thin;
-vec4 texel(ivec2 square, vec2 uv, int lod) {
+${heads ? 'uniform bool u_known;' : ''}
+${heads ? `vec4 texel(ivec2 square, vec2 uv, int lod) {
+  ivec2 size = ivec2(64, 16) >> lod;
+  return texelFetch(u_blocks, square * size + min(ivec2(uv * vec2(size)), size - 1), lod);
+}` : `vec4 texel(ivec2 square, vec2 uv, int lod) {
   int size = 16 >> lod;
   return texelFetch(u_blocks, square * size + min(ivec2(uv * float(size)), size - 1), lod);
-}
+}`}
 void main() {
   ${discards ? `if (u_fade.y != 0.0) {
     float noise = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
     if ((noise < u_fade.x) != (u_fade.y > 0.0)) discard;
   }` : ''}
-  vec2 dx = dFdx(v_uv) * 16.0, dy = dFdy(v_uv) * 16.0, uv = fract(v_uv), gx = dFdx(v_ground), gy = dFdy(v_ground);
-  float lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, 4.0);
+  ${heads ? 'vec2 dx = dFdx(v_uv) * 64.0, dy = dFdy(v_uv) * 64.0, uv = v_uv * vec2(1.0, 4.0),' : 'vec2 dx = dFdx(v_uv) * 16.0, dy = dFdy(v_uv) * 16.0, uv = fract(v_uv),'} gx = dFdx(v_ground), gy = dFdy(v_ground);
+  float lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, ${heads ? '3.0' : '4.0'}); // smaller versions of heads would mix their sides
   int level = int(lod);
-  ivec2 square = ivec2(v_layer % ${columns}, v_layer / ${columns});
+  ivec2 square = ${heads ? `u_known ? ivec2(v_layer / ${HEAD_ROWS}, v_layer % ${HEAD_ROWS}) : ivec2(0)` : `ivec2(v_layer % ${columns}, v_layer / ${columns})`};
   vec4 c = texel(square, uv, level);
-  if (level < 4) c = mix(c, texel(square, uv, level + 1), lod - float(level));
+  if (level < ${heads ? 3 : 4}) c = mix(c, texel(square, uv, level + 1), lod - float(level));
   ${discards ? 'if (c.a < u_cutoff) discard;' : ''}
   c.rgb *= v_color;
   if (u_road > 0.0 && v_ground.x >= 0.0) {
@@ -128,6 +132,9 @@ void main() {
   out_FragColor = vec4(mix(u_haze, c.rgb, exp(-haze * haze)), c.a);
 }`;
 
+/** Pictures of heads below each other in their texture, before the next column starts. */
+const HEAD_ROWS = 64, HEAD_COLUMNS = 32, HEAD_WIDTH = 64, HEAD_HEIGHT = 16;
+
 /** Makes everything drawn after it cover the globe, whose shape is too coarse near the camera. */
 export const coverGlobe = new ClearCommand({depth: 1, pass: Pass.CESIUM_3D_TILE});
 
@@ -135,6 +142,7 @@ interface Shared {
   rects: any;
   rectsFading: any;
   quads: any;
+  heads: any;
   solid: any;
   holes: any;
   blended: any;
@@ -167,8 +175,22 @@ export class BlockLook {
     this.picture = picture;
   }
 
+  private usual?: any;
+  private usualData?: 'asked' | ArrayBuffer;
+  /** The game's usual player, for heads whose own picture is not there yet. */
+  get usualHead() {
+    if (!this.usualData) {
+      this.usualData = 'asked';
+      fetch('/tiles/heads/player.bin').then(async r => {
+        if (r.ok) this.usualData = await r.arrayBuffer();
+      }).catch(() => setTimeout(() => this.usualData = undefined, 30_000));
+    }
+    return this.usual;
+  }
+
   /** @return whether there is something to draw with */
   prepare(context: any): boolean {
+    if (this.usualData instanceof ArrayBuffer && !this.usual) this.usual = headTexture(context, new Uint8Array(this.usualData));
     if (this.picture) {
       this.texture?.destroy();
       this.texture = new Texture({context, source: this.picture, flipY: false, preMultiplyAlpha: false,
@@ -187,6 +209,7 @@ export class BlockLook {
     this.shared = {
       corners,
       rects: program(RECTS, false, RECT_NAMES), rectsFading: program(RECTS, true, RECT_NAMES), quads: program(QUADS, true, QUAD_NAMES),
+      heads: ShaderProgram.fromCache({context, vertexShaderSource: QUADS, fragmentShaderSource: fragment(1, true, true), attributeLocations: QUAD_NAMES}),
       solid: RenderState.fromCache({cull: {enabled: true}, depthTest: {enabled: true}, ...mark}),
       // a little closer, because some lie in the same place as a solid face: the green edge on the side of a grass block
       holes: RenderState.fromCache({cull: {enabled: true}, depthTest: {enabled: true}, polygonOffset: {enabled: true, factor: -1, units: -4}, ...mark}),
@@ -198,6 +221,19 @@ export class BlockLook {
   get blocks() {
     return this.texture;
   }
+}
+
+/** Puts pictures of heads into one texture. */
+function headTexture(context: any, from: Uint8Array) {
+  const size = HEAD_WIDTH * HEAD_HEIGHT * 4, count = Math.min(from.length / size, HEAD_ROWS * HEAD_COLUMNS);
+  const power = (n: number) => 2 ** Math.ceil(Math.log2(n)), columns = power(Math.ceil(count / HEAD_ROWS)), width = columns * HEAD_WIDTH, height = power(Math.min(count, HEAD_ROWS)) * HEAD_HEIGHT;
+  const all = new Uint8Array(width * height * 4), line = HEAD_WIDTH * 4;
+  for (let i = 0; i < count; i++) for (let y = 0; y < HEAD_HEIGHT; y++)
+    all.set(from.subarray(i * size + y * line, i * size + (y + 1) * line), ((i % HEAD_ROWS * HEAD_HEIGHT + y) * columns + Math.floor(i / HEAD_ROWS)) * line);
+  const texture = new Texture({context, width, height, flipY: false, preMultiplyAlpha: false, source: {width, height, arrayBufferView: all},
+    sampler: new Sampler({minificationFilter: TextureMinificationFilter.NEAREST_MIPMAP_NEAREST, magnificationFilter: TextureMagnificationFilter.NEAREST})});
+  texture.generateMipmap();
+  return texture;
 }
 
 /** One tile in the memory of the graphics card. */
@@ -214,16 +250,24 @@ export class GpuTile {
   readonly toLocal: ReturnType<typeof inverse>;
   /** Number of items that show it; it must not be removed before. */
   users = 0;
+  /** Name of its file, for builds. */
+  name?: string;
+  /** Number of quads that belong to heads. */
+  readonly headCount: number;
   /** Upward faces, to look up heights. */
   readonly tops: DataView;
   private rects?: any;
   private quads?: any;
   private readonly arrays = new Map<string, any>();
+  private heads?: any;
   private pending?: {rects: ArrayBuffer; quads: ArrayBuffer};
+  /** The pictures on its heads, once one of them was close: on their way, there, or not to be had. */
+  pictures?: 'waiting' | 'none' | {data?: ArrayBuffer; texture?: any};
 
   constructor(readonly mesh: Omit<Mesh, 'rects' | 'quads'>, rects: ArrayBuffer, quads: ArrayBuffer, readonly size: number) {
-    this.bytes = rects.byteLength + quads.byteLength;
+    this.bytes = rects.byteLength + quads.byteLength + (mesh.heads?.byteLength ?? 0);
     this.pending = {rects, quads};
+    this.headCount = (mesh.heads?.byteLength ?? 0) / QUAD_BYTES;
     const before = mesh.rectCounts.slice(0, 5).reduce((a, b) => a + b, 0);
     this.tops = new DataView(rects.slice(before * RECT_BYTES, (before + mesh.rectCounts[5]) * RECT_BYTES));
     this.axes = [0, 3, 6, 9].map(i => Cartesian3.fromArray(mesh.axes, i));
@@ -259,8 +303,26 @@ export class GpuTile {
     const make = (data: ArrayBuffer) => data.byteLength ? Buffer.createVertexBuffer({context, typedArray: new Uint8Array(data), usage: BufferUsage.STATIC_DRAW}) : undefined;
     this.rects = make(this.pending.rects);
     this.quads = make(this.pending.quads);
-    for (const b of [this.rects, this.quads]) if (b) b.vertexArrayDestroyable = false; // several vertex arrays share it
+    this.heads = this.mesh.heads && make(this.mesh.heads);
+    this.mesh.heads = undefined;
+    for (const b of [this.rects, this.quads, this.heads]) if (b) b.vertexArrayDestroyable = false; // several vertex arrays share it
     this.pending = undefined;
+  }
+
+  /** Sends the pictures of its heads to the graphics card. */
+  uploadPictures(context: any): number {
+    const {pictures} = this;
+    if (typeof pictures !== 'object' || !pictures.data) return 0;
+    pictures.texture = headTexture(context, new Uint8Array(pictures.data));
+    const bytes = pictures.data.byteLength * 4 / 3;
+    pictures.data = undefined;
+    this.bytes += bytes;
+    return bytes;
+  }
+
+  /** Its pictures of heads, if they are there. */
+  get portrayed() {
+    return typeof this.pictures === 'object' ? this.pictures.texture : undefined;
   }
 
   /** Sends the picture with roads to the graphics card. */
@@ -285,7 +347,7 @@ export class GpuTile {
   }
 
   /** The faces from this one on. */
-  array(context: any, corners: any, kind: 'rects' | 'quads', first: number) {
+  array(context: any, corners: any, kind: 'rects' | 'quads' | 'heads', first: number) {
     const key = kind + first;
     let array = this.arrays.get(key);
     if (!array) {
@@ -307,7 +369,10 @@ export class GpuTile {
     this.arrays.clear();
     this.rects?.destroy();
     this.quads?.destroy();
-    this.rects = this.quads = undefined;
+    this.heads?.destroy();
+    this.rects = this.quads = this.heads = undefined;
+    if (typeof this.pictures === 'object') this.pictures.texture?.destroy();
+    this.pictures = 'none';
     if (typeof this.roads === 'object') {
       this.roads.picture?.close();
       this.roads.texture?.destroy();
@@ -323,7 +388,7 @@ export class Item {
   /** Size of the coarser blocks whose shape it has, in cells and vertical units, and how much of its own shape it has. */
   readonly grow = new Cartesian3(1, 1, 1);
   private road = 0;
-  private commands: {command: any; kind: number; part: 'sides' | 'top' | 'all' | 'quads'}[] = [];
+  private commands: {command: any; kind: number; part: 'sides' | 'top' | 'all' | 'quads' | 'heads'}[] = [];
   private readonly sphere: BoundingSphere;
   private readonly clip: Cartesian4;
 
@@ -337,14 +402,14 @@ export class Item {
   private build(look: BlockLook) {
     const {mesh, axes} = this.tile, {shared} = look;
     const size = new Cartesian2(mesh.cell, mesh.unit);
-    const add = (kind: number, part: 'sides' | 'top' | 'all' | 'quads') => {
+    const add = (kind: number, part: 'sides' | 'top' | 'all' | 'quads' | 'heads') => {
       const cutoff = kind === 1 ? 0.5 : 0, bare = kind === 1 && part !== 'sides'; // no roads on leaves, but on the green edge of a step in the ground
       const command = new DrawCommand({
         boundingVolume: this.sphere, modelMatrix: this.tile.matrix, primitiveType: PrimitiveType.TRIANGLE_STRIP, count: 4, owner: this,
         pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : kind ? shared!.holes : shared!.solid,
         uniformMap: {
           u_east: () => axes[0], u_up: () => axes[1], u_south: () => axes[2], u_twist: () => axes[3], u_clip: () => this.clip, u_size: () => size,
-          u_blocks: () => look.blocks, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_thin: () => look.thin,
+          u_blocks: () => part !== 'heads' ? look.blocks : this.tile.portrayed ?? look.usualHead, u_known: () => !!this.tile.portrayed, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_thin: () => look.thin,
         },
       });
       this.commands.push({command, kind, part});
@@ -359,6 +424,7 @@ export class Item {
       }
       if (mesh.quadCounts[kind]) add(kind, 'quads');
     }
+    if (this.tile.headCount) add(1, 'heads');
   }
 
   /** @param camera position of the camera in cells and vertical units from the tile's corner */
@@ -374,7 +440,9 @@ export class Item {
     const first = seen.indexOf(true), last = seen.lastIndexOf(true, 4);
     for (const {command, kind, part} of this.commands) {
       let from = 0, count = 0;
-      if (part === 'quads') {
+      if (part === 'heads') {
+        if (tile.portrayed ?? look.usualHead) count = tile.headCount;
+      } else if (part === 'quads') {
         from = mesh.quadCounts.slice(0, kind).reduce((a, b) => a + b, 0);
         count = mesh.quadCounts[kind];
       } else {
@@ -383,7 +451,7 @@ export class Item {
         for (let i = a; i <= b; i++) count += mesh.rectCounts[kind * 6 + i];
       }
       if (!count) continue;
-      const array = tile.array(context, shared.corners, part === 'quads' ? 'quads' : 'rects', from), program = part === 'quads' ? shared.quads : kind || this.fade.y ? shared.rectsFading : shared.rects;
+      const array = tile.array(context, shared.corners, part === 'quads' || part === 'heads' ? part : 'rects', from), program = part === 'heads' ? shared.heads : part === 'quads' ? shared.quads : kind || this.fade.y ? shared.rectsFading : shared.rects;
       // changing a command makes Cesium prepare it again
       if (command.vertexArray !== array) command.vertexArray = array;
       if (command.instanceCount !== count) command.instanceCount = count;

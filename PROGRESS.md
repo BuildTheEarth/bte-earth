@@ -96,6 +96,17 @@ Everything ran on one machine with 4 cores, including the tools that made the lo
 
 Not tried: `deploy/nginx.conf` with HTTPS and HTTP/2 (only plain HTTP), a world of terabytes on real disks, visitors over a real network, many hours of load.
 
+## Heads
+
+Player heads show their own picture, and zombie, skeleton, wither skeleton and creeper heads look like in the game.
+
+- Until the camera comes within 90 m of a square with heads (50 m on phones), player heads show the game's usual player, and nothing is loaded for them. Then all pictures of that square come in one answer: 500 different heads were 13 kB.
+- The web server gets each skin from Mojang once, and keeps only the part with the head (4 kB). It only does so for heads that are in a tile.
+- With 8,000 heads on the screen, a frame took about a third longer (550 instead of 415 ms, drawn without a graphics card).
+- After an update, the plugin reads all chunks again in the background and sends only those with player heads. The upload service has to be updated before the plugins, as an older one removes the pictures again.
+- Mob heads in chunks that do not change need `ingest convert-again`.
+- Not done: piglin and dragon heads keep their simple look. No real team world has been tried.
+
 ## Search and place links
 
 - Search covers 162,648 towns in many languages and about 28,000 claims. Each search took 6 to 74 ms on this machine.
