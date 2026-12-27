@@ -22,6 +22,7 @@ Not done:
 - 30 fps on a mid-range laptop is not measured; the development machine has no graphics card. A street view draws about 1.9 million triangles.
 - No real team world or height datapack has been tried.
 - Live refresh swaps only the changed cell (`tools/check-refresh.mjs`, needs the dev server); not tried with a really re-converted world.
+- Generated ground fills everything the worlds leave open, also inside a tile: the page reads where chunks are from each cell's picture from above (`shapeOf` in `web/src/ground.worker.ts`), so worlds need no new conversion. Next to builds it reaches 64 blocks further down, in case they are lower. It is made again only when a build's outline changes. `AT=lon,lat node tools/check-ui.mjs gaps` checks a place at the edge of a world.
 
 ## Phase 2: one team, automatic
 
