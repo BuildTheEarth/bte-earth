@@ -143,7 +143,7 @@ const mouse = async () => {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', {name: 'Random build'}).click();
-  await until(page, 'computer: a random build opens, and the button goes away', async () => (await camera(page)).height < 400 && !await page.locator('#places').isVisible());
+  await until(page, 'computer: a random build opens, and the button stays', async () => (await camera(page)).height < 400 && await page.locator('#place').isVisible() && await page.getByRole('button', {name: 'Random build'}).isVisible());
   const button = name => page.locator('#controls').getByRole('button', {name});
   const before = await camera(page);
   await button('Zoom in').click();
