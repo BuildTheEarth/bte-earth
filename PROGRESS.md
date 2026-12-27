@@ -119,7 +119,7 @@ The page has its own loader and renderer for blocks (`web/src/world.ts`, `blocks
 - Tiles have their own format (`TileWriter`): 16 instead of 104 bytes per face on the graphics card, about half the download. There are six levels instead of four.
 - The ground between the builds is made in the visitor's browser from one 21 KB file per square, which replaced two files of about 100 KB.
 - The server prepares the next zoom level in quiet moments. The first visit to a region is still slower, because its data is downloaded then.
-- A map in the old format is converted again by itself when the new converter starts; `tools/try.mjs` does the same for the test world.
+- A map in the old format, or with blocks drawn by an older `RENDERER_VERSION`, is converted again by itself when the new converter starts; `tools/try.mjs` does the same for the test world.
 
 Measured with `tools/check-loading.mjs` at 50 Mbit/s and 40 ms, without drawing, on a 4-core machine without a graphics card, before and after: opening the city 5.9 s and 4.1 s, moving 700 m 1.6 s and 0.9 to 2.0 s, a valley without builds 2.7 s and 1.0 to 2.0 s. A mountain region the server had never prepared: 14.8 s and 7.4 s.
 

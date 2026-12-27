@@ -24,6 +24,23 @@ class FaceMergerTest {
     }
 
     @Test
+    void keepsBothFacesInTheSamePlace() {
+        var looks = new FaceMerger.Looks();
+        var merger = new FaceMerger(16, 32, looks);
+        int dirt = looks.id(new FaceMerger.Look(0, true, 1, 0xFFFFFF, MeshBuffer.OPAQUE, 1, 0, 0, 1)), edge = looks.id(new FaceMerger.Look(0, true, 2, 0x79B352, MeshBuffer.CUTOUT, 1, 0, 0, 1));
+        for (int a = 0; a < 16; a++) {
+            merger.add(16, a, 3, dirt);
+            merger.add(16, a, 3, edge);
+        }
+        var out = new MeshBuffer();
+        merger.emit(out);
+        assertEquals(2, out.rects);
+        assertEquals(1, out.look[0].texture());
+        assertEquals(2, out.look[1].texture());
+        for (int i = 0; i < 2; i++) assertArrayEquals(new int[]{16, 0, 3, 16, 1}, Arrays.copyOfRange(out.rect, i * 5, i * 5 + 5));
+    }
+
+    @Test
     void coversExactlyTheSameBlocks() {
         var random = new Random(1);
         var looks = new FaceMerger.Looks();

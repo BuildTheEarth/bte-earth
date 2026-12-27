@@ -35,7 +35,8 @@ final class FaceMerger {
         }
     }
 
-    private record Plane(int axis, boolean positive, int offset16) {}
+    /** @param layer more than 0 for faces in front of another in the same place, such as the green edge on the dirt side of a grass block */
+    private record Plane(int axis, boolean positive, int offset16, int layer) {}
 
     private final int size, height;
     private final Looks looks;
@@ -53,15 +54,20 @@ final class FaceMerger {
      */
     void add(int offset16, int a, int b, int look) {
         Look l = looks.get(look);
-        int[] grid = planes.computeIfAbsent(new Plane(l.axis, l.positive, offset16),
-                k -> new int[size * (l.axis == 1 ? size : height)]);
-        grid[b * size + a] = look;
+        for (int layer = 0; ; layer++) {
+            int[] grid = planes.computeIfAbsent(new Plane(l.axis, l.positive, offset16, layer),
+                    k -> new int[size * (l.axis == 1 ? size : height)]);
+            int at = b * size + a;
+            if (grid[at] != 0 && grid[at] != look) continue;
+            grid[at] = look;
+            return;
+        }
     }
 
     void emit(MeshBuffer out) {
         // neighbouring planes in order: similar vertices next to each other compress far better
         var order = new ArrayList<>(planes.entrySet());
-        order.sort(Comparator.comparing(Map.Entry::getKey, Comparator.comparingInt(Plane::axis).thenComparing(Plane::positive).thenComparingInt(Plane::offset16)));
+        order.sort(Comparator.comparing(Map.Entry::getKey, Comparator.comparingInt(Plane::axis).thenComparing(Plane::positive).thenComparingInt(Plane::offset16).thenComparingInt(Plane::layer)));
         for (var e : order) {
             int[] grid = e.getValue();
             int rows = grid.length / size;
