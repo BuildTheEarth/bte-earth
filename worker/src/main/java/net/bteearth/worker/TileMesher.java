@@ -68,6 +68,11 @@ final class TileMesher {
                 BlockTypes.Type type = type(x + MARGIN, y, z + MARGIN);
                 if (type.kind == BlockTypes.AIR) continue;
                 BlockTypes.Template template;
+                String picture = type.head == null ? null : world.heads.picture(type.head, chunk, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
+                if (picture != null) {
+                    out.addHead(x, y, z, type.head.turn(), picture);
+                    continue; // never solid, so there is nothing to see from afar
+                }
                 if (type.liquid) {
                     surroundings.set(minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
                     template = types.draw(surroundings);

@@ -20,7 +20,7 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Writes tiles and their index.
- * Output: tiles/ABC/HASH.tile, cells/ID.HASH.json, maps/HASH.png, groups/ID.HASH.json, overview.HASH.bin and textures.HASH.png,
+ * Output: tiles/ABC/HASH.tile, cells/ID.HASH.json, maps/HASH.png, groups/ID.HASH.json, heads/HASH.bin (the game's own heads), overview.HASH.bin and textures.HASH.png,
  * which all never change once written, and manifest.json. The manifest lists groups and a group lists cells, so that nobody has to load the whole planet.
  * The .tile files, described in TileWriter, are stored gzip-compressed and must be served with "Content-Encoding: gzip".
  */
@@ -119,6 +119,8 @@ final class TileFiles {
         Files.createDirectories(out.resolve("cells"));
         Files.createDirectories(out.resolve("maps"));
         Files.createDirectories(out.resolve("groups"));
+        Files.createDirectories(out.resolve("heads"));
+        for (var e : resources.heads.pictures.entrySet()) write("heads/" + e.getKey() + ".bin", e.getValue());
     }
 
     /** @return null when no chunk in the tile is generated */
@@ -305,7 +307,7 @@ final class TileFiles {
         return bytes.toByteArray();
     }
 
-    private static String hash(byte[] data) {
+    static String hash(byte[] data) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data), 0, 10);
         } catch (NoSuchAlgorithmException e) {

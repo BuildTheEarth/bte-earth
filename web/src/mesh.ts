@@ -23,11 +23,16 @@ export interface Mesh {
   rects: ArrayBuffer;
   /** uint16 x 12 corners; uint8 x 8 texture coordinates; uint8 red, green, blue, 0; uint16 texture, 0 */
   quads: ArrayBuffer;
+  /** Heads with their own picture, as quads whose texture is the number of the picture. */
+  heads?: ArrayBuffer;
+  /** Number of those pictures. */
+  pictures?: number;
 }
 
 export function readTile(file: ArrayBuffer): Mesh {
   const view = new DataView(file), bytes = new Uint8Array(file);
-  if (view.getUint32(0, true) !== 0x34455442) throw new Error('This is not a tile');
+  const magic = view.getUint32(0, true), withHeads = magic === 0x35455442;
+  if (magic !== 0x34455442 && !withHeads) throw new Error('This is not a tile');
   let at = 4;
   const uint = () => view.getUint32((at += 4) - 4, true), float = () => view.getFloat32((at += 4) - 4, true);
   const quadCounts = Array.from({length: 3}, uint), stored = Array.from({length: 18}, uint);
@@ -71,6 +76,50 @@ export function readTile(file: ArrayBuffer): Mesh {
     rest[to + 36] = bytes[p + 32 * count];
     rest[to + 37] = bytes[p + 33 * count];
   }
-  if (at + count * 37 !== file.byteLength) throw new Error('The tile has the wrong length');
-  return {origin, axes, cell, unit: cell, lo, hi, rectCounts, quadCounts, rects, quads};
+  at += count * 37;
+  let heads: ArrayBuffer | undefined, pictures = 0;
+  if (withHeads) {
+    const n = view.getUint32(at, true);
+    at += 4;
+    heads = headQuads(bytes.subarray(at, at + n * 7), n);
+    pictures = view.getUint32(file.byteLength - 4, true);
+    at += n * 7 + pictures * 64 + 4;
+  }
+  if (at !== file.byteLength) throw new Error('The tile has the wrong length');
+  return {origin, axes, cell, unit: cell, lo, hi, rectCounts, quadCounts, rects, quads, heads, pictures};
+}
+
+/** The six sides of a head: where its picture starts, and its directions to the outside, to the right and up, as [to the head's front, to its left, up]. */
+const HEAD_SIDES: [u: number, v: number, out: number[], right: number[], up: number[], flipped?: boolean][] = [
+  [8, 8, [1, 0, 0], [0, 1, 0], [0, 0, 1]], [24, 8, [-1, 0, 0], [0, -1, 0], [0, 0, 1]],
+  [0, 8, [0, -1, 0], [1, 0, 0], [0, 0, 1]], [16, 8, [0, 1, 0], [-1, 0, 0], [0, 0, 1]],
+  [8, 0, [0, 0, 1], [0, 1, 0], [-1, 0, 0]], [16, 0, [0, 0, -1], [0, 1, 0], [1, 0, 0], true],
+];
+
+/** Heads as quads, in the shape that the game gives them: a cube of half a block, and a slightly larger one for what is worn over it. */
+export function headQuads(rows: Uint8Array, n: number): ArrayBuffer {
+  const out = new ArrayBuffer(n * 12 * QUAD_BYTES), short = new Uint16Array(out), byte = new Uint8Array(out);
+  for (let i = 0, to = 0; i < n; i++) {
+    const at = (column: number) => rows[i + column * n], turn = at(4), wall = turn >= 16, angle = (wall ? turn * 4 : turn) * Math.PI / 8;
+    const front = [Math.sin(angle), 0, -Math.cos(angle)], left = [front[2], 0, -front[0]], picture = at(5) | at(6) << 8;
+    const center = [at(0) + 0.5 - (wall ? front[0] / 4 : 0), (at(1) | at(2) << 8) + (wall ? 0.5 : 0.25), at(3) + 0.5 - (wall ? front[2] / 4 : 0)];
+    const turned = (d: number[]) => [0, 1, 2].map(k => d[0] * front[k] + d[1] * left[k] + (k === 1 ? d[2] : 0));
+    for (const hat of [false, true]) for (const [u, v, outside, side, up, flipped] of HEAD_SIDES) {
+      const [o, r, t] = [outside, side, up].map(turned), half = hat ? 0.25 + 1 / 64 : 0.25;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], c) => {
+        const p = [0, 1, 2].map(k => center[k] + half * (o[k] + a * r[k] + b * t[k]));
+        short[(to >> 1) + c * 3] = Math.round((p[0] + 1) * 256);
+        // the vertical steps are too coarse for the difference between the two cubes, so the outer one is a little higher instead
+        short[(to >> 1) + c * 3 + 1] = Math.max(0, hat && p[1] > center[1] ? Math.ceil(p[1] * 32) : Math.round(p[1] * 32));
+        short[(to >> 1) + c * 3 + 2] = Math.round((p[2] + 1) * 256);
+        byte[to + 24 + c * 2] = (u + (hat ? 32 : 0) + (a > 0 ? 8 : 0)) * 2;
+        byte[to + 25 + c * 2] = (v + (b > 0 === !!flipped ? 8 : 0)) * 2;
+      });
+      const [x, y, z] = o.map(Math.abs), light = (x * 0.6 + y * (o[1] > 0 ? 1 : 0.5) + z * 0.8) / (x + y + z);
+      byte.fill(255 * light, to + 32, to + 35);
+      short[(to >> 1) + 18] = picture;
+      to += QUAD_BYTES;
+    }
+  }
+  return out;
 }

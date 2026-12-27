@@ -5,10 +5,12 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /** What the map already has of one region file. Saved only after the upload was confirmed. */
 final class RegionState {
-    private static final int VERSION = 1;
+    /** Goes up when chunks are stripped differently. 2: with player heads. */
+    private static final int VERSION = 2;
 
     /** Of the region file when it was last fully handled, 0 if something still has to be retried. */
     long modified, size;
@@ -19,11 +21,16 @@ final class RegionState {
     static RegionState load(Path file) {
         RegionState s = new RegionState();
         try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file), 1 << 14))) {
-            if (in.readInt() != VERSION) return s;
+            int version = in.readInt();
+            if (version < 1 || version > VERSION) return s;
             long modified = in.readLong(), size = in.readLong();
             for (int i = 0; i < RegionFile.CHUNKS; i++) {
                 s.saved[i] = in.readInt();
                 s.hashes[i] = in.readLong();
+            }
+            if (version < VERSION) {
+                Arrays.fill(s.saved, 0); // read every chunk again, but only send those that turn out different
+                return s;
             }
             s.modified = modified;
             s.size = size;
@@ -33,10 +40,11 @@ final class RegionState {
         }
     }
 
-    /** Reads only the first two values. */
+    /** Reads only the first two values. They are negative if all chunks have to be read again after an update of the plugin. */
     static long[] fileInfo(Path file) {
         try (var in = new DataInputStream(Files.newInputStream(file))) {
-            return in.readInt() == VERSION ? new long[]{in.readLong(), in.readLong()} : new long[2];
+            int version = in.readInt();
+            return version == VERSION ? new long[]{in.readLong(), in.readLong()} : version >= 1 && version < VERSION ? new long[]{-1, -1} : new long[2];
         } catch (IOException e) {
             return new long[2];
         }

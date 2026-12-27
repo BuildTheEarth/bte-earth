@@ -20,6 +20,7 @@ final class BlockWorld {
     final TextureGallery gallery;
     final List<Texture> textures;
     final TextureAtlas atlas;
+    final Heads heads;
     /** Whether an unreadable chunk is an error rather than a hole. */
     final boolean strict;
 
@@ -39,6 +40,7 @@ final class BlockWorld {
         this.gallery = shared.gallery;
         this.textures = shared.textures;
         this.atlas = shared.atlas;
+        this.heads = shared.heads;
         this.strict = strict;
         world = MCAWorld.load(worldFolder, DataPack.DIMENSION_OVERWORLD, null, shared.data);
     }
