@@ -68,7 +68,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers', exact: true}).tap();
-  assert.equal(await page.getByRole('switch').count(), 5);
+  assert.equal(await page.getByRole('switch').count(), 6);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
