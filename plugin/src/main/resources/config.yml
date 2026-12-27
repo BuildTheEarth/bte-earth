@@ -11,10 +11,10 @@ worlds:
 #    y: 0
 #    z: 0
 
-# Shows where players are on the map, only in the worlds above. Vanished, invisible and spectating players
-# are never shown. Everyone can hide themselves with /bteearth hide, and is told so the first time.
+# Lets players show themselves on the public map, only in the worlds above. Nobody is shown until they agree with
+# /bteearth show, and /bteearth hide takes that back. Everyone is told about this once. Do not make it a condition for building.
 players:
-  show: true
+  show: false
   # Seconds between a move and showing it.
   delay: 10
 

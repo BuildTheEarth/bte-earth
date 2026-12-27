@@ -56,7 +56,7 @@ class BteEarthPluginTest {
     }
 
     @Test
-    void showsPlayersLateAndOnlyIfTheyMayBeSeen() throws Exception {
+    void showsPlayersLateAndOnlyIfTheyAgreedAndMayBeSeen() throws Exception {
         ServerMock server = MockBukkit.mock();
         var plugin = MockBukkit.load(BteEarthPlugin.class);
         var world = server.addSimpleWorld("world");
@@ -73,19 +73,28 @@ class BteEarthPluginTest {
         server.addPlayer(player);
         player.teleport(new org.bukkit.Location(world, 1.26, 70, -3));
         server.getScheduler().performTicks(50);
-        assertTrue(player.nextMessage().contains("/bteearth hide"));
+        assertTrue(player.nextMessage().contains("/bteearth show"));
 
         long now = System.currentTimeMillis();
+        assertEquals(0, reporter.due(now + 60_000).size(), "did not agree");
+        // what versions before 0.5 kept for someone who had never hidden themselves
+        player.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(plugin, "told"), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+        server.getScheduler().performTicks(50);
+        assertEquals(0, reporter.due(now + 60_000).size(), "silence is not consent");
+
+        reporter.setShown(player, true);
+        server.getScheduler().performTicks(50);
+        now = System.currentTimeMillis();
         assertEquals(0, reporter.due(now).size(), "too early");
         assertEquals("[{\"name\":\"Builder\",\"skin\":\"\",\"world\":\"world\",\"x\":1.3,\"y\":70.0,\"z\":-3.0}]", reporter.due(now + 11_000).toString());
 
-        List<Runnable> hiding = List.of(() -> reporter.setHidden(player, true), () -> player.setGameMode(GameMode.SPECTATOR),
+        List<Runnable> hiding = List.of(() -> reporter.setShown(player, false), () -> player.setGameMode(GameMode.SPECTATOR),
                 () -> player.setInvisible(true), () -> player.setMetadata("vanished", new org.bukkit.metadata.FixedMetadataValue(plugin, true)), () -> player.teleport(lobby.getSpawnLocation()));
         for (Runnable hide : hiding) {
             hide.run();
             server.getScheduler().performTicks(50);
             assertEquals(0, reporter.due(now + 60_000).size());
-            reporter.setHidden(player, false);
+            reporter.setShown(player, true);
             player.setGameMode(GameMode.CREATIVE);
             player.setInvisible(false);
             player.removeMetadata("vanished", plugin);
@@ -97,6 +106,29 @@ class BteEarthPluginTest {
         assertEquals(0, reporter.due(now + 60_000).size());
         assertNull(player.nextMessage(), "told only once");
         reporter.stop();
+    }
+
+    @Test
+    void explainsWhatIsShownBeforeItCounts() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        var plugin = MockBukkit.load(BteEarthPlugin.class);
+        server.addSimpleWorld("world");
+        var player = server.addPlayer();
+        player.performCommand("bteearth show yes");
+        assertEquals("This server does not show players on the BTE Earth map.", player.nextMessage());
+
+        var reporter = new PlayerReporter(plugin, Set.of("world"), new HttpUploader("http://127.0.0.1:" + map.getAddress().getPort(), "token", new RateLimiter(0)), 10);
+        var field = BteEarthPlugin.class.getDeclaredField("players");
+        field.setAccessible(true);
+        field.set(plugin, reporter);
+        player.performCommand("bteearth show");
+        String question = player.nextMessage();
+        for (String part : List.of("name", "skin", "where you are", "10 seconds", "/bteearth show yes")) assertTrue(question.contains(part), question);
+        assertFalse(reporter.isShown(player));
+        player.performCommand("bteearth show yes");
+        assertTrue(reporter.isShown(player));
+        player.performCommand("bteearth hide");
+        assertFalse(reporter.isShown(player));
     }
 
     @Test
