@@ -19,7 +19,10 @@ services:
   web:
     <<: *service
     image: ghcr.io/kyanvde/bte-earth/web:${VERSION:-latest}
-    environment: {PLAYERS_URL: "http://ingest:8080/v1/players"}
+    environment:
+      PLAYERS_URL: "http://ingest:8080/v1/players"
+      GEOCODER_URL: "${GEOCODER_URL-https://nominatim.openstreetmap.org}" # empty: no search for streets and addresses, and no outlines
+      GEOCODER_AGENT: "${GEOCODER_AGENT:-minecraft-earth-map/1.0}"
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
 
   # receives chunks from the plugins

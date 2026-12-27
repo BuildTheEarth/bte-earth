@@ -51,9 +51,13 @@ ul, ol { list-style: none; }
 #clear:not([hidden]) + #magnifier { display: none; }
 #clear { color: var(--ink-soft); }
 #results { overflow: auto; overscroll-behavior: contain; max-height: calc(100dvh - 210px); padding: 4px 8px 8px; border-top: 2px solid var(--mist); }
-#results li { padding: 9px 12px; cursor: pointer; overflow-wrap: anywhere; }
+#results li { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 7px 12px; cursor: pointer; overflow-wrap: anywhere; }
 #results li[aria-selected=true], #results li:hover { background: var(--mist); clip-path: var(--step); }
 #results small { display: block; color: var(--ink-soft); font-size: 13px; }
+#results li > span { min-width: 0; }
+#results strong { font-weight: 600; }
+#results .more { color: var(--water-dark); }
+#results .forget { min-height: 40px; color: var(--ink-soft); font-size: 14px; }
 #search-note { padding: 10px 20px 14px; border-top: 2px solid var(--mist); color: var(--ink-soft); }
 
 /* --- places to explore, only seen from space --- */

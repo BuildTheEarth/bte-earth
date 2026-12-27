@@ -139,6 +139,14 @@ export class PlayersLayer implements Layer {
     }
   }
 
+  /** Those whose name starts with a text, or has it somewhere. */
+  find(text: string): {kind: 'player'; name: string; lon: number; lat: number; size: number}[] {
+    const wanted = text.toLowerCase();
+    if (wanted.length < 2) return [];
+    return [...this.markers].map(([name, m]) => ({name, at: name.toLowerCase().indexOf(wanted), lon: m.lon, lat: m.lat})).filter(p => p.at >= 0)
+      .sort((a, b) => Math.min(a.at, 1) - Math.min(b.at, 1) || a.name.localeCompare(b.name)).map(({name, lon, lat}) => ({kind: 'player', name, lon, lat, size: 100}));
+  }
+
   /** Flies to the player whose marker was clicked. Returns false if it was something else. */
   visit(picked: unknown): boolean {
     const m = typeof picked === 'string' ? this.markers.get(picked) : undefined;
