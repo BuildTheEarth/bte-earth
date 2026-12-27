@@ -97,6 +97,7 @@ body:has(#results:not([hidden])) #place { display: none; }
 
 /* --- layers --- */
 :is(#layers, #online) { position: absolute; z-index: 1; right: calc(var(--right) + 64px); bottom: var(--bottom); width: 300px; padding: 10px 8px 12px; }
+#layers > div { overflow: auto; overscroll-behavior: contain; max-height: calc(100dvh - var(--bottom) - 112px); }
 #layers button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; text-align: left; font-weight: 500; }
 #layers button:hover { background: var(--mist); clip-path: var(--step); }
 #layers button:focus-visible { outline-offset: -3px; }
