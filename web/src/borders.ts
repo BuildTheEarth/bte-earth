@@ -15,19 +15,21 @@ interface Square {
 
 /** How each kind is drawn: countries, regions, provinces, municipalities. The same order as in api/src/borders.ts. */
 const LOOKS = [
-  {width: 5, color: '#ff4d8d', alpha: 0.95},
-  {width: 4, color: '#ff8ab5', alpha: 0.9},
-  {width: 3.5, color: '#ffb3cf', alpha: 0.85},
-  {width: 3, color: '#ffd9e6', alpha: 0.8},
+  {width: 5, color: '#ff2f7d', alpha: 0.95},
+  {width: 4, color: '#ff4d8d', alpha: 0.85},
+  {width: 3.5, color: '#ff5c99', alpha: 0.85},
+  {width: 3, color: '#ff6ea6', alpha: 0.85},
 ];
 /** Before this level, there are only countries: from space, regions are a tangle. */
 const REGIONS_FROM = 4;
-const MIN_LEVEL = 2, MAX_LEVEL = 12, FADE_SECONDS = 0.4, KEEP = 150;
+const MIN_LEVEL = 2, MAX_LEVEL = 12, FADE_SECONDS = 0.4, KEEP = 250;
+/** The first level with municipalities, and from how many metres away it is used, which is further than its size asks for. */
+const TOWNS_FROM = 11, TOWNS_WITHIN = 48_000;
 const tiling = new WebMercatorTilingScheme();
 
 /** Borders of countries down to municipalities; smaller ones appear closer by. */
 export class BordersLayer implements Layer {
-  readonly definition = {id: 'borders', name: 'Borders', icon: 'borders', hint: 'Countries first, towns when you zoom in', defaultOn: false} as const;
+  readonly definition = {id: 'borders', name: 'Borders', icon: 'borders', hint: 'Countries first, towns when you zoom in', defaultOn: true} as const;
   private readonly squares = new Map<string, Square>();
   private readonly drawn = new PrimitiveCollection();
   private wanted = new Set<string>();
@@ -63,7 +65,7 @@ export class BordersLayer implements Layer {
       lon = (r.west + r.east) / 2 + CesiumMath.clamp(off, -half, half);
       const near = Cartesian3.fromRadians(lon, CesiumMath.clamp(positionCartographic.latitude, r.south, r.north)), distance = Cartesian3.distance(near, positionWC);
       if (distance > horizon) return;
-      if (z < MIN_LEVEL || z < MAX_LEVEL && distance < size * 0.6) {
+      if (z < MIN_LEVEL || z < MAX_LEVEL && distance < Math.max(size * 0.6, z < TOWNS_FROM ? TOWNS_WITHIN : 0)) {
         for (let i = 0; i < 4; i++) visit(z + 1, x * 2 + (i & 1), y * 2 + (i >> 1));
         return;
       }
@@ -101,7 +103,7 @@ export class BordersLayer implements Layer {
         // points on top of each other are not a line
         if (positions.some((p, i) => i && Cartesian3.distance(p, positions[i - 1]) > 0.1))
           // straight on the map, as the source draws them: the shortest way over the planet would leave a border along a parallel
-          kinds[kind].push(new GeometryInstance({geometry: new GroundPolylineGeometry({positions, width: LOOKS[kind].width, arcType: ArcType.RHUMB})}));
+          kinds[kind].push(new GeometryInstance({geometry: new GroundPolylineGeometry({positions, width: square.z < REGIONS_FROM ? 3 : LOOKS[kind].width, arcType: ArcType.RHUMB})}));
       }
       square.lines = kinds.flatMap((geometryInstances, kind) => {
         if (!geometryInstances.length) return [];
@@ -109,7 +111,7 @@ export class BordersLayer implements Layer {
         const material = Material.fromType('Color', {color});
         // small borders are painted first, so that a country's lies on top
         const primitive = this.drawn.add(new GroundPolylinePrimitive({geometryInstances, appearance: new PolylineMaterialAppearance({material}), show: true}), kind === 0 ? undefined : 0);
-        return [{primitive, material, color: Color.fromCssColorString(look.color).withAlpha(look.alpha)}];
+        return [{primitive, material, color: Color.fromCssColorString(look.color).withAlpha(square.z < REGIONS_FROM ? 0.7 : look.alpha)}];
       });
       square.retry = 0;
     } catch (error) {

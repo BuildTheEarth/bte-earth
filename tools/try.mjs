@@ -108,6 +108,6 @@ worlds:
 interval: 10
 
 3. Run "bteearth reload", then "save-all" whenever you want the map to see your changes.
-4. Open http://localhost:5173/#4.3437,50.8385,900,0,-40/players for the world's block 0, 0.`);
-} else console.log('\n== Open http://localhost:5173/#4.3530,50.8435,330,0,-28/ for the test city in Brussels. Ctrl+C stops the map.');
+4. Open http://localhost:5173/#4.3437,50.8385,900,0,-40 for the world's block 0, 0.`);
+} else console.log('\n== Open http://localhost:5173/#4.3530,50.8435,330,0,-28 for the test city in Brussels. Ctrl+C stops the map.');
 start(process.execPath, [at('api/src/server.ts')], web);
