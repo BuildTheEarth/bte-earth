@@ -1,6 +1,7 @@
 // Makes the ground between the builds out of Minecraft blocks, and unpacks the builds. Runs outside the page's main thread.
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
+import {FADED} from './generated';
 import {levelQuads, readTile, type Mesh} from './mesh';
 import {roadImage, roadSquare} from './roadpaint';
 import {buildGround, CELLS, makeLook, noise, smooth, type GroundTile, type Look} from './voxels';
@@ -329,9 +330,6 @@ function paletteAt(heat: number) {
 /** Land cover where the map has none: the sea, the far north and small islands. */
 const known = (cover: number, height: number, lat: number) => cover || (height <= 0 ? WATER : Math.abs(lat) > 60 ? SNOW : height < 3 ? BARE : GRASS);
 
-/** Whether the trees of a forest leave a gap here. */
-const gap = (x: number, z: number) => smooth(x / 9, z / 9) < 0.22;
-
 /**
  * Chooses the block for a land cover class. Everything changes in patches, because single blocks that differ look like noise from a distance.
  * @param x, z  block position, used for patterns
@@ -343,7 +341,7 @@ function choose(p: ReturnType<typeof makePalette>, cover: number, heat: number, 
   const space = grain === Infinity, patch = space ? 0.6 : smooth(x / 23 / grain, z / 23 / grain);
   if (slope > 1 && cover !== WATER && cover !== BUILT && cover !== TREES) return cover === SNOW && patch < 0.5 ? p.snow : p.stone;
   switch (cover) {
-    case TREES: return heat < 0.4 && patch < 0.4 ? p.podzol : p.lush;
+    case TREES: return p.moss;
     case SHRUBS: return patch > 0.72 ? p.moss : patch < 0.2 ? p.dirt : p.dry;
     case GRASS: return patch < 0.12 ? p.dry : p.lush;
     case CROPS: {
@@ -508,7 +506,7 @@ async function ground(x0: number, z0: number, level: number, plain: boolean): Pr
       raw = coverAt(px + (smooth(x / 9, y / 9) - 0.5) * fine, py + (smooth(y / 9 + 99, x / 9) - 0.5) * fine);
     const metresUp = at(px, py), e = at(px + pixel, py) - metresUp, s = at(px, py + pixel) - metresUp, reach = metres * pixel;
     const cover = known(raw, metresUp, lat), wet = cover === WATER, heat = heatAt(lat, metresUp), p = paletteAt(heat), slope = wet ? 0 : Math.hypot(e, s) / reach;
-    const block = plain ? wet ? plainWater : plainLand : choose(p, cover, heat, metresUp, slope, x, y, grain), tree = !plain && cover === TREES && (level > 2 || !gap(x, y)) && slope < 1.6;
+    const block = plain ? wet ? plainWater : plainLand : choose(p, cover, heat, metresUp, slope, x, y, grain);
     const green = block === p.lush || block === p.dry || block === p.podzol;
     // hills are lit from the north-west, in steps so that faces can still be merged
     const light = wet ? 1 : Math.round(Math.max(0.7, Math.min(1.12, 1 + (e + s) / reach * 0.5)) * lights) / lights;
@@ -518,7 +516,7 @@ async function ground(x0: number, z0: number, level: number, plain: boolean): Pr
     out.water = plain ? wet : block === p.water;
     out.side = green && level < 2 ? p.under.grass : block;
     out.below = green && level < 2 ? p.under.dirt : block;
-    out.tree = tree ? p.leaves[Math.floor(smooth(x / 40 / grain, y / 40 / grain) * 2.99)] : undefined;
+    out.tree = undefined; // trees would look built
     out.trunk = p.under.trunk;
     out.plant = !level && green && slope < 0.8 && noise(Math.floor(x) + 7, Math.floor(y)) < 0.05 * smooth(x / 15, y / 15) ? p.under.plant : undefined;
     return true;
@@ -535,6 +533,8 @@ async function image(z: number, x: number, y: number, plain: boolean): Promise<I
   const k = source(z, x, y), average = await textures!.average, locate = blockGrid(z, x, y), at = new Float64Array(2);
   const [{heights: elevations, cover: covers}, cells] = await Promise.all([land(k.key), cellsIn(z, locate)]);
   const data = new ImageData(SIZE, SIZE), out = new Uint32Array(data.data.buffer);
+  // seen from space, the planet keeps its colours
+  const faded = plain ? 0 : Math.max(0, Math.min(1, (z - 4) / 3));
   const metres = 40075017 / 2 ** z / SIZE * Math.cos(latOf(z, y + 0.5) * Math.PI / 180);
 
   // top views of the converted worlds in this tile
@@ -574,11 +574,16 @@ async function image(z: number, x: number, y: number, plain: boolean): Promise<I
       // far away, one pixel covers many blocks: use the scale of the picture for the patterns
       const s = Math.max(1, metres / 8), space = metres > 150, bx = Math.floor(wx / s), bz = Math.floor(wz / s);
       const slope = wet || metres > 200 ? 0 : Math.hypot(east, south) / reach;
-      const b = plain ? wet ? plainWater : plainLand : cover === TREES && !gap(bx, bz) ? p.leaves[space ? 0 : Math.floor(smooth(bx / 40, bz / 40) * 2.99)] : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
+      const b = plain ? wet ? plainWater : plainLand : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
       // hills are lit from the north-west, stronger from far away so that mountains stand out
       const light = wet ? 1 : Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
       const color = average[b.texture];
-      const red = Math.min(255, (color & 255) * (b.tint >> 16 & 255) / 255 * light), green = Math.min(255, (color >> 8 & 255) * (b.tint >> 8 & 255) / 255 * light), blue = Math.min(255, (color >> 16 & 255) * (b.tint & 255) / 255 * light);
+      const tinted = (shift: number, tint: number) => Math.min(255, (color >> shift & 255) * (b.tint >> tint & 255) / 255 * light);
+      let red = tinted(0, 16), green = tinted(8, 8), blue = tinted(16, 0);
+      if (faded) {
+        const grey = red * 0.3 + green * 0.59 + blue * 0.11, fade = (v: number, i: number) => v + ((grey + (v - grey) * FADED.colour) * (1 - FADED.light) + FADED.grey[i] * FADED.light - v) * faded;
+        [red, green, blue] = [fade(red, 0), fade(green, 1), fade(blue, 2)];
+      }
       out[i] = 0xFF000000 | blue << 16 | green << 8 | red;
     }
   }

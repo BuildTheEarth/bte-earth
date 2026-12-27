@@ -1,6 +1,7 @@
 import * as Cesium from 'cesium';
 import {BoundingSphere, Cartesian2, Cartesian3, Cartesian4, ComponentDatatype, Matrix4, PrimitiveType} from 'cesium';
 import {inverse} from './frame';
+import {FADED} from './generated';
 import {QUAD_BYTES, RECT_BYTES, SIDES, type Mesh} from './mesh';
 
 // The parts of Cesium that draw things are exported but have no types.
@@ -115,6 +116,7 @@ uniform vec2 u_fade;
 uniform float u_cutoff;
 uniform vec3 u_haze;
 uniform float u_thin;
+uniform float u_faded;
 ${heads ? 'uniform bool u_known;' : ''}
 ${heads ? `vec4 texel(ivec2 square, vec2 uv, int lod) {
   ivec2 size = ivec2(64, 16) >> lod;
@@ -136,6 +138,7 @@ void main() {
   if (level < ${heads ? 3 : 4}) c = mix(c, texel(square, uv, level + 1), lod - float(level));
   ${discards ? 'if (c.a < u_cutoff) discard;' : ''}
   c.rgb *= v_color;
+  if (u_faded > 0.0) c.rgb = mix(mix(vec3(dot(c.rgb, vec3(0.3, 0.59, 0.11))), c.rgb, ${FADED.colour}), vec3(${FADED.grey.map(v => (v / 255).toFixed(3)).join()}), ${FADED.light});
   if (u_road > 0.0 && v_ground.x >= 0.0) {
     vec4 road = textureGrad(u_roads, v_ground, gx, gy) * u_road; // already multiplied by its strength
     c = vec4(c.rgb * (1.0 - road.a) + road.rgb, max(c.a, road.a));
@@ -262,6 +265,8 @@ export class GpuTile {
   readonly toLocal: ReturnType<typeof inverse>;
   /** Number of items that show it; it must not be removed before. */
   users = 0;
+  /** Paler than usual, so that it is not taken for a build. */
+  faded = false;
   /** Name of its file, for builds. */
   name?: string;
   /** Number of quads that belong to heads. */
@@ -447,7 +452,7 @@ export class Item {
         pass: kind === 2 ? Pass.TRANSLUCENT : Pass.CESIUM_3D_TILE, renderState: kind === 2 ? shared!.blended : kind ? shared!.holes : shared!.solid,
         uniformMap: {
           u_east: () => axes[0], u_up: () => axes[1], u_south: () => axes[2], u_twist: () => axes[3], u_clip: () => this.clip, u_size: () => size,
-          u_blocks: () => part !== 'heads' ? look.blocks : this.tile.portrayed ?? look.usualHead, u_known: () => !!this.tile.portrayed, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_thin: () => look.thin,
+          u_blocks: () => part !== 'heads' ? look.blocks : this.tile.portrayed ?? look.usualHead, u_known: () => !!this.tile.portrayed, u_fade: () => this.fade, u_grow: () => this.grow, u_cutoff: () => cutoff, u_road: () => bare ? 0 : this.road, u_roads: () => (typeof this.tile.roads === 'object' && this.tile.roads.texture) || look.blocks, u_haze: () => look.haze, u_faded: () => +this.tile.faded, u_thin: () => look.thin,
         },
       });
       this.commands.push({command, kind, part});

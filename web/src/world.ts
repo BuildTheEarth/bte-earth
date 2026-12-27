@@ -489,6 +489,7 @@ export class MinecraftWorld {
   private request(node: Node, priority: number) {
     const {cell, name} = node, scale = 2 ** node.level, size = TILE * scale;
     node.loading = true;
+    const {plain} = this;
     const done = (tile: GpuTile | undefined, lo: number, hi: number, final: boolean) => {
       if (node.name !== name && node.gpu || this.cells.get(cell.id) !== cell || !node.name) return; // changed or forgotten meanwhile
       node.lo = lo;
@@ -503,6 +504,7 @@ export class MinecraftWorld {
         };
         let waiting = true;
         tile.square = {x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, build: cell.kind === 'build'};
+        tile.faded = cell.kind === 'ground' && !plain;
         if (!this.roads) add();
         else {
           // if there is something to look at, it waits a moment for its roads, so that they do not blink
@@ -519,7 +521,7 @@ export class MinecraftWorld {
     };
     const work = cell.kind === 'build'
       ? pool.run({kind: 'tile', url: `/tiles/tiles/${name.slice(0, 3)}/${name}.tile`}, cell.x >> 12, cell.z >> 12, priority).then(mesh => done(new GpuTile(mesh, mesh.rects, mesh.quads, TILE), node.lo!, node.hi!, false))
-      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, plain: this.plain}, cell.x >> 12, cell.z >> 12, priority).then(r => {
+      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, plain}, cell.x >> 12, cell.z >> 12, priority).then(r => {
         if (!r) done(undefined, 0, 0, true);
         else done(r.mesh ? new GpuTile(r.mesh, r.mesh.rects, r.mesh.quads, TILE) : undefined, r.lo, r.hi, r.flat);
       });
