@@ -7,7 +7,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Objects;
 
-/** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST and PORT. Monitor describes its own. */
+/** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST, PORT and METRICS_PORT. Monitor describes its own. */
 public final class Main {
     public static void main(String[] args) throws Exception {
         Database database = new Database(setting("DATABASE_URL"));
@@ -17,6 +17,12 @@ public final class Main {
             var server = new IngestServer(address, database, new Archive(Path.of(setting("ARCHIVE_DIR"))));
             Runtime.getRuntime().addShutdownHook(new Thread(server::close));
             System.out.println("Listening on " + address);
+            if (!System.getenv().getOrDefault("METRICS_PORT", "").isBlank()) {
+                MapMetrics map = new MapMetrics(database, System.getenv());
+                map.addTo(server.metrics);
+                map.measureFolders();
+                server.metrics.serve(System.getenv());
+            }
         } else if (command.equals("monitor") && args.length == 1) {
             Monitor.start(database, System.getenv());
         } else if (command.equals("add-server") && args.length == 2) {

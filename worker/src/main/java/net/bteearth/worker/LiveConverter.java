@@ -5,6 +5,7 @@ import net.bteearth.projection.OutOfBoundsException;
 import net.bteearth.store.Archive;
 import net.bteearth.store.Areas;
 import net.bteearth.store.Database;
+import net.bteearth.store.Metrics;
 import net.bteearth.worker.TileFiles.*;
 
 import java.io.IOException;
@@ -36,6 +37,11 @@ final class LiveConverter implements AutoCloseable {
     private final ExecutorService pool;
     private final Map<Integer, BlockWorld> worlds = new HashMap<>();
     private Areas areas;
+    final Metrics metrics = new Metrics()
+            .counter("bteearth_converted_tiles_total", "Changed full-detail tiles that were converted", false)
+            .counter("bteearth_conversion_steps_total", "Steps of the converter, of up to " + STEP + " changed tiles each", false)
+            .counter("bteearth_conversion_seconds_total", "Time that those steps took", false)
+            .counter("bteearth_conversion_failures_total", "Steps that failed", false);
     private long nextCleanUp = System.nanoTime();
 
     private record Change(Key key, long number) {}
@@ -93,9 +99,13 @@ final class LiveConverter implements AutoCloseable {
                 c.rollback(before);
                 fail(c, worldId, changes, e.getCause());
                 c.commit();
+                metrics.add("bteearth_conversion_failures_total", 1);
                 return true;
             }
             c.commit();
+            metrics.add("bteearth_converted_tiles_total", changes.size());
+            metrics.add("bteearth_conversion_steps_total", 1);
+            metrics.add("bteearth_conversion_seconds_total", (System.nanoTime() - start) / 1e9);
             System.out.printf(Locale.ROOT, "World %d: %d changed tiles near block %d, %d in %.1f s%n", worldId, changes.size(),
                     changes.getFirst().key.x() * TileMesher.SIZE, changes.getFirst().key.z() * TileMesher.SIZE, (System.nanoTime() - start) / 1e9);
         }

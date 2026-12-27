@@ -232,6 +232,18 @@ STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/
 - Servers need plugin 0.4.0 to show their own problems. Update the upload service before the plugins. `ingest revoke-server NAME` stops watching a server that is gone for good.
 - `/api/health` on the website lists what visitors are missing. It is public and holds no secrets.
 
+### Metrics
+
+With `METRICS_PORT` set, the web server, the upload service and the converter each serve `/metrics` for [Prometheus](https://prometheus.io) on that port, on the same `HOST`. Without it they serve and count nothing. **Keep the port private**: the numbers include the names of servers and worlds.
+
+| Service | Numbers |
+| --- | --- |
+| web | requests, bytes and waiting times by kind (`page`, `builds`, `ground`, ...), size of the cache, age of the BTE API's data, number of problems in `/api/health` |
+| ingest | the queue, failed tiles, the converter's heartbeat, uploads, every server and world, players per server, sizes of the database and data folders |
+| worker | converted tiles, how long that took, failures |
+
+Every number explains itself in a `# HELP` line. Both Java services also show their memory. The converter shows nothing until it has read its textures.
+
 ## Check it
 
 ```bash

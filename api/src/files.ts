@@ -88,6 +88,7 @@ export class FileCache {
         fs.mkdirSync(this.folder, {recursive: true});
         fs.writeFileSync(mark, '');
         const [before, after] = await this.trim(limit);
+        fs.writeFileSync(mark, String(after)); // for metrics.ts
         if (after < before) console.log(`The cache was ${(before / 1e9).toFixed(1)} GB; the least used part was deleted, ${(after / 1e9).toFixed(1)} GB are left`);
       } catch (error) {
         console.error('The cache could not be checked:', error);

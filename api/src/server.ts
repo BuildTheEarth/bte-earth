@@ -3,10 +3,11 @@ import cluster from 'node:cluster';
 import http from 'node:http';
 import path from 'node:path';
 import {createApp, DAY, fail, FOREVER, sendFile} from './app.ts';
+import {add, cacheFacts, count, nothing, serveMetrics, type Counts} from './metrics.ts';
 
-const {TILES_DIR, CACHE_DIR, WEB_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2', CACHE_GB = '50'} = process.env;
+const {TILES_DIR, CACHE_DIR, WEB_DIR, PLAYERS_URL, AREAS_FILE, PORT = '8080', HOST = '127.0.0.1', PROCESSES = '2', CACHE_GB = '50', METRICS_PORT} = process.env;
 if (!TILES_DIR || !CACHE_DIR || !WEB_DIR) {
-  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB.');
+  console.error('Set TILES_DIR, CACHE_DIR and WEB_DIR (web/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB, METRICS_PORT.');
   process.exit(2);
 }
 
@@ -14,10 +15,16 @@ if (cluster.isPrimary) {
   // This process only takes in connections and passes them on. A busy Node process does that too slowly:
   // when many people arrive at once, they would wait for seconds before their first answer.
   const count = Math.max(1, Math.floor(Number(PROCESSES)) || 1);
-  let stopping = false;
+  let stopping = false, restarts = 0;
+  /** The newest numbers of every process that runs, and those of the ones that stopped, so that the sums never go down. */
+  const running = new Map<number, Counts>(), stopped = nothing();
   for (let i = 0; i < count; i++) cluster.fork();
+  cluster.on('message', (worker, counts: Counts) => running.set(worker.id, counts));
   cluster.on('exit', (worker, code, signal) => {
     if (stopping) return;
+    restarts++;
+    add(stopped, running.get(worker.id) ?? nothing());
+    running.delete(worker.id);
     console.error(`A web process stopped (${signal ?? code}), starting another`);
     setTimeout(() => stopping || cluster.fork(), 1000);
   });
@@ -30,12 +37,22 @@ if (cluster.isPrimary) {
   cluster.on('listening', () => {
     if (++ready === count) console.log(`Listening on http://${HOST}:${PORT} with ${count} processes`);
   });
+  if (METRICS_PORT) serveMetrics(Number(METRICS_PORT), HOST, async () => ({
+    counts: [...running.values()].reduce(add, add(nothing(), stopped)),
+    facts: {
+      processes: Object.keys(cluster.workers ?? {}).length, restarts, cacheLimit: Number(CACHE_GB) * 1e9 || undefined, ...cacheFacts(path.resolve(CACHE_DIR)),
+      problems: await fetch(`http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/api/health`, {signal: AbortSignal.timeout(8000)})
+        .then(r => r.json()).then((answer: any) => answer.problems.length).catch(() => undefined),
+    },
+  }));
 } else serve();
 
 function serve() {
   const app = createApp({tiles: path.resolve(TILES_DIR!), cache: path.resolve(CACHE_DIR!), cacheLimit: Number(CACHE_GB) * 1e9 || undefined, players: PLAYERS_URL, areas: AREAS_FILE && path.resolve(AREAS_FILE)});
-  const web = path.resolve(WEB_DIR!);
+  const web = path.resolve(WEB_DIR!), counts = nothing();
+  if (METRICS_PORT) setInterval(() => process.send!(counts), 5000).unref();
   const server = http.createServer({keepAliveTimeout: 65_000}, (req, res) => {
+    if (METRICS_PORT) count(counts, req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405);
     app(req, res, () => {
       const p = req.url!.split('?')[0];
