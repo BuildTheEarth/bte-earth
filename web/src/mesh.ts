@@ -27,6 +27,8 @@ export interface Mesh {
   heads?: ArrayBuffer;
   /** Number of those pictures. */
   pictures?: number;
+  /** Level quads, such as the tops of slabs: west, north, east, south, height, and 1 for those facing up or 0 for down. */
+  flats?: Float32Array;
 }
 
 export function readTile(file: ArrayBuffer): Mesh {
@@ -87,6 +89,20 @@ export function readTile(file: ArrayBuffer): Mesh {
   }
   if (at !== file.byteLength) throw new Error('The tile has the wrong length');
   return {origin, axes, cell, unit: cell, lo, hi, rectCounts, quadCounts, rects, quads, heads, pictures};
+}
+
+/** Finds the level ones among the first quads. Together with the rectangles they tell what is solid. */
+export function levelQuads(quads: ArrayBuffer, count: number): Float32Array {
+  const c = new Uint16Array(quads), found: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const at = i * QUAD_BYTES / 2, y = c[at + 1];
+    if (c[at + 4] !== y || c[at + 7] !== y || c[at + 10] !== y) continue;
+    const xs = [c[at], c[at + 3], c[at + 6], c[at + 9]], zs = [c[at + 2], c[at + 5], c[at + 8], c[at + 11]];
+    // corners go counter-clockwise when seen from the side that it faces
+    const turn = (zs[1] - zs[0]) * (xs[2] - xs[0]) - (xs[1] - xs[0]) * (zs[2] - zs[0]);
+    if (turn) found.push(Math.min(...xs) / 256 - 1, Math.min(...zs) / 256 - 1, Math.max(...xs) / 256 - 1, Math.max(...zs) / 256 - 1, y / 32, turn > 0 ? 1 : 0);
+  }
+  return Float32Array.from(found);
 }
 
 /** The six sides of a head: where its picture starts, and its directions to the outside, to the right and up, as [to the head's front, to its left, up]. */

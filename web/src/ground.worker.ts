@@ -1,7 +1,7 @@
 // Makes the ground between the builds out of Minecraft blocks, and unpacks the builds. Runs outside the page's main thread.
 import './node-buffer';
 import {BTE_PROJECTION} from 'bte-projection';
-import {readTile, type Mesh} from './mesh';
+import {levelQuads, readTile, type Mesh} from './mesh';
 import {roadImage, roadSquare} from './roadpaint';
 import {buildGround, CELLS, makeLook, noise, smooth, type GroundTile, type Look} from './voxels';
 
@@ -601,7 +601,8 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
     }
     case 'tile': {
       const mesh = readTile(await (await get(job.url)).arrayBuffer());
-      return [mesh, [mesh.rects, mesh.quads, ...mesh.heads ? [mesh.heads] : []]];
+      mesh.flats = levelQuads(mesh.quads, mesh.quadCounts.reduce((a, b) => a + b, 0));
+      return [mesh, [mesh.rects, mesh.quads, mesh.flats.buffer as ArrayBuffer, ...mesh.heads ? [mesh.heads] : []]];
     }
     case 'heads': {
       const pictures = await (await get(job.url)).arrayBuffer();
