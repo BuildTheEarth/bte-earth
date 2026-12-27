@@ -15,9 +15,9 @@ const STYLES: Style[] = [
   {wide: 10, least: 1.7, fill: CREAM, edge: true, from: 130},
   {wide: 9, least: 1.4, fill: WHITE, edge: true, from: 48},
   {wide: 8, least: 1.2, fill: WHITE, edge: true, from: 24},
-  {wide: 6, least: 1, fill: WHITE, edge: true, from: 4.2},
-  {wide: 3.5, least: 0.8, fill: WHITE, from: 1.6},
-  {wide: 1.2, least: 0.7, fill: WHITE, dash: [3, 4], from: 0.9},
+  {wide: 6, least: 1, fill: WHITE, edge: true, from: 14},
+  {wide: 3.5, least: 0.8, fill: WHITE, from: 5},
+  {wide: 1.2, least: 0.7, fill: WHITE, dash: [3, 4], from: 2},
   {wide: 1.4, least: 0.8, fill: '#c3ccd8', dash: [6, 3], from: 14},
 ];
 const UNITS = 4096, TUNNEL = 16, RAMP = 32, DEEPEST = 14;
