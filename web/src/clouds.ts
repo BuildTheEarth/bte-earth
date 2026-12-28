@@ -1,6 +1,5 @@
 import {EllipsoidSurfaceAppearance, GeometryInstance, Material, Primitive, Rectangle, RectangleGeometry, type Viewer} from 'cesium';
 import {seconds} from './controls';
-import type {Layer} from './layers';
 
 const HEIGHT = 40_000, GONE = 3_000_000, FULL = 9_000_000;
 
@@ -19,21 +18,18 @@ czm_material czm_getMaterial(czm_materialInput materialInput) {
 }`;
 
 /** Clouds that drift around the planet, only seen from far away. */
-export class CloudsLayer implements Layer {
-  readonly definition = {id: 'clouds', name: 'Clouds', icon: 'clouds', hint: 'Seen from space', defaultOn: true} as const;
+export class Clouds {
   private clouds?: Primitive;
   private material?: Material;
 
-  constructor(private readonly viewer: Viewer, public enabled: boolean) {
+  constructor(private readonly viewer: Viewer) {
     viewer.scene.preRender.addEventListener(() => this.draw());
   }
-
-  update() {}
 
   /** From 0 to 1. */
   get strength(): number {
     const far = Math.max(0, Math.min(1, (this.viewer.camera.positionCartographic.height - GONE) / (FULL - GONE)));
-    return this.enabled ? far * far * (3 - 2 * far) : 0;
+    return far * far * (3 - 2 * far);
   }
 
   private draw() {

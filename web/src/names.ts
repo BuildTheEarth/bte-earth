@@ -1,5 +1,4 @@
 import {BoundingSphere, Cartesian3, Cartographic, Intersect, Math as CesiumMath, Matrix4, type Viewer} from 'cesium';
-import type {Layer} from './layers';
 import {tilingScheme} from './terrain';
 import type {MinecraftWorld} from './world';
 
@@ -83,16 +82,6 @@ const oneName = (text: string) => {
   const one = text.split(/ [-/–] /)[0].trim();
   return one.length > 3 ? one : text;
 };
-
-/** Names of towns, as a layer of their own. Street names belong to the roads. */
-export class PlaceNamesLayer implements Layer {
-  readonly definition = {id: 'names', name: 'Place names', icon: 'names', hint: 'Towns, parks, stations and sights', defaultOn: true} as const;
-  constructor(private readonly names: MapNames, public enabled: boolean) {}
-  update() {
-    this.names.show('places', this.enabled);
-    this.names.show('spots', this.enabled);
-  }
-}
 
 /** Writes street names along the streets and the names of towns, over the map. They are always upright, never overlap, and leave when there is no room. */
 export class MapNames {

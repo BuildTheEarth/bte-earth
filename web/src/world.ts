@@ -4,6 +4,7 @@ import {BTE_PROJECTION} from 'bte-projection';
 import {BlockLook, coverGlobe, GpuTile, Item, type Clip} from './blocks';
 import {seconds} from './controls';
 import {frameOf, inverse} from './frame';
+import type {Style} from './generated';
 import {pool} from './jobs';
 import {PHONE} from './quality';
 
@@ -148,7 +149,7 @@ export class MinecraftWorld {
   /** By the key of the square. */
   private readonly changes = new Map<string, Change>();
   private roads = false;
-  private plain = false;
+  private style: Style = 'paper';
   private painted = 0; // time of the last frame with roads
   private readonly calm = !seconds(1);
   private readonly uploads: {node: Node; tile: GpuTile; name: string}[] = [];
@@ -185,10 +186,10 @@ export class MinecraftWorld {
     this.dirty = true;
   }
 
-  /** Shows the ground between the builds as generated blocks, or only its shape. */
-  showPlain(plain: boolean) {
-    if (plain === this.plain) return;
-    this.plain = plain;
+  /** Changes the look of the ground between the builds. */
+  setStyle(style: Style) {
+    if (style === this.style) return;
+    this.style = style;
     for (const cell of this.cells.values()) if (cell.kind === 'ground') this.remake(cell);
   }
 
@@ -523,7 +524,7 @@ export class MinecraftWorld {
     };
     const work = cell.kind === 'build'
       ? pool.run({kind: 'tile', url: `/tiles/tiles/${name.slice(0, 3)}/${name}.tile`}, cell.x >> 12, cell.z >> 12, priority).then(mesh => done(new GpuTile(mesh, mesh.rects, mesh.quads, TILE), node.lo!, node.hi!, false))
-      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, plain: this.plain}, cell.x >> 12, cell.z >> 12, priority).then(r => {
+      : pool.run({kind: 'ground', x: cell.x + node.x * size, z: cell.z + node.z * size, level: node.level, style: this.style}, cell.x >> 12, cell.z >> 12, priority).then(r => {
         if (!r) done(undefined, 0, 0, true);
         else done(r.mesh ? new GpuTile(r.mesh, r.mesh.rects, r.mesh.quads, TILE) : undefined, r.lo, r.hi, r.flat);
       });
