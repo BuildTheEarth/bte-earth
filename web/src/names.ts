@@ -1,5 +1,7 @@
 import {BoundingSphere, Cartesian3, Cartographic, Intersect, Math as CesiumMath, Matrix4, type Viewer} from 'cesium';
 import {tilingScheme} from './terrain';
+import {iconPixels} from './icons';
+import type {Warp} from './warps';
 import type {MinecraftWorld} from './world';
 
 /** A name at one place along its street, or of a town. */
@@ -11,6 +13,11 @@ interface Label {
   number: boolean;
   /** For a town, park and so on instead of a street: its look. */
   town?: Town;
+  warp?: Warp;
+  /** There was only room for the icon. */
+  compact?: boolean;
+  /** How much there is of the text next to the icon. */
+  words: number;
   kind: number;
   /** Which names give way: the higher ones. */
   order: number;
@@ -63,12 +70,17 @@ const SPOTS: Town[] = [
   {size: 12, weight: 500, color: '#ffd0d6', order: -12, from: 0, to: 3500, space: 20, icon: {color: '#c8404f', pixels: ['..###..', '..###..', '#######', '#######', '#######', '..###..', '..###..']}},
   {size: 11.5, weight: 500, color: '#efe3d2', order: -20, from: 0, to: 25_000, space: 20, icon: {color: '#7a6248', pixels: ['.......', '...#...', '..###..', '..###..', '.#####.', '#######', '.......']}},
 ];
+/** Warps with a name or at least a sign, after cities and towns, but before everything else. */
+const WARP: Town = {size: 13, weight: 600, color: '#ecd9ff', order: -43, from: 0, to: 150_000, space: 22};
+/** Where there is no room for the sign, or from higher up, a warp is a dot. It leaves between these heights. */
+const DOTS_TO = [500_000, 900_000];
+const WARP_SIGN = iconPixels('warps'), MOST_SIGNS = 30;
 /** From how many metres away the streets of each kind have names, the same order as KINDS in api/src/roads.ts. Every kind also needs the room for it. */
 const STREETS_WITHIN = [60_000, 30_000, 12_000, 6000, 3500, 1600, 500, 350];
 /** The same for road numbers. */
 const NUMBERS_WITHIN = [500_000, 120_000, 30_000, 12_000];
 /** Icons are this wide on a dark-edged square, and their text starts this far below their middle. */
-const ICON = 18, BELOW = 18;
+const ICON = 18, BELOW = 18, WARP_ICON = 24, WARP_BELOW = 22;
 /** Where the letters of a label go on the screen. */
 type Placed = {x: number; y: number; turn: number}[];
 
@@ -102,6 +114,12 @@ export class MapNames {
   private readonly seen = new Matrix4();
   private readonly toScreen = new Matrix4();
   private blank = true;
+  private warps: Label[] = [];
+  /** The warp whose card is open. */
+  private selected?: Label;
+  private marked?: {lon: number; lat: number};
+  /** The dots on the screen, by the position of the camera. */
+  private dots: {label: Label; x: number; y: number}[] = [];
   private loading = 0;
   private missing = 0;
   private wide = 0;
@@ -115,7 +133,7 @@ export class MapNames {
   }
 
   private get enabled() {
-    return Object.values(this.sources).some(s => s.on);
+    return this.warps.length > 0 || Object.values(this.sources).some(s => s.on);
   }
 
   show(what: Kind, on: boolean) {
@@ -124,6 +142,31 @@ export class MapNames {
     source.on = on;
     if (!on) source.near = new Set();
     this.searched = undefined;
+    this.chosen = 0;
+  }
+
+  showWarps(warps: Warp[]) {
+    this.warps = warps.map(warp => {
+      const label = this.townLabel(warp.name, WARP, 0, 0, [CesiumMath.toRadians(warp.lon), CesiumMath.toRadians(warp.lat)]);
+      Cartesian3.fromDegrees(warp.lon, warp.lat, warp.height + 1, undefined, label.spot);
+      return Object.assign(label, {warp, measured: Infinity}); // it knows its height
+    });
+    this.select(this.marked);
+    this.dots = [];
+    this.chosen = 0;
+  }
+
+  /** Whether a warp is marked right now. */
+  get marks(): boolean {
+    return !!this.selected;
+  }
+
+  /** Marks the warp at a place, or none. */
+  select(place?: {lon: number; lat: number}) {
+    this.marked = place;
+    const label = place && this.warps.find(l => l.warp!.lon === place.lon && l.warp!.lat === place.lat);
+    if (label === this.selected) return;
+    this.selected = label;
     this.chosen = 0;
   }
 
@@ -136,16 +179,23 @@ export class MapNames {
     return [...this.shown].filter(l => l.wanted).map(l => l.text);
   }
 
-  /** The town, park and so on whose name is at this point of the screen. `area` is true for what can have an outline. */
-  at(x: number, y: number): {name: string; lon: number; lat: number; area: boolean; size: number} | undefined {
+  /**
+   * The town, park, warp and so on whose name is at this point of the screen. `area` is true for what can have an outline.
+   * @param reach how many pixels a dot may be away
+   */
+  at(x: number, y: number, reach: number): {name: string; lon: number; lat: number; area: boolean; size: number; warp?: Warp} | undefined {
     for (const l of this.shown) {
       if (!l.town || !l.wanted) continue;
       const [p] = this.place(l) ?? [];
-      if (!p || Math.abs(x - p.x) > Math.max(l.width / 2, 12) + 4 || y > p.y + l.size * 0.7 || y < p.y - (l.town.icon ? BELOW + ICON / 2 + 2 : l.size * 0.7)) continue;
+      if (!p || Math.abs(x - p.x) > Math.max(l.compact ? 0 : l.width / 2, 12) + 4 || y > p.y + l.size * (l.compact ? -0.3 : 0.7) || y < p.y - (l.warp ? 38 : l.town.icon ? BELOW + ICON / 2 + 2 : l.size * 0.7)) continue;
       const spot = SPOTS.includes(l.town), [lon, lat] = l.line[0];
-      return {name: l.name, lon: CesiumMath.toDegrees(lon), lat: CesiumMath.toDegrees(lat), area: !spot, size: spot ? 300 : [1_000_000, 200_000, 15_000, 10_000, 4000, 3000, 1500, 1500][l.kind]};
+      return {name: l.name, lon: CesiumMath.toDegrees(lon), lat: CesiumMath.toDegrees(lat), area: !spot && !l.warp, warp: l.warp, size: spot ? 300 : [1_000_000, 200_000, 15_000, 10_000, 4000, 3000, 1500, 1500][l.kind]};
     }
-    return undefined;
+    let best: {label: Label; x: number; y: number} | undefined;
+    const away = (d: {x: number; y: number}) => Math.hypot(d.x - x, d.y - y);
+    for (const d of this.dots) if (away(d) < (best ? away(best) : reach)) best = d;
+    const warp = best?.label.warp;
+    return warp && {name: warp.name, lon: warp.lon, lat: warp.lat, area: false, size: 150, warp};
   }
 
   // ---------------------------------------------------------------- loading
@@ -225,7 +275,7 @@ export class MapNames {
     this.g.font = `${town.italic ? 'italic ' : ''}${town.weight} ${town.size}px ${FONT}`;
     const width = this.g.measureText(text).width;
     return {text, name, number: false, town, kind, order: town.order + rank, line: [at], at: 0, part: 0, room: 0, middle: new Cartographic(...at), spot: new Cartesian3(), measured: 0,
-      letters: [text], widths: [width], width, size: town.size, strength: 0, wanted: false};
+      letters: [text], widths: [width], width, size: town.size, strength: 0, words: 1, wanted: false};
   }
 
   /** Puts a label in the middle of a line, or several on a long one. */
@@ -241,7 +291,7 @@ export class MapNames {
       let at = 0, before = 0;
       while (at < lengths.length - 1 && before + lengths[at] < middle) before += lengths[at++];
       const part = lengths[at] ? (middle - before) / lengths[at] : 0, [a, b] = [line[at], line[at + 1]];
-      out.push({text, name, number, kind, order: kind * 3 + (number ? 1 : 0), line, at, part, room: 2 * Math.min(middle, total - middle), middle: new Cartographic(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part), spot: new Cartesian3(), measured: 0, letters, widths, width, size, strength: 0, wanted: false});
+      out.push({text, name, number, kind, order: kind * 3 + (number ? 1 : 0), line, at, part, room: 2 * Math.min(middle, total - middle), middle: new Cartographic(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part), spot: new Cartesian3(), measured: 0, letters, widths, width, size, strength: 0, words: 1, wanted: false});
     }
   }
 
@@ -271,7 +321,7 @@ export class MapNames {
   private place(label: Label): Placed | undefined {
     const middle = this.project(label.spot);
     if (!middle) return undefined;
-    if (label.number || label.town) return [{x: middle[0], y: middle[1] + (label.town?.icon ? BELOW : 0), turn: 0}];
+    if (label.number || label.town) return [{x: middle[0], y: middle[1] + (label.warp ? WARP_BELOW : label.town?.icon ? BELOW : 0), turn: 0}];
     // the street on the screen, from the middle in both directions, as far as it is needed
     const need = label.width / 2 + 2, sides = [-1, 1].map(direction => {
       const out: [number, number][] = [[middle[0], middle[1]]];
@@ -322,23 +372,25 @@ export class MapNames {
     const {camera} = this.viewer, focal = this.high / 2 / Math.tan((camera.frustum as any).fovy / 2), candidates: {label: Label; order: number}[] = [], eye = camera.positionWC;
     let late = false;
     const far = camera.positionCartographic.height > 100_000, above = camera.positionCartographic.height - (far ? 0 : this.usual);
-    for (const {near} of Object.values(this.sources)) for (const square of near) for (const label of square.labels ?? []) {
-      if (label.town && (above < label.town.from || above > label.town.to)) continue;
+    for (const labels of [this.warps, ...Object.values(this.sources).flatMap(({near}) => [...near].map(square => square.labels ?? []))]) for (const label of labels) {
+      if (label.town && label !== this.selected && (above < label.town.from || above > label.town.to)) continue;
       // roughly first: most are off the screen or on a street that is too short
       if (!label.measured) Cartesian3.fromRadians(label.middle.longitude, label.middle.latitude, this.usual, undefined, label.spot);
       const p = this.project(label.spot);
       if (!p || p[0] < 0 || p[1] < 0 || p[0] > this.wide || p[1] > this.high || !label.number && !label.town && label.room * focal / p[2] < label.width) continue;
       // in a tilted view, what is far away stands close together
-      if (p[2] > (label.town ? label.town.to * 1.7 : (label.number ? NUMBERS_WITHIN : STREETS_WITHIN)[label.kind])) continue;
+      if (label !== this.selected && p[2] > (label.town ? label.town.to * 1.7 : (label.number ? NUMBERS_WITHIN : STREETS_WITHIN)[label.kind])) continue;
       // on the other side of the planet, or so close to its edge that the name would float beside it
       const toEye = Cartesian3.subtract(eye, label.spot, new Cartesian3());
       if (Cartesian3.dot(label.spot, toEye) < (far ? 0.2 : 0) * Cartesian3.magnitude(label.spot) * Cartesian3.magnitude(toEye)) continue;
-      candidates.push({label, order: label.order - (label.wanted ? 4 : 0) + p[2] / Math.max(500, camera.positionCartographic.height) * 0.5});
+      candidates.push({label, order: (label === this.selected ? -1000 : label.order) - (label.wanted ? 4 : 0) + p[2] / Math.max(500, camera.positionCartographic.height) * 0.5});
     }
     candidates.sort((a, b) => a.order - b.order);
     const wanted = new Set<Label>(), CELL = 64, taken = new Map<number, [number, number, number][]>(), same = new Map<string, [number, number][]>();
+    let signs = 0;
     for (const {label} of candidates) {
       if (wanted.size >= MOST) break;
+      if (label.warp && signs >= MOST_SIGNS) continue;
       // the ground can change while it loads
       if (!label.measured || label.wanted && now - label.measured > 3000) {
         if (!far && performance.now() - now > 6) late = true; // the others next time
@@ -347,20 +399,28 @@ export class MapNames {
       }
       const letters = this.place(label);
       if (!letters) continue;
-      const m = letters[letters.length >> 1], others = same.get(label.name) ?? [];
+      const m = letters[letters.length >> 1], key = label.warp ? `/${label.name}` : label.name, others = same.get(key) ?? [];
       if (others.some(o => Math.hypot(o[0] - m.x, o[1] - m.y) < (label.number ? 320 : label.town ? 200 : 380))) continue;
       // circles along the text
       const circles: [number, number, number][] = label.letters.length === 1
         ? Array.from({length: Math.ceil(label.width / 12) + 1}, (_, i, n = Math.ceil(label.width / 12)) => [m.x + Math.cos(m.turn) * label.width * (i / n - 0.5), m.y + Math.sin(m.turn) * label.width * (i / n - 0.5), label.number ? 34 : label.town?.space ?? 11])
         : letters.map(l => [l.x, l.y, 16]);
       if (label.town?.icon) circles.push([m.x, m.y - BELOW, 16]);
+      const sign: [number, number, number] = [m.x, m.y - WARP_BELOW, 17];
+      if (label.warp) circles.push(sign);
       const cells = (c: [number, number, number]) => [-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => (Math.floor(c[0] / CELL) + i) * 1000 + Math.floor(c[1] / CELL) + k));
-      if (circles.some(c => c[0] < 4 || c[1] < 4 || c[0] > this.wide - 4 || c[1] > this.high - 4 || cells(c).some(k => taken.get(k)?.some(o => Math.hypot(o[0] - c[0], o[1] - c[1]) < o[2] + c[2])))) continue;
-      for (const c of circles) {
+      const full = (c: [number, number, number]) => c[0] < 4 || c[1] < 4 || c[0] > this.wide - 4 || c[1] > this.high - 4 || cells(c).some(k => taken.get(k)?.some(o => Math.hypot(o[0] - c[0], o[1] - c[1]) < o[2] + c[2]));
+      const compact = circles.some(full);
+      if (compact && (!label.warp || full(sign))) continue;
+      if (label.warp) {
+        label.compact = compact;
+        signs++;
+      }
+      for (const c of compact ? [sign] : circles) {
         const k = Math.floor(c[0] / CELL) * 1000 + Math.floor(c[1] / CELL);
         taken.set(k, [...taken.get(k) ?? [], c]);
       }
-      same.set(label.name, [...others, [m.x, m.y]]);
+      same.set(key, [...others, [m.x, m.y]]);
       wanted.add(label);
     }
     if (late) this.chosen = now - 900;
@@ -404,6 +464,7 @@ export class MapNames {
       this.search();
     }
     let changed = moved || resized;
+    if (moved || resized || !this.chosen) this.findDots();
     if (!this.enabled) for (const l of this.shown) l.wanted = false;
     else if (now - this.chosen > (moved ? CHOOSE_MS : 1000) || !this.chosen) {
       this.chosen = now;
@@ -411,7 +472,11 @@ export class MapNames {
       changed = true;
     }
     for (const l of this.shown) {
-      const goal = l.wanted ? 1 : 0;
+      const goal = l.wanted ? 1 : 0, words = l.compact ? 0 : 1;
+      if (l.words !== words) {
+        l.words = l.strength ? CesiumMath.clamp(l.words + (words ? step : -step), 0, 1) : words;
+        changed = true;
+      }
       if (l.strength === goal && goal) continue;
       l.strength = CesiumMath.clamp(l.strength + (goal ? step : -step), 0, 1);
       changed = true;
@@ -424,6 +489,7 @@ export class MapNames {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
+    this.drawDots(ratio);
     for (const l of this.shown) {
       const letters = this.place(l);
       if (!letters) continue;
@@ -453,6 +519,10 @@ export class MapNames {
         const from = Math.round((side - 7 * p) / 2);
         pixels.forEach((row, v) => [...row].forEach((c, u) => c === '#' && g.fillRect(from + u * p, from + v * p, p, p)));
       }
+      if (l.warp) {
+        this.drawSign(letters[0].x * ratio, (letters[0].y - WARP_BELOW) * ratio, ratio, l === this.selected);
+        g.globalAlpha = l.strength * l.words;
+      }
       // names of places are light on a dark edge, those of streets lie dark on the white street
       g.lineWidth = 3;
       g.strokeStyle = l.town ? 'rgba(14, 22, 38, 0.8)' : 'rgba(255, 255, 255, 0.85)';
@@ -463,6 +533,44 @@ export class MapNames {
         if (halo) g.strokeText(l.letters[i], 0, 0);
         else g.fillText(l.letters[i], 0, 0);
       });
+    }
+  }
+
+  /** Where the dots of warps go: every one in view, so that none is missed. */
+  private findDots() {
+    this.dots = [];
+    if (!this.warps.length || this.viewer.camera.positionCartographic.height > DOTS_TO[1]) return;
+    const eye = this.viewer.camera.positionWC, toEye = new Cartesian3();
+    for (const label of this.warps) {
+      const p = this.project(label.spot);
+      if (!p || p[0] < 0 || p[1] < 0 || p[0] > this.wide || p[1] > this.high || p[2] > DOTS_TO[1] * 1.7) continue;
+      if (Cartesian3.dot(label.spot, Cartesian3.subtract(eye, label.spot, toEye)) < 0) continue; // behind the horizon
+      this.dots.push({label, x: p[0], y: p[1]});
+    }
+  }
+
+  private drawDots(ratio: number) {
+    const {g} = this, {height} = this.viewer.camera.positionCartographic;
+    // smaller from far away, where they stand close together
+    const side = Math.round((height < 20_000 ? 8 : height < 150_000 ? 6 : 4) * ratio), edge = Math.max(1, Math.round(ratio));
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = CesiumMath.clamp((DOTS_TO[1] - height) / (DOTS_TO[1] - DOTS_TO[0]), 0, 1);
+    for (const [color, more] of [['#ffffff', edge], ['#9a45f0', 0]] as const) {
+      g.fillStyle = color;
+      for (const {x, y} of this.dots) g.fillRect(Math.round(x * ratio - side / 2) - more, Math.round(y * ratio - side / 2) - more, side + 2 * more, side + 2 * more);
+    }
+  }
+
+  /** A small portal with its middle at a point of the canvas. */
+  private drawSign(x: number, y: number, ratio: number, selected: boolean) {
+    const {g} = this, pixel = Math.max(1, Math.round(WARP_ICON / 12 * ratio)), edge = Math.round((selected ? 3 : 1.5) * ratio);
+    const left = Math.min(...WARP_SIGN.map(p => p.x)), wide = Math.max(...WARP_SIGN.map(p => p.x)) + 1 - left, high = Math.max(...WARP_SIGN.map(p => p.y)) + 1;
+    g.setTransform(1, 0, 0, 1, Math.round(x - wide * pixel / 2), Math.round(y - high * pixel / 2));
+    g.fillStyle = selected ? '#ffc93c' : '#ffffff';
+    g.fillRect(-edge, -edge, wide * pixel + 2 * edge, high * pixel + 2 * edge);
+    for (const p of WARP_SIGN) {
+      g.fillStyle = p.color;
+      g.fillRect((p.x - left) * pixel, p.y * pixel, pixel, pixel);
     }
   }
 }

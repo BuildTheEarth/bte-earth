@@ -186,6 +186,10 @@ Countries, regions, cities, towns, villages, suburbs and hamlets, in one layer w
 
 The same layer shows water, parks, airports, stations, metro stations, sights, hospitals and universities, and mountains, with a small icon (`packSpots` in `api/src/roads.ts`, `/api/spots/`). At most the 4 to 16 most important of each kind per map tile are sent, and no shops or restaurants. At most 60 names are on the screen at once.
 
+## Warps layer
+
+Places to teleport to, on by default (`web/src/warps.ts`). They are drawn by `names.ts` among the names of places: after cities and towns, before everything else. A warp has a small portal with its name, only the portal where there is no room for the name, and otherwise a dot, so that none is missed. The dots leave between 500 and 900 km. A click opens a card with the command. `node tools/check-warps.mjs` checks it with made-up warps. Tested with EssentialsX 2.21.2 on Paper 1.21.8.
+
 ## The planet from far away
 
 - The ground that no team sent has the flat colours of a paper map by land cover, and no trees (`SHADES` in `web/src/generated.ts`). From space the planet has natural colours. Between 2,000 and 6,000 km the paper map fades by the height of the camera (`paperAt`), so the whole view changes evenly: both are complete pictures on top of each other (`web/src/terrain.ts`), and the one that cannot be seen is not loaded. After a quick zoom, the fade waits until both are there.
