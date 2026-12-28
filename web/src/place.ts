@@ -13,6 +13,8 @@ export interface Place {
   type?: string;
   /** The id of a selected area in OpenStreetMap. It has an outline instead of a marker. */
   osm?: string;
+  /** For a warp: what players type to get there. */
+  command?: string;
   area?: boolean;
 }
 interface Answer {team: {name: string; address: string; version: string} | null; claim: {name: string; finished: boolean} | null}
@@ -58,8 +60,11 @@ export class PlaceCard {
   private readonly card = document.querySelector<HTMLElement>('#place')!;
   private readonly marker: PointPrimitive;
 
-  /** @param onChange called when a place is selected or closed */
-  constructor(scene: Scene, world: MinecraftWorld, private readonly onChange: () => void) {
+  /**
+   * @param onChange called when a place is selected or closed
+   * @param isMarked whether something else already marks the place
+   */
+  constructor(scene: Scene, world: MinecraftWorld, private readonly onChange: () => void, isMarked: () => boolean) {
     this.marker = scene.primitives.add(new PointPrimitiveCollection()).add({
       show: false, pixelSize: 14, color: Color.fromCssColorString('#ff5a4f'), outlineColor: Color.WHITE, outlineWidth: 4, disableDepthTestDistance: Number.POSITIVE_INFINITY,
     });
@@ -70,7 +75,7 @@ export class PlaceCard {
         const p = this.place, at = Cartographic.fromDegrees(p.lon, p.lat), ground = world.getHeight(at) ?? scene.globe.getHeight(at);
         this.marker.position = Cartesian3.fromDegrees(p.lon, p.lat, ground ?? 0);
       }
-      this.marker.show = !this.place.area && !behindPlanet(scene.camera.positionWC, this.marker.position);
+      this.marker.show = !this.place.area && !isMarked() && !behindPlanet(scene.camera.positionWC, this.marker.position);
     });
     addEventListener('keydown', event => {
       if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) this.close();
@@ -152,7 +157,7 @@ export class PlaceCard {
     share.type = 'button';
     share.append(icon(canShare ? 'share' : 'copy'), canShare ? 'Share' : 'Copy link');
     share.onclick = () => this.share(share, title.textContent!);
-    const teleport = copyButton('teleport command', `/tpll ${lat} ${lon}`);
+    const teleport = copyButton('teleport command', place.command ?? `/tpll ${lat} ${lon}`);
     content.append(header, team, element('h3', 'Teleport there in Minecraft'), teleport, share);
     this.card.replaceChildren(element('div', '', 'handle'), close, content);
     this.card.hidden = false;

@@ -18,6 +18,13 @@ players:
   # Seconds between a move and showing it.
   delay: 10
 
+# Shows warps on the map, only in the worlds above, with the command to get there. For now those of EssentialsX.
+# Everyone can see them on the map, also warps that need a permission in the game: list the names of those below hide.
+warps:
+  show: true
+  hide: []
+#    - staffroom
+
 # How often to look for saved changes, in seconds.
 interval: 60
 

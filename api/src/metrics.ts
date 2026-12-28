@@ -25,7 +25,7 @@ export function kindOf(url: string): string {
   if (p.startsWith('/tiles/')) return 'builds';
   if (p.startsWith('/land/')) return 'ground';
   if (p.startsWith('/assets/') || p.startsWith('/cesium/')) return 'program';
-  return /^\/api\/(borders|roads|names|places|claims|search|find|area|place|players|skin|heads|health)(\/|$)/.exec(p)?.[1] ?? 'other';
+  return /^\/api\/(borders|roads|names|places|claims|search|find|area|place|players|warps|skin|heads|health)(\/|$)/.exec(p)?.[1] ?? 'other';
 }
 
 /** Counts a request once it is answered, or once the visitor gives up on it. */
