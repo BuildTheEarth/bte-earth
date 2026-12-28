@@ -17,11 +17,12 @@ import java.util.*;
 
 /**
  * Collects the settings on the main thread, then leaves the world to one background thread.
- * That thread only reads saved files and never touches the running game. PlayerReporter handles players.
+ * That thread only reads saved files and never touches the running game. PlayerReporter handles players, WarpReporter warps.
  */
 public class BteEarthPlugin extends JavaPlugin {
     private SyncThread thread;
     private PlayerReporter players;
+    private WarpReporter warps;
     private ScheduledTask lookAgain;
 
     @Override
@@ -41,6 +42,8 @@ public class BteEarthPlugin extends JavaPlugin {
         lookAgain = null;
         if (players != null) players.stop();
         players = null;
+        if (warps != null) warps.stop();
+        warps = null;
         if (thread == null) return;
         thread.shutDown();
         thread = null;
@@ -88,9 +91,12 @@ public class BteEarthPlugin extends JavaPlugin {
                     getDataFolder().toPath().resolve("state"), Math.max(10, config.getInt("interval", 60)), getLogger(),
                     getPluginMeta().getVersion(), getServer().getMinecraftVersion());
             thread.start();
+            Set<String> names = new HashSet<>();
+            for (var s : sources) names.add(s.name());
+            // also without warps to show, so that the map forgets the ones from before
+            warps = new WarpReporter(this, config.getBoolean("warps.show") ? WarpReporter.find(getServer()) : List.of(), names, config.getStringList("warps.hide"), new HttpUploader(url, token, new RateLimiter(0)));
+            warps.start();
             if (config.getBoolean("players.show")) {
-                Set<String> names = new HashSet<>();
-                for (var s : sources) names.add(s.name());
                 players = new PlayerReporter(this, names, new HttpUploader(url, token, new RateLimiter(0)), Math.max(0, config.getInt("players.delay")));
                 players.start();
             }

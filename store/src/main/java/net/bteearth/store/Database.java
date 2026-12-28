@@ -92,6 +92,24 @@ public final class Database {
         }
     }
 
+    /** Remembers the warps of a server, as JSON. */
+    public void setWarps(int server, String warps) throws SQLException {
+        try (Connection c = transaction(); var s = c.prepareStatement("update servers set warps = ? where id = ?")) {
+            set(s, warps, server);
+            s.executeUpdate();
+            c.commit();
+        }
+    }
+
+    /** @return the warps of every server that is still allowed, by its id */
+    public Map<Integer, String> warps() throws SQLException {
+        Map<Integer, String> out = new TreeMap<>();
+        try (Connection c = transaction(); var s = c.createStatement(); ResultSet r = s.executeQuery("select id, warps from servers where warps is not null and not revoked")) {
+            while (r.next()) out.put(r.getInt(1), r.getString(2));
+        }
+        return out;
+    }
+
     /** Shows that a service is running. @param problem what keeps it from working, or an empty text */
     public void beat(String service, String problem) throws SQLException {
         try (Connection c = transaction(); var s = c.prepareStatement("insert into services values (?, now(), ?) on conflict (name) do update set seen = now(), problem = excluded.problem")) {

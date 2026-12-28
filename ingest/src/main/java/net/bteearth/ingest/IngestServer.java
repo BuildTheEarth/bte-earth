@@ -22,12 +22,13 @@ import java.util.regex.*;
  * Receives chunks from the plugins.
  * PUT /v1/worlds/NAME?x=&y=&z= announces a world, POST /v1/worlds/NAME/chunks?live= adds a ChunkBatch.
  * POST /v1/players replaces the players of a server, GET /v1/players lists everyone for the web server.
+ * POST /v1/warps replaces the warps of a server, GET /v1/warps lists all of them for the web server.
  * POST /v1/status says how a plugin is doing.
  * A 2xx answer means the chunks are stored and queued. Run it behind a proxy that adds HTTPS.
  */
 public final class IngestServer implements AutoCloseable {
     private static final Pattern PATH = Pattern.compile("/v1/worlds/([^/]{1,300})(/chunks)?");
-    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_STATUS_BODY = 1 << 16, MAX_OFFSET = 60_000_000, MAX_UPLOADS = 4;
+    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_WARPS_BODY = 4 << 20, MAX_STATUS_BODY = 1 << 16, MAX_OFFSET = 60_000_000, MAX_UPLOADS = 4;
 
     private final Database database;
     private final Archive archive;
@@ -82,6 +83,10 @@ public final class IngestServer implements AutoCloseable {
                 status = 200;
                 answer = players.list(System.currentTimeMillis());
                 e.getResponseHeaders().set("Content-Type", "application/json");
+            } else if (e.getRequestURI().getPath().equals("/v1/warps") && e.getRequestMethod().equals("GET")) {
+                status = 200;
+                answer = Warps.list(database);
+                e.getResponseHeaders().set("Content-Type", "application/json");
             } else route(e);
         } catch (Refused r) {
             status = r.status;
@@ -103,7 +108,7 @@ public final class IngestServer implements AutoCloseable {
     /** Only a few fixed words, whatever address strangers try. */
     private static String kind(String path) {
         return switch (path) {
-            case "/health", "/v1/players", "/v1/status" -> path.substring(path.lastIndexOf('/') + 1);
+            case "/health", "/v1/players", "/v1/warps", "/v1/status" -> path.substring(path.lastIndexOf('/') + 1);
             default -> {
                 Matcher m = PATH.matcher(path);
                 yield !m.matches() ? "other" : m.group(2) == null ? "world" : "chunks";
@@ -121,7 +126,8 @@ public final class IngestServer implements AutoCloseable {
         boolean forPlayers = e.getRequestURI().getRawPath().equals("/v1/players");
         Matcher m = PATH.matcher(e.getRequestURI().getRawPath());
         boolean forStatus = e.getRequestURI().getRawPath().equals("/v1/status");
-        if (!forPlayers && !forStatus && !m.matches()) throw new Refused(404, "Not found");
+        boolean forWarps = e.getRequestURI().getRawPath().equals("/v1/warps");
+        if (!forPlayers && !forWarps && !forStatus && !m.matches()) throw new Refused(404, "Not found");
         String authorization = Objects.requireNonNullElse(e.getRequestHeaders().getFirst("Authorization"), "");
         Integer server = authorization.startsWith("Bearer ") ? database.findServer(authorization.substring(7)) : null;
         if (server == null) throw new Refused(401, "Unknown token");
@@ -131,6 +137,17 @@ public final class IngestServer implements AutoCloseable {
             if (body.length > MAX_STATUS_BODY) throw new Refused(413, "Status is too long");
             try {
                 database.setReport(server, ServerReport.parse(new String(body, StandardCharsets.UTF_8)).toJson());
+            } catch (IOException x) {
+                throw new Refused(400, x.getMessage());
+            }
+            return;
+        }
+        if (forWarps) {
+            if (!e.getRequestMethod().equals("POST")) throw new Refused(405, "Not allowed");
+            byte[] body = e.getRequestBody().readNBytes(MAX_WARPS_BODY + 1);
+            if (body.length > MAX_WARPS_BODY) throw new Refused(413, "Too many warps");
+            try {
+                database.setWarps(server, Warps.parse(new String(body, StandardCharsets.UTF_8)));
             } catch (IOException x) {
                 throw new Refused(400, x.getMessage());
             }

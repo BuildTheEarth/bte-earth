@@ -125,6 +125,28 @@ class PipelineTest {
     }
 
     @Test
+    void keepsWarpsAtTheirRealPlace() throws Exception {
+        try (var uploader = new HttpUploader(url, token, new RateLimiter(0)); var client = HttpClient.newHttpClient()) {
+            var list = HttpRequest.newBuilder(URI.create(url + "/v1/warps")).build();
+            double[] block = net.bteearth.projection.BteProjection.fromGeo(4.35, 50.85);
+            String warp = "{\"name\":\"%s\",\"source\":\"essentials\",\"command\":\"/warp a\",\"world\":\"%s\",\"x\":" + (block[0] - 1000) + ",\"y\":120,\"z\":" + (block[1] - 2000) + "}";
+            uploader.sendWarps("[" + warp.formatted("Grand Place", "warped") + "," + warp.formatted("Elsewhere", "unknown") + "]");
+            assertEquals("{\"warps\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body(), "its world is not known yet");
+            uploader.register("warped", 1000, -50, 2000);
+            String expected = "{\"warps\":[{\"name\":\"Grand Place\",\"source\":\"essentials\",\"command\":\"/warp a\",\"lon\":4.35,\"lat\":50.85,\"height\":70.0}]}";
+            assertEquals(expected, client.send(list, HttpResponse.BodyHandlers.ofString()).body());
+            for (String bad : List.of("{", "{}", "1", "[1]", "[{}]", "[null]", "[" + warp.formatted(" ", "warped") + "]", "[" + warp.formatted("a\\n", "warped") + "]"))
+                assertThrows(IOException.class, () -> uploader.sendWarps(bad), bad);
+            assertEquals(expected, client.send(list, HttpResponse.BodyHandlers.ofString()).body(), "a bad list changes nothing");
+            try (var stranger = new HttpUploader(url, "wrong", new RateLimiter(0))) {
+                assertThrows(IOException.class, () -> stranger.sendWarps("[]"));
+            }
+            uploader.sendWarps("[]");
+            assertEquals("{\"warps\":[]}", client.send(list, HttpResponse.BodyHandlers.ofString()).body());
+        }
+    }
+
+    @Test
     void listsPlayersAtTheirRealPlace() throws Exception {
         try (var uploader = new HttpUploader(url, token, new RateLimiter(0)); var client = HttpClient.newHttpClient()) {
             var list = HttpRequest.newBuilder(URI.create(url + "/v1/players")).build();

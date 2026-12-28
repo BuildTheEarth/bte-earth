@@ -92,6 +92,9 @@ create table if not exists garbage (
 alter table servers add column if not exists last_seen timestamptz;
 alter table servers add column if not exists report text;
 
+-- The warps that a server's plugin last sent, as a JSON list with block positions.
+alter table servers add column if not exists warps text;
+
 -- Services without an address of their own show here that they are running.
 create table if not exists services (
     name text primary key,
