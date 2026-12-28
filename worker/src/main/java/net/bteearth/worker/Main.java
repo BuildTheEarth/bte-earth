@@ -66,8 +66,9 @@ public final class Main {
             heart.scheduleWithFixedDelay(() -> {
                 try {
                     if (loop.isAlive()) database.beat("worker", problem.get());
-                } catch (SQLException e) {
-                    // the monitor notices a database that is down by itself
+                } catch (Throwable e) {
+                    // Anything thrown here would stop the heartbeat for good, also when memory is short for a moment.
+                    // The monitor notices a database that is down by itself.
                 }
             }, 0, 30, TimeUnit.SECONDS);
             while (true) {
