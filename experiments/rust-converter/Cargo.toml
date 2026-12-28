@@ -1,0 +1,22 @@
+[package]
+name = "converter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+libdeflater = "1"
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-decode"] }
+lzma-rs = "0.3"
+mimalloc = { version = "0.1", default-features = false }
+png = "0.17"
+postgres = "0.19"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = { version = "0.10", features = ["asm"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
