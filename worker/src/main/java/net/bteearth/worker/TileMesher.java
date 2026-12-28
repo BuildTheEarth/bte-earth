@@ -63,7 +63,7 @@ final class TileMesher {
         merger.start(SIZE, height, looks);
         MeshBuffer out = new MeshBuffer();
         CellGrid grid = new CellGrid(SIZE, height, baseY);
-        BlockNeighborhood surroundings = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, world.settings, world.world.getDimensionType());
+        BlockNeighborhood surroundings = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType());
 
         for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
             Chunk chunk = chunkAt(x + MARGIN, z + MARGIN);
@@ -86,7 +86,7 @@ final class TileMesher {
                     continue; // never solid, so there is nothing to see from afar
                 }
                 if (type.liquid) {
-                    surroundings.set(minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
+                    moveTo(surroundings, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
                     template = types.draw(surroundings);
                 } else {
                     template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
@@ -102,6 +102,12 @@ final class TileMesher {
         }
         merger.emit(out);
         return new Result(out, baseY, grid.half());
+    }
+
+    /** BlueMap ignores a move by a multiple of 8 blocks in every direction, and would draw the old block again. A stop just above avoids that. */
+    static void moveTo(BlockNeighborhood block, int x, int y, int z) {
+        block.set(x, y + 1, z);
+        block.set(x, y, z);
     }
 
     /**
