@@ -94,6 +94,16 @@ final class CellGrid {
         CellGrid out = new CellGrid(size / 2, (height + 1) / 2, baseY);
         Mix tops = new Mix(), sides = new Mix(), waters = new Mix();
         for (int y = 0; y < out.height; y++) for (int z = 0; z < out.size; z++) for (int x = 0; x < out.size; x++) {
+            if (y * 2 + 1 < height) {
+                // most of a tile is plain air or buried
+                int i = index(x * 2, y * 2, z * 2), up = i + size * size;
+                long c = cells[i];
+                if ((c == EMPTY || c == HIDDEN) && cells[i + 1] == c && cells[i + size] == c && cells[i + size + 1] == c
+                        && cells[up] == c && cells[up + 1] == c && cells[up + size] == c && cells[up + size + 1] == c) {
+                    out.cells[out.index(x, y, z)] = c;
+                    continue;
+                }
+            }
             int solid = 0, wet = 0, columns = 0, seen = 0;
             tops.clear();
             sides.clear();
@@ -264,7 +274,8 @@ final class CellGrid {
      */
     MeshBuffer mesh(int white) {
         FaceMerger.Looks looks = new FaceMerger.Looks();
-        FaceMerger merger = new FaceMerger(size, height, looks);
+        FaceMerger merger = new FaceMerger();
+        merger.start(size, height, looks);
         Paint[] paints = new Paint[6];
         for (int i = 0; i < 6; i++) paints[i] = new Paint(i);
         for (long c : cells) if (c != EMPTY && c != HIDDEN) for (int i = 0; i < 6; i++) paints[i].palette.add(i == 3 ? top(c) : side(c));
