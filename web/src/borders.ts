@@ -1,5 +1,6 @@
 import {ArcType, Cartesian3, Color, GeometryInstance, GroundPolylineGeometry, GroundPolylinePrimitive, Material, Math as CesiumMath, PolylineMaterialAppearance, PrimitiveCollection, WebMercatorTilingScheme, type Viewer} from 'cesium';
 import type {Layer} from './layers';
+import type {MapNames} from './names';
 
 /** One square of the map with the borders in it. */
 interface Square {
@@ -31,9 +32,9 @@ const MIN_LEVEL = 2, MAX_LEVEL = 12, FADE_SECONDS = 0.4, KEEP = 250;
 const TOWNS_FROM = 11, TOWNS_WITHIN = 48_000;
 const tiling = new WebMercatorTilingScheme();
 
-/** Borders of countries down to municipalities; smaller ones appear closer by. */
+/** Borders of countries down to municipalities, and the names of places. Smaller ones appear closer by. Street names belong to the roads. */
 export class BordersLayer implements Layer {
-  readonly definition = {id: 'borders', name: 'Borders', icon: 'borders', hint: 'Countries first, towns when you zoom in', defaultOn: true} as const;
+  readonly definition = {id: 'borders', name: 'Places and borders', icon: 'borders', hint: 'Countries, towns, parks and stations', defaultOn: true} as const;
   private readonly squares = new Map<string, Square>();
   private readonly drawn = new PrimitiveCollection();
   private wanted = new Set<string>();
@@ -43,7 +44,7 @@ export class BordersLayer implements Layer {
   /** Height of the camera when the lines last got their strength. */
   private height = 0;
 
-  constructor(private readonly viewer: Viewer, public enabled: boolean) {
+  constructor(private readonly viewer: Viewer, private readonly names: MapNames, public enabled: boolean) {
     viewer.scene.primitives.add(this.drawn);
     viewer.scene.preRender.addEventListener(() => this.fade());
     viewer.camera.changed.addEventListener(() => this.update());
@@ -55,6 +56,8 @@ export class BordersLayer implements Layer {
   }
 
   update() {
+    this.names.show('places', this.enabled);
+    this.names.show('spots', this.enabled);
     if (!this.enabled) {
       this.wanted = new Set();
       return;

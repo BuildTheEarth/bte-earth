@@ -182,15 +182,15 @@ Roads of the whole world with street names and road numbers, on by default. They
 
 ## Place names layer
 
-Countries, regions, cities, towns, villages, suburbs and hamlets, on by default. They share the canvas and the rules of the street names, so nothing overlaps, and win over them (`names.ts`, `/api/places/`). Each kind shows between two heights: a city's name leaves below 1.5 km, where it would cover the builds. Names are in English where OpenStreetMap has one, such as Ghent. When another map tile takes over, a name carries on without a blink.
+Countries, regions, cities, towns, villages, suburbs and hamlets, in one layer with the borders (`borders.ts`), on by default. They share the canvas and the rules of the street names, so nothing overlaps, and win over them (`names.ts`, `/api/places/`). Each kind shows between two heights: a city's name leaves below 1.5 km, where it would cover the builds. Names are in English where OpenStreetMap has one, such as Ghent. When another map tile takes over, a name carries on without a blink.
 
 The same layer shows water, parks, airports, stations, metro stations, sights, hospitals and universities, and mountains, with a small icon (`packSpots` in `api/src/roads.ts`, `/api/spots/`). At most the 4 to 16 most important of each kind per map tile are sent, and no shops or restaurants. At most 60 names are on the screen at once.
 
 ## The planet from far away
 
-- The layer "Generated ground" (`web/src/generated.ts`) is on by default. Without it, everything that no team sent is a plain model of the land with water, from the closest view to the whole planet. Links only mention it when it is off (`plain`), so older links keep their look. Selecting a place without chunks tells that the ground was made by the map. `node tools/check-ui.mjs generated` checks it.
-- Generated ground has the flat colours of a paper map by land cover, and no trees (`SHADES` in `web/src/generated.ts`). From space the planet has natural colours. Between 2,000 and 6,000 km the paper map fades by the height of the camera (`paperAt`), so the whole view changes evenly: both are complete pictures on top of each other (`web/src/terrain.ts`), and the one that cannot be seen is not loaded. After a quick zoom, the fade waits until both are there.
-- Clouds with their shadows drift around the planet, as a layer that is on by default (`web/src/clouds.ts`). They fade out between 9,000 and 3,000 km. The picture is made up, not today's weather: `node tools/make-clouds.mjs` draws it, with storms, clear deserts and clouds over the poles.
+- The ground that no team sent has the flat colours of a paper map by land cover, and no trees (`SHADES` in `web/src/generated.ts`). From space the planet has natural colours. Between 2,000 and 6,000 km the paper map fades by the height of the camera (`paperAt`), so the whole view changes evenly: both are complete pictures on top of each other (`web/src/terrain.ts`), and the one that cannot be seen is not loaded. After a quick zoom, the fade waits until both are there.
+- The layer "Generated terrain", off by default, shows it as Minecraft terrain instead, with grass, trees and fields, at any height. Selecting a place without chunks tells that the ground was made by the map. `node tools/check-ui.mjs generated` checks it.
+- Clouds with their shadows always drift around the planet (`web/src/clouds.ts`). They fade out between 9,000 and 3,000 km. The picture is made up, not today's weather: `node tools/make-clouds.mjs` draws it, with storms, clear deserts and clouds over the poles.
 - The planet stays upright and the poles stay near its edge (`web/src/limits.ts`): from 13,000 km the camera gets to 39 degrees north or south, from 2,000 km to 70, and close by to 84. It also cannot become smaller than about half the usual size.
 - The line at the bottom and the "Map data" sheet name the sources (`web/src/credits.ts`). Add new ones there: Cesium's own line is not shown.
 

@@ -107,7 +107,7 @@ const fingers = async () => {
   await card.getByRole('button', {name: 'Close'}).tap();
   assert.deepEqual(await cramped(page), []);
   await page.getByRole('button', {name: 'Layers', exact: true}).tap();
-  assert.equal(await page.getByRole('switch').count(), 7);
+  assert.equal(await page.getByRole('switch').count(), 5);
   assert.deepEqual(await cramped(page), []);
   const box = await page.locator('#layers').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 320);
@@ -121,7 +121,7 @@ const mouse = async () => {
   await until(page, 'computer: the planet has names of countries', () => page.evaluate(() => bteEarth.names.visible().length > 5));
   await layers.click();
   assert.equal(await roads.getAttribute('aria-checked'), 'true');
-  const borders = page.getByRole('switch', {name: /Borders/});
+  const borders = page.getByRole('switch', {name: /Places and borders/});
   assert.equal(await borders.getAttribute('aria-checked'), 'true');
   await until(page, 'computer: borders appear', () => page.evaluate(() => [...bteEarth.borders.squares.values()].some(s => s.lines?.length && s.strength === 1)));
   await borders.click();
@@ -193,14 +193,14 @@ const towns = async () => {
   await until(page, 'towns: they have their names', () => page.evaluate(() => ['Wetteren', 'Zele', 'Merelbeke', 'Lochristi', 'Laarne', 'Aalst', 'Lokeren', 'Lede'].filter(n => bteEarth.names.visible().includes(n)).length > 3), 40);
   await until(page, 'towns: and their borders', () => page.evaluate(() => [...bteEarth.borders.squares.values()].some(s => s.z === 11 && s.lines?.length && s.strength === 1)), 40);
   await page.getByRole('button', {name: 'Layers', exact: true}).click();
-  await page.getByRole('switch', {name: /Place names/}).click();
-  await until(page, 'towns: names can be switched off', () => page.evaluate(() => !bteEarth.names.visible().includes('Wetteren')));
+  await page.getByRole('switch', {name: /Places and borders/}).click();
+  await until(page, 'towns: names and borders are switched off together', () => page.evaluate(() => !bteEarth.names.visible().includes('Wetteren') && [...bteEarth.borders.squares.values()].every(s => !s.strength)));
 };
 
 /** The planet stays upright with the poles out of sight, and does not become a dot. */
 const planet = async () => {
-  const page = await open({viewport: {width: 400, height: 400}}, '#10,30,13000000,0,-90/clouds'), highest = await page.evaluate(() => bteEarth.viewer.scene.screenSpaceCameraController.maximumZoomDistance);
-  await until(page, 'planet: clouds from far away', () => page.evaluate(() => bteEarth.clouds.strength === 1), 40);
+  const page = await open({viewport: {width: 400, height: 400}}, '#10,30,13000000,0,-90/'), highest = await page.evaluate(() => bteEarth.viewer.scene.screenSpaceCameraController.maximumZoomDistance);
+  await until(page, 'planet: clouds from far away, whatever the link says', () => page.evaluate(() => bteEarth.clouds.strength === 1), 40);
   for (let i = 0; i < 3; i++) {
     await page.mouse.move(180, 160);
     await page.mouse.down();
@@ -238,9 +238,9 @@ const gaps = async () => {
   console.log('ok: gaps: there is ground wherever nothing was generated');
 };
 
-/** Generated ground can be told apart from real chunks, by switching it off and by selecting it. */
+/** The ground between the builds is a paper map, or natural terrain when that is switched on. */
 const generated = async () => {
-  const page = await open({viewport: {width: 700, height: 500}}, '#4.3525,50.8415,300,0,-60/', true), note = page.locator('#place .made');
+  const page = await open({viewport: {width: 700, height: 500}}, '#4.3525,50.8415,300,0,-60/plain', true), note = page.locator('#place .made');
   const settled = () => page.evaluate(() => bteEarth.world.waiting() === 0 && bteEarth.world.items.size > 0);
   /** The textures of the ground on the screen. */
   const textures = () => page.evaluate(() => {
@@ -249,9 +249,8 @@ const generated = async () => {
     return [...found].sort().join();
   });
   await until(page, 'generated: the ground is there', settled, 60);
-  assert.equal(await page.evaluate(() => bteEarth.layers.find(l => l.definition.id === 'generated').enabled), true, 'links from before the switch keep the generated ground');
+  assert.equal(await page.evaluate(() => bteEarth.layers.find(l => l.definition.id === 'terrain').enabled), false, 'older links show the paper map');
   const before = await textures();
-  let plain;
   await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8415}));
   await until(page, 'generated: selecting it tells that it is made up', async () => /No build team/.test(await note.textContent({timeout: 100}).catch(() => '')));
   await page.evaluate(() => bteEarth.card.show({lon: 4.3525, lat: 50.8480}));
@@ -265,16 +264,16 @@ const generated = async () => {
   assert.equal(await pictures(), 'paper');
   const back = await page.evaluate(() => bteEarth.viewer.camera.positionCartographic.height);
   await page.evaluate(() => bteEarth.goTo([4.3525, 50.8415, 12e6, 0, -90], 0));
-  await until(page, 'generated: natural colours from space', async () => await pictures() === 'space', 60);
+  await until(page, 'generated: natural colours from space', async () => await pictures() === 'natural', 60);
   await page.evaluate(height => bteEarth.goTo([4.3525, 50.8415, height, 0, -60], 0), back);
   await until(page, 'generated: a paper map from close by', async () => await pictures() === 'paper' && await settled(), 60);
   await page.getByRole('button', {name: 'Layers', exact: true}).click();
-  await page.getByRole('switch', {name: /Generated ground/}).click();
-  assert.match(page.url(), /plain/);
-  await until(page, 'generated: only the shape of the land is left', async () => await settled() && (plain = await textures()) !== before && !plain.includes(','), 60);
+  await page.getByRole('switch', {name: /Generated terrain/}).click();
+  assert.match(page.url(), /terrain/);
+  await until(page, 'generated: grass and other blocks when switched on', async () => await settled() && await pictures() === 'natural' && (await textures()).split(',').length > before.split(',').length + 2, 60);
   await page.reload();
   await page.waitForFunction(() => window.bteEarth);
-  await until(page, 'generated: the link remembers it', async () => await settled() && await textures() === plain, 60);
+  await until(page, 'generated: the link remembers it', async () => await settled() && await pictures() === 'natural' && (await textures()).split(',').length > 3, 60);
 };
 
 /** Seen from above, the edges of the screen are as sharp as the middle, at any height. */
