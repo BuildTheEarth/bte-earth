@@ -39,7 +39,7 @@ class MetricsTest {
         try (IngestServer ingest = new IngestServer(new InetSocketAddress("127.0.0.1", 0), database, new Archive(folder))) {
             new MapMetrics(database, Map.of()).addTo(ingest.metrics);
             var page = ingest.metrics.serve(new InetSocketAddress("127.0.0.1", 0));
-            String url = "http://127.0.0.1:" + ingest.port(), metrics = "http://127.0.0.1:" + page.getAddress().getPort() + "/metrics", token = database.addServer("Team \"One\"");
+            String url = "http://127.0.0.1:" + ingest.port(), metrics = "http://127.0.0.1:" + page.getLocalPort() + "/metrics", token = database.addServer("Team \"One\"");
 
             String empty = send(metrics, "GET", "", new byte[0]);
             assertTrue(empty.contains("\nbteearth_live_wait_seconds 0\n"), empty);
@@ -61,7 +61,22 @@ class MetricsTest {
             var series = lines.stream().filter(l -> !l.startsWith("#")).map(l -> l.substring(0, l.lastIndexOf(' '))).toList();
             assertEquals(new HashSet<>(series).size(), series.size(), "a series is there twice");
             assertTrue(send(metrics.replace("/metrics", "/"), "GET", "", new byte[0]).startsWith("404"));
-            page.stop(0);
+            page.close();
+        }
+    }
+
+    @Test
+    void goesOnAfterStuckCallsAndMissingMemory() throws Exception {
+        boolean[] full = {true};
+        Metrics metrics = new Metrics().counter("test_total", "Test", false).source(page -> {
+            if (full[0]) throw new OutOfMemoryError("test");
+        });
+        try (var page = metrics.serve(new InetSocketAddress("127.0.0.1", 0)); Socket stuck = new Socket("127.0.0.1", page.getLocalPort())) {
+            stuck.getOutputStream().write("GET /metrics HTTP/1.1\r\nHost: x\r\n".getBytes()); // and never the rest
+            String url = "http://127.0.0.1:" + page.getLocalPort() + "/metrics";
+            assertThrows(java.io.IOException.class, () -> send(url, "GET", "", new byte[0]));
+            full[0] = false;
+            assertTrue(send(url, "GET", "", new byte[0]).contains("\ntest_total 0\n"));
         }
     }
 }

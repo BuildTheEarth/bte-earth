@@ -1,19 +1,24 @@
 package net.bteearth.store;
 
-import com.sun.net.httpserver.HttpServer;
-
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.DoubleAdder;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Numbers for Prometheus. Counts what happens and asks for the rest when Prometheus calls.
  * They are served on a port of their own, METRICS_PORT, because they are not meant for the public.
  */
 public final class Metrics {
+    /** A caller that has not finished its question by then gets no answer. */
+    private static final int LONGEST_CALL_MS = 2000;
+
     /** Looks something up for one answer. */
     public interface Source {
         void write(Page page) throws Exception;
@@ -104,24 +109,46 @@ public final class Metrics {
         if (!port.isBlank()) serve(new InetSocketAddress(settings.getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(port)));
     }
 
-    public HttpServer serve(InetSocketAddress address) throws IOException {
-        HttpServer http = HttpServer.create(address, 0);
-        http.createContext("/", e -> {
-            try (e) {
-                if (!e.getRequestURI().getPath().equals("/metrics")) {
-                    e.sendResponseHeaders(404, -1);
-                    return;
+    /**
+     * Answers one call at a time until the socket is closed. Java's own HttpServer is not used: it stops for good when memory is short
+     * for a moment, and a call that never ends blocks all others.
+     */
+    public ServerSocket serve(InetSocketAddress address) throws IOException {
+        ServerSocket server = new ServerSocket();
+        server.bind(address);
+        // never keeps the program running
+        Thread.ofPlatform().daemon().name("metrics").start(() -> {
+            while (!server.isClosed()) {
+                try (Socket call = server.accept()) {
+                    answer(call);
+                } catch (Throwable e) {
+                    // the caller went away or memory is short: go on with the next one, but not in a tight loop
+                    LockSupport.parkNanos(100_000_000);
                 }
-                byte[] body = text().getBytes(StandardCharsets.UTF_8);
-                e.getResponseHeaders().set("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
-                e.sendResponseHeaders(200, body.length);
-                e.getResponseBody().write(body);
             }
         });
-        // one at a time is enough, and never keeps the program running
-        http.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("metrics").factory()));
-        http.start();
         System.out.println("Metrics on " + address);
-        return http;
+        return server;
+    }
+
+    private void answer(Socket call) throws IOException {
+        long end = System.nanoTime() + LONGEST_CALL_MS * 1_000_000L;
+        StringBuilder request = new StringBuilder();
+        while (request.indexOf("\r\n\r\n") < 0) {
+            long left = (end - System.nanoTime()) / 1_000_000;
+            if (left <= 0 || request.length() > 16_384) return;
+            call.setSoTimeout((int) left);
+            int b = call.getInputStream().read();
+            if (b < 0) return;
+            request.append((char) b);
+        }
+        String[] first = request.substring(0, request.indexOf("\r\n")).split(" ");
+        boolean found = first.length > 1 && first[1].split("\\?", 2)[0].equals("/metrics");
+        byte[] body = found ? text().getBytes(StandardCharsets.UTF_8) : new byte[0];
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(("HTTP/1.1 " + (found ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\nContent-Length: " + body.length
+                + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.writeBytes(body);
+        call.getOutputStream().write(out.toByteArray());
     }
 }
