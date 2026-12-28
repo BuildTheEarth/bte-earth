@@ -21,6 +21,7 @@ import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
 import {setUpExplore} from './explore';
 import {Ground, groundHeight} from './terrain';
+import {NO_WARPS, WarpsLayer, type Warp} from './warps';
 import {MinecraftWorld} from './world';
 
 const FAR = 1_000_000; // from here on the planet is seen as a whole
@@ -71,19 +72,25 @@ const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLaye
 const borders = new BordersLayer(viewer, names, !activeLayers || activeLayers.has('borders') || activeLayers.has('names')); // names were a layer of their own in older links
 layers.push(roads, borders);
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
+const warps = new WarpsLayer(names, !activeLayers?.has(NO_WARPS), () => {
+  // a shared link only has the place
+  const place = card.place, warp = place && !place.name && !place.area && warps.at(place.lon, place.lat);
+  if (warp) showWarp(warp);
+});
 const clouds = new Clouds(viewer);
-layers.push(players, generated);
+layers.push(warps, players, generated);
 const outline = new AreaOutline(scene);
 const card = new PlaceCard(scene, world, () => {
   if (!card.place?.area) void outline.show(undefined);
+  names.select(card.place?.command ? card.place : undefined);
   saveView();
-});
+}, () => names.marks);
 
 function saveView() {
   const p = camera.positionCartographic;
   const view = [CesiumMath.toDegrees(p.longitude).toFixed(6), CesiumMath.toDegrees(p.latitude).toFixed(6), p.height.toFixed(0),
     CesiumMath.toDegrees(camera.heading).toFixed(0), CesiumMath.toDegrees(camera.pitch).toFixed(0)];
-  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
+  history.replaceState(null, '', `#${view.join(',')}/${layers.flatMap(l => l === warps ? l.enabled ? [] : NO_WARPS : l.enabled ? l.definition.id : []).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
 limitView(viewer, planet()[2] * 1.8);
@@ -155,14 +162,21 @@ async function selectArea(hint: AreaHint & {type?: string; box?: [number, number
     place.area = false;
   }
 }
+/** Opens the card of a warp, which stays marked on the map. */
+function showWarp({name, command, lon, lat, height}: Warp) {
+  return card.show({name, type: 'Warp', command, lon, lat, height});
+}
 setUpSearch({
   choose(result) {
     if (result.kind === 'player') return void players.visit(result.name);
     if (result.kind === 'place' || result.kind === 'area') return void selectArea(result);
-    card.show(result);
+    const warp = result.kind === 'warp' && warps.at(result.lon, result.lat);
+    if (warp) void showWarp(warp);
+    else card.show(result);
     flyAbove(result.lon, result.lat, result.size);
   },
   players: text => players.find(text),
+  warps: text => warps.find(text),
   near() {
     const {longitude, latitude, height} = camera.positionCartographic;
     return height < 300_000 ? {lon: CesiumMath.toDegrees(longitude), lat: CesiumMath.toDegrees(latitude)} : undefined;
@@ -171,7 +185,14 @@ setUpSearch({
 new ScreenSpaceEventHandler(scene.canvas).setInputAction((click: {position: Cartesian2}) => {
   if (players.visit(scene.pick(click.position, PHONE ? 25 : 5, PHONE ? 25 : 5)?.id)) return;
   // names can be clicked as well
-  const label = names.at(click.position.x, click.position.y);
+  const label = names.at(click.position.x, click.position.y, PHONE ? 20 : 10);
+  if (label?.warp) {
+    const {warp} = label;
+    void showWarp(warp);
+    if (camera.positionCartographic.height > 5000) void flyAbove(warp.lon, warp.lat, 150);
+    else keepVisible(card.position);
+    return;
+  }
   if (label?.area) return void selectArea({...label, size: label.size}, true);
   if (label) return void card.show({lon: label.lon, lat: label.lat, name: label.name});
   const ray = camera.getPickRay(click.position), hit = scene.pickPosition(click.position) ?? (ray && scene.globe.pick(ray, scene)) ?? camera.pickEllipsoid(click.position);
@@ -283,4 +304,4 @@ if (shared && sharedShown) {
 setInterval(refresh, REFRESH_SECONDS * 1000);
 
 // for the checks in tools/
-Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, card, outline, clouds, quality, goTo}});
+Object.assign(window, {bteEarth: {viewer, world, layers, names, borders, players, warps, card, outline, clouds, quality, goTo}});

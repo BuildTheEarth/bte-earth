@@ -3,8 +3,8 @@ import {icon, type IconName} from './icons';
 export interface Found {
   name?: string;
   detail?: string;
-  /** An area, street or spot comes from the full search, a player from the map itself. */
-  kind?: 'place' | 'claim' | 'area' | 'street' | 'spot' | 'player';
+  /** An area, street or spot comes from the full search, a player or warp from the map itself. */
+  kind?: 'place' | 'claim' | 'area' | 'street' | 'spot' | 'player' | 'warp';
   /** Such as "Region" or "Museum". */
   type?: string;
   osm?: string;
@@ -50,7 +50,7 @@ function recent(): Found[] {
   }
 }
 function remember(found: Found) {
-  if (!found.name || found.kind === 'player') return;
+  if (!found.name || found.kind === 'player' || found.kind === 'warp') return;
   try {
     localStorage.setItem(RECENT, JSON.stringify([found, ...recent().filter(r => r.name !== found.name || r.detail !== found.detail)].slice(0, MOST_RECENT)));
   } catch {
@@ -62,6 +62,8 @@ interface Options {
   choose(found: Found): void;
   /** Players online whose name fits. */
   players(text: string): Found[];
+  /** Warps whose name fits. */
+  warps(text: string): Found[];
   /** Where the visitor looks, if that is close enough to matter. */
   near(): {lon: number; lat: number} | undefined;
 }
@@ -69,10 +71,10 @@ interface Options {
 type Row = Found | 'everywhere' | 'forget';
 
 /**
- * Suggests towns, regions, claims and players from our own list while typing. Streets, addresses and everything else come from
+ * Suggests towns, regions, claims, warps and players from our own list while typing. Streets, addresses and everything else come from
  * OpenStreetMap's search, which may only be asked when the visitor wants it.
  */
-export function setUpSearch({choose, players, near}: Options) {
+export function setUpSearch({choose, players, warps, near}: Options) {
   const clear = document.querySelector<HTMLButtonElement>('#clear')!;
   const input = document.querySelector<HTMLInputElement>('#search input')!;
   const list = document.querySelector<HTMLUListElement>('#results')!, note = document.querySelector<HTMLElement>('#search-note')!;
@@ -114,7 +116,7 @@ export function setUpSearch({choose, players, near}: Options) {
     remember(row);
     choose(row);
   };
-  const looks = (r: Found): IconName => r.kind === 'claim' ? 'claims' : r.kind === 'player' ? 'players' : r.kind === 'street' ? 'roads' : r.kind === 'area' || r.type ? r.kind === 'spot' ? 'pin' : 'borders' : r.kind === 'place' ? 'town' : 'pin';
+  const looks = (r: Found): IconName => r.kind === 'claim' ? 'claims' : r.kind === 'player' ? 'players' : r.kind === 'warp' ? 'warps' : r.kind === 'street' ? 'roads' : r.kind === 'area' || r.type ? r.kind === 'spot' ? 'pin' : 'borders' : r.kind === 'place' ? 'town' : 'pin';
   const show = (rows: Row[], old = false) => {
     results = rows;
     const typed = input.value;
@@ -136,7 +138,7 @@ export function setUpSearch({choose, players, near}: Options) {
         li.append(text);
       } else {
         text.append(...old ? [r.name ?? ''] : marked(r.name ?? `${r.lat}, ${r.lon}`, typed), detail);
-        detail.textContent = r.kind === 'claim' ? ['Claim', r.detail].filter(Boolean).join(' in ') : r.kind === 'player' ? ['Online now', r.detail].filter(Boolean).join(' · ') : r.name ? r.type ? [r.type, r.detail].filter(Boolean).join(' · ') : r.detail ?? '' : 'Go to these coordinates';
+        detail.textContent = r.kind === 'claim' ? ['Claim', r.detail].filter(Boolean).join(' in ') : r.kind === 'warp' ? 'Warp' : r.kind === 'player' ? ['Online now', r.detail].filter(Boolean).join(' · ') : r.name ? r.type ? [r.type, r.detail].filter(Boolean).join(' · ') : r.detail ?? '' : 'Go to these coordinates';
         li.append(sign(old ? 'clock' : looks(r)), text);
       }
       li.onpointerdown = event => event.preventDefault(); // keeps the list open until the click
@@ -177,7 +179,7 @@ export function setUpSearch({choose, players, near}: Options) {
     }
     const found = await ask(`/api/search?q=${encodeURIComponent(text)}`);
     if (!found) return false;
-    show([...players(text).slice(0, 3), ...found.slice(0, 6), 'everywhere']);
+    show([...players(text).slice(0, 3), ...warps(text).slice(0, 3), ...found.slice(0, 6), 'everywhere']);
     return true;
   }
 

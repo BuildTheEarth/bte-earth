@@ -27,7 +27,7 @@ class BteEarthPluginTest {
     void setUp() throws Exception {
         map = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         map.createContext("/", e -> {
-            boolean status = e.getRequestURI().getPath().equals("/v1/status");
+            boolean status = List.of("/v1/status", "/v1/warps").contains(e.getRequestURI().getPath());
             String chunks = status ? " " + new String(e.getRequestBody().readAllBytes()) : e.getRequestMethod().equals("POST") ? " " + ChunkBatch.decode(e.getRequestBody()).size() : "";
             requests.add(answer + " " + e.getRequestMethod() + " " + e.getRequestURI() + chunks);
             e.sendResponseHeaders(answer, -1);
@@ -110,6 +110,44 @@ class BteEarthPluginTest {
         server.getScheduler().performTicks(100);
         assertTrue(invited.nextMessage().contains("/bteearth hide"), "version 0.5 said something else");
         assertNull(invited.nextMessage(), "told only once");
+        reporter.stop();
+    }
+
+    @Test
+    void sendsWarpsWhenTheyChange() throws Exception {
+        ServerMock server = MockBukkit.mock();
+        var plugin = MockBukkit.load(BteEarthPlugin.class);
+        var world = server.addSimpleWorld("world");
+        var lobby = server.addSimpleWorld("lobby");
+        List<WarpSource.Warp> warps = new ArrayList<>(List.of(
+                new WarpSource.Warp("Station", "/warp Station", new org.bukkit.Location(world, 1.26, 70, -3)),
+                new WarpSource.Warp("StaffRoom", "/warp StaffRoom", new org.bukkit.Location(world, 1, 70, -3)),
+                new WarpSource.Warp("Lobby", "/warp Lobby", new org.bukkit.Location(lobby, 1, 70, -3))));
+        WarpSource source = new WarpSource() {
+            @Override
+            public String id() {
+                return "test";
+            }
+
+            @Override
+            public List<Warp> warps() {
+                return warps;
+            }
+        };
+        answer = 503;
+        var reporter = new WarpReporter(plugin, List.of(source), Set.of("world"), List.of("staffroom"), new HttpUploader("http://127.0.0.1:" + map.getAddress().getPort(), "token", new RateLimiter(0)));
+        reporter.start();
+        server.getScheduler().performTicks(110);
+        String station = "POST /v1/warps [{\"name\":\"Station\",\"source\":\"test\",\"command\":\"/warp Station\",\"world\":\"world\",\"x\":1.3,\"y\":70.0,\"z\":-3.0}]";
+        assertEquals("503 " + station, requests.poll(5, TimeUnit.SECONDS));
+        answer = 204;
+        server.getScheduler().performTicks(1200);
+        assertEquals("204 " + station, requests.poll(5, TimeUnit.SECONDS), "tried again");
+        server.getScheduler().performTicks(1200);
+        assertNull(requests.poll(500, TimeUnit.MILLISECONDS), "nothing changed");
+        warps.clear();
+        server.getScheduler().performTicks(1200);
+        assertEquals("204 POST /v1/warps []", requests.poll(5, TimeUnit.SECONDS));
         reporter.stop();
     }
 

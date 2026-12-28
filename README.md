@@ -191,6 +191,14 @@ Before opening the map to the public, and now and then after that, make the grou
 (cd api && CACHE_DIR=../data/cache TILES_DIR=../data/tiles npm run prepare-ground)
 ```
 
+### Warps
+
+The plugin (0.7.0 or newer) sends the warps of EssentialsX in the listed worlds, and the web server gets them from the address next to `PLAYERS_URL`: `/v1/warps` instead of `/v1/players`. Update the upload service before the plugins.
+
+- Changes are on the map within about 7 minutes. Warps stay there while a server is offline.
+- Everyone can see them on the map, also warps that need a permission in the game. Teams can leave some out with `warps.hide` in `config.yml`, or all of them with `warps.show`.
+- To show the warps of another plugin, implement `WarpSource` (`EssentialsWarps` is an example) and list it in `WarpReporter.find`. Each warp has a name, a place, its source and the command that leads there, so the rest works without changes.
+
 ### Players
 
 Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v1/players`, for the web server or `npm run dev` to show who is online. Give the web server its own `PORT`, because both services use 8080 by default.
