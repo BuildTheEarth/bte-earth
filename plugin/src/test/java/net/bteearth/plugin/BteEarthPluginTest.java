@@ -27,10 +27,11 @@ class BteEarthPluginTest {
     void setUp() throws Exception {
         map = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         map.createContext("/", e -> {
-            boolean status = List.of("/v1/status", "/v1/warps").contains(e.getRequestURI().getPath());
-            String chunks = status ? " " + new String(e.getRequestBody().readAllBytes()) : e.getRequestMethod().equals("POST") ? " " + ChunkBatch.decode(e.getRequestBody()).size() : "";
-            requests.add(answer + " " + e.getRequestMethod() + " " + e.getRequestURI() + chunks);
-            e.sendResponseHeaders(answer, -1);
+            int status = answer; // the test may change it at any moment
+            boolean text = List.of("/v1/status", "/v1/warps").contains(e.getRequestURI().getPath());
+            String chunks = text ? " " + new String(e.getRequestBody().readAllBytes()) : e.getRequestMethod().equals("POST") ? " " + ChunkBatch.decode(e.getRequestBody()).size() : "";
+            requests.add(status + " " + e.getRequestMethod() + " " + e.getRequestURI() + chunks);
+            e.sendResponseHeaders(status, -1);
             e.close();
         });
         map.start();
