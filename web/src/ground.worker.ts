@@ -5,7 +5,7 @@ import {Mosaic, Picture, type Colour} from './far';
 import {SHADES, type Style} from './generated';
 import {levelQuads, readTile, type Mesh} from './mesh';
 import {roadImage, roadSquare} from './roadpaint';
-import {buildGround, CELLS, makeLook, smooth, type GroundTile, type Look} from './voxels';
+import {buildGround, CELLS, makeLook, noise, smooth, type GroundTile, type Look} from './voxels';
 
 export interface Setup {
   textures: string;
@@ -24,7 +24,7 @@ export type Job = {kind: 'setup'; setup: Setup}
   /** Whether a build team has sent chunks of one place. */
   | {kind: 'chunks'; lon: number; lat: number}
   /** Blocks of a square of ground; x and z are block positions. Plain ground has the shape of the land, but does not look like Minecraft. */
-  | {kind: 'ground'; x: number; z: number; level: number; plain: boolean}
+  | {kind: 'ground'; x: number; z: number; level: number; style: Style}
   /** Roads for a map tile of the globe. */
   | {kind: 'roadImage'; x: number; y: number; z: number; size: number}
   /** Roads for a square of blocks; see roadSquare. */
@@ -321,15 +321,21 @@ function waterTint(heat: number) {
   return a.reduce((rgb, v, i) => rgb << 8 | Math.round(v + (b[i] - v) * f), 0);
 }
 
-/** The main block of each landscape as seen from space, for one climate. */
+/** Every block the ground can consist of, for one climate. */
 function makePalette(heat: number) {
   const t = textures!;
   const biome = (map: number[], rain: number) => map.length ? map[Math.floor((1 - rain * heat) * 31.99) * 32 + Math.floor((1 - heat) * 31.99)] : 0x79C05A;
-  const leafTint = biome(t.foliage, 0.6);
+  const lush = block('grass_block_top', biome(t.grass, 0.6)), dry = block('grass_block_top', biome(t.grass, 0.25)), leafTint = biome(t.foliage, 0.6);
+  const leaves = heat < 0.4 ? [block('spruce_leaves', 0x619961), block('spruce_leaves', 0x619961), block('birch_leaves', 0x80A755)]
+    : heat > 0.95 ? [block('jungle_leaves', leafTint), block('jungle_leaves', leafTint), block('oak_leaves', leafTint)]
+    : [block('oak_leaves', leafTint), block('dark_oak_leaves', leafTint), block('birch_leaves', 0x80A755)];
+  const under = {dirt: block('dirt'), grass: block('grass_block_side'), trunk: block(heat < 0.4 ? 'spruce_log' : 'oak_log'), plant: makeLook(t.index['short_grass'] ?? 0, biome(t.grass, 0.6))};
   return {
-    lush: block('grass_block_top', biome(t.grass, 0.6)), dry: block('grass_block_top', biome(t.grass, 0.25)),
-    leaves: heat < 0.4 ? block('spruce_leaves', 0x619961) : block(heat > 0.95 ? 'jungle_leaves' : 'oak_leaves', leafTint),
-    moss: block('moss_block'), sand: block('sand'), stone: block('stone'), snow: block('snow'), water: block('water_still', waterTint(heat)), mangrove: block('mangrove_leaves', 0x92C648),
+    lush, dry, leaves, under,
+    moss: block('moss_block'), dirt: block('coarse_dirt'), podzol: block('podzol_top'), farmland: block('farmland_moist'), hay: block('hay_block_top'),
+    paving: block('andesite'), path: block('gravel'),
+    sand: block('sand'), redSand: block('red_sand'), stone: block('stone'), gravel: block('gravel'), snow: block('snow'), ice: block('packed_ice'),
+    water: block('water_still', waterTint(heat)), mud: block('mud'), mangrove: block('mangrove_leaves', 0x92C648),
   };
 }
 const palettes = new Map<number, ReturnType<typeof makePalette>>();
@@ -337,26 +343,48 @@ const palettes = new Map<number, ReturnType<typeof makePalette>>();
 /** Warmth from 0 (polar) to 1 (tropical), like Minecraft's biome temperature. */
 const heatAt = (lat: number, height: number) => Math.max(0, Math.min(1, (28 - 0.0075 * lat * lat - 0.0065 * Math.max(0, height) + 5) / 30));
 
-/** The block for a land cover class, as seen from space. */
-function fromSpace(cover: number, lat: number, height: number, x: number, z: number): Look {
-  const heat = heatAt(lat, height), step = Math.round(heat * 40);
+function paletteAt(heat: number) {
+  const step = Math.round(heat * 40);
   let p = palettes.get(step);
   if (!p) palettes.set(step, p = makePalette(step / 40));
+  return p;
+}
+
+/** Whether the trees of a forest leave a gap here. */
+const gap = (x: number, z: number) => smooth(x / 9, z / 9) < 0.22;
+
+/**
+ * Chooses the block for a land cover class. Everything changes in patches, because single blocks that differ look like noise from a distance.
+ * @param x, z  block position, used for patterns
+ * @param slope height difference per block
+ * @param grain how much larger than usual the patterns are; far away, small ones would only flicker
+ */
+function choose(p: ReturnType<typeof makePalette>, cover: number, heat: number, height: number, slope: number, x: number, z: number, grain = 1): Look {
+  // from space there are no patches, only the main colour of each landscape
+  const space = grain === Infinity, patch = space ? 0.6 : smooth(x / 23 / grain, z / 23 / grain);
+  if (slope > 1 && cover !== WATER && cover !== BUILT && cover !== TREES) return cover === SNOW && patch < 0.5 ? p.snow : p.stone;
   switch (cover) {
-    case TREES: return smooth(x / 9, z / 9) < 0.22 ? p.lush : p.leaves; // forests have gaps
-    case SHRUBS: case CROPS: return p.dry;
-    case GRASS: case BUILT: case WETLAND: return p.lush;
-    case BARE: return heat > 0.62 || height < 6 ? p.sand : p.stone;
-    case SNOW: return p.snow;
-    case MANGROVES: return p.mangrove;
-    case MOSS: return p.moss;
+    case TREES: return heat < 0.4 && patch < 0.4 ? p.podzol : p.lush;
+    case SHRUBS: return patch > 0.72 ? p.moss : patch < 0.2 ? p.dirt : p.dry;
+    case GRASS: return patch < 0.12 ? p.dry : p.lush;
+    case CROPS: {
+      if (space) return p.dry;
+      // fields: long rectangles with different crops
+      const f = noise(Math.floor(x / 90), Math.floor(z / 60));
+      return f < 0.2 ? p.farmland : f < 0.35 ? p.hay : f < 0.55 ? p.moss : f < 0.75 ? p.dry : p.lush;
+    }
+    // towns that nobody has built yet: plain ground, ready to be built on
+    case BUILT: return patch < 0.2 ? p.paving : patch < 0.3 ? p.path : p.lush;
+    case BARE: return heat > 0.62 ? (patch > 0.9 ? p.redSand : p.sand) : height < 6 ? p.sand : patch < 0.3 ? p.gravel : p.stone;
+    case SNOW: return patch < 0.08 ? p.ice : p.snow;
+    case WETLAND: return patch < 0.3 ? p.water : patch < 0.45 ? p.mud : p.lush;
+    case MANGROVES: return patch < 0.25 ? p.water : patch < 0.4 ? p.mud : p.mangrove;
+    case MOSS: return patch < 0.4 ? p.stone : p.moss;
     default: return p.water;
   }
 }
 
-/** What the ground looks like without generated blocks: a model of the land in one colour, and water. */
-let plainLand: Look, plainWater: Look;
-/** What generated ground looks like, by land cover. */
+/** What the ground looks like on the paper map, by land cover. */
 let shades: Record<number, Look> = {};
 
 /** Land cover where the map has none: the sea, the far north and small islands. */
@@ -380,8 +408,6 @@ async function readTextures(s: Setup) {
   textures = {...names, get average() { return average ??= averages(s); }};
   palettes.clear();
   shades = Object.fromEntries(Object.entries(COVERS).map(([cover, name]) => [cover, block('snow', SHADES[name])]));
-  plainLand = block('white_concrete', 0xF2EEE4);
-  plainWater = block('white_concrete', 0xA9CBEE);
 }
 
 /** Only pictures need these, which come last. */
@@ -430,7 +456,7 @@ async function heightAt(lon: number, lat: number): Promise<number> {
 const mercator = (lat: number) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2;
 
 /** A square of ground as blocks, with holes where the builds are. */
-async function ground(x0: number, z0: number, level: number, plain: boolean): Promise<GroundTile | null> {
+async function ground(x0: number, z0: number, level: number, style: Style): Promise<GroundTile | null> {
   const cell = 2 ** level, size = CELLS * cell, z = level > 3 ? DEEPEST - 1 : DEEPEST, scale = 2 ** z * SIZE, margin = 6 * cell;
   // positions on the map: some are exact, the ones between are filled in
   const G = 8, step = (size + 2 * margin) / G, grid = new Float64Array((G + 1) ** 2 * 3);
@@ -488,7 +514,7 @@ async function ground(x0: number, z0: number, level: number, plain: boolean): Pr
     return (calm[i] * (1 - a) + calm[i + 1] * a) * (1 - b) + (calm[i + width] * (1 - a) + calm[i + width + 1] * a) * b;
   };
   const metres = 40075017 / scale * Math.cos(grid[(G / 2 * (G + 1) + G / 2) * 3 + 2] * Math.PI / 180), pixel = Math.max(1, cell / metres);
-  const fine = level < 3 ? 2 : 0, lights = level < 3 ? 16 : 8;
+  const natural = style === 'natural', grain = Math.max(1, cell / 4), fine = level < 3 ? 2 : 0, lights = level < 3 ? 16 : 8;
   const lon = (px: number) => (px + left) / scale * 360 - 180;
 
   /** Land cover at a pixel. Far away, a single different spot takes the look of its surroundings. */
@@ -510,15 +536,25 @@ async function ground(x0: number, z0: number, level: number, plain: boolean): Pr
       raw = coverAt(px + (smooth(x / 9, y / 9) - 0.5) * fine, py + (smooth(y / 9 + 99, x / 9) - 0.5) * fine);
     const metresUp = at(px, py), e = at(px + pixel, py) - metresUp, s = at(px, py + pixel) - metresUp, reach = metres * pixel;
     const cover = known(raw, metresUp, lat), wet = cover === WATER;
-    const block = plain ? wet ? plainWater : plainLand : shades[cover];
     // hills are lit from the north-west, in steps so that faces can still be merged
     const light = wet ? 1 : Math.round(Math.max(0.7, Math.min(1.12, 1 + (e + s) / reach * 0.5)) * lights) / lights;
     out.height = surface(metresUp, cover, lon(px), lat);
-    out.top = block;
     out.light = light;
-    out.water = wet;
-    out.side = out.below = out.trunk = block;
-    out.tree = out.plant = undefined; // they would look built
+    if (!natural) {
+      out.top = out.side = out.below = out.trunk = shades[cover];
+      out.water = wet;
+      out.tree = out.plant = undefined; // they would look built
+      return true;
+    }
+    const heat = heatAt(lat, metresUp), p = paletteAt(heat), slope = wet ? 0 : Math.hypot(e, s) / reach, block = choose(p, cover, heat, metresUp, slope, x, y, grain);
+    const green = block === p.lush || block === p.dry || block === p.podzol;
+    out.top = block;
+    out.water = block === p.water;
+    out.side = green && level < 2 ? p.under.grass : block;
+    out.below = green && level < 2 ? p.under.dirt : block;
+    out.tree = cover === TREES && (level > 2 || !gap(x, y)) && slope < 1.6 ? p.leaves[Math.floor(smooth(x / 40 / grain, y / 40 / grain) * 2.99)] : undefined;
+    out.trunk = p.under.trunk;
+    out.plant = !level && green && slope < 0.8 && noise(Math.floor(x) + 7, Math.floor(y)) < 0.05 * smooth(x / 15, y / 15) ? p.under.plant : undefined;
     return true;
   });
 }
@@ -550,7 +586,13 @@ async function image(z: number, x: number, y: number, style: Style): Promise<Ima
       const px = k.left + (c + 0.5) * k.scale, py = k.top + (r + 0.5) * k.scale, height = sample(elevations, px, py);
       const cover = known(covers[Math.floor(py) * SIZE + Math.floor(px)], height, lat), wet = cover === WATER, reach = metres;
       const east = sample(elevations, px + 1, py) - height, south = sample(elevations, px, py + 1) - height;
-      const b = style === 'plain' ? wet ? plainWater : plainLand : style === 'paper' ? shades[cover] : fromSpace(cover, lat, height, wx / metres * 8, wz / metres * 8);
+      let b = shades[cover];
+      if (style === 'natural') {
+        // far away, one pixel covers many blocks: use the scale of the picture for the patterns
+        const s = Math.max(1, metres / 8), space = metres > 150, bx = Math.floor(wx / s), bz = Math.floor(wz / s), heat = heatAt(lat, height), p = paletteAt(heat);
+        const slope = wet || metres > 200 ? 0 : Math.hypot(east, south) / reach;
+        b = cover === TREES && !gap(bx, bz) ? p.leaves[space ? 0 : Math.floor(smooth(bx / 40, bz / 40) * 2.99)] : choose(p, cover, heat, height, slope, bx, bz, space ? Infinity : 1);
+      }
       // hills are lit from the north-west, stronger from far away so that mountains stand out
       const light = wet ? 1 : Math.max(0.55, Math.min(1.25, 1 + (east + south) / reach * (metres > 200 ? 3 : 0.8)));
       const color = average[b.texture];
@@ -586,7 +628,7 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
     }
     case 'ground': {
       await prepared;
-      const result = await ground(job.x, job.z, job.level, job.plain);
+      const result = await ground(job.x, job.z, job.level, job.style);
       return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []];
     }
     case 'outline': return [await outline(job.uri), []];

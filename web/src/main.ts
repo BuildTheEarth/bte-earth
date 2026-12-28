@@ -4,10 +4,10 @@ import '@fontsource-variable/rubik';
 import './style.css';
 import {above, AreaOutline, findArea, type AreaHint} from './area';
 import {BordersLayer} from './borders';
-import {CloudsLayer} from './clouds';
+import {Clouds} from './clouds';
 import {seconds, setUpControls} from './controls';
 import {setUpCredits} from './credits';
-import {GeneratedGround, PLAIN} from './generated';
+import {GeneratedTerrain} from './generated';
 import {icon, iconSvg} from './icons';
 import {LayerController, LAYERS, type Layer} from './layers';
 import {furthestNorth, keepOutOfGround, limitView} from './limits';
@@ -16,7 +16,7 @@ import {PlaceCard} from './place';
 import {OnlineList} from './online';
 import {PlayersLayer} from './players';
 import {PHONE, Quality} from './quality';
-import {MapNames, PlaceNamesLayer} from './names';
+import {MapNames} from './names';
 import {RoadsLayer} from './roads';
 import {setUpSearch} from './search';
 import {setUpExplore} from './explore';
@@ -62,17 +62,17 @@ function goTo(v: number[], duration: number) {
 
 const layers: Layer[] = LAYERS.map(d => new LayerController(viewer, d, activeLayers?.has(d.id) ?? d.defaultOn));
 const world = new MinecraftWorld(scene);
-const generated = new GeneratedGround(plain => {
-  world.showPlain(plain);
-  ground.showPlain(plain);
-}, !activeLayers?.has(PLAIN));
+const generated = new GeneratedTerrain(style => {
+  world.setStyle(style);
+  ground.setStyle(style);
+}, activeLayers?.has('terrain') ?? false);
 const names = new MapNames(viewer, world);
 const roads = new RoadsLayer(viewer, world, () => ground.soft, names, activeLayers?.has('roads') ?? true);
-const borders = new BordersLayer(viewer, activeLayers?.has('borders') ?? true);
-layers.push(roads, borders, new PlaceNamesLayer(names, activeLayers?.has('names') ?? true));
+const borders = new BordersLayer(viewer, names, !activeLayers || activeLayers.has('borders') || activeLayers.has('names')); // names were a layer of their own in older links
+layers.push(roads, borders);
 const players = new PlayersLayer(viewer, activeLayers?.has('players') ?? true);
-const clouds = new CloudsLayer(viewer, activeLayers?.has('clouds') ?? true);
-layers.push(players, generated, clouds);
+const clouds = new Clouds(viewer);
+layers.push(players, generated);
 const outline = new AreaOutline(scene);
 const card = new PlaceCard(scene, world, () => {
   if (!card.place?.area) void outline.show(undefined);
@@ -83,7 +83,7 @@ function saveView() {
   const p = camera.positionCartographic;
   const view = [CesiumMath.toDegrees(p.longitude).toFixed(6), CesiumMath.toDegrees(p.latitude).toFixed(6), p.height.toFixed(0),
     CesiumMath.toDegrees(camera.heading).toFixed(0), CesiumMath.toDegrees(camera.pitch).toFixed(0)];
-  history.replaceState(null, '', `#${view.join(',')}/${layers.flatMap(l => l === generated ? l.enabled ? [] : PLAIN : l.enabled ? l.definition.id : []).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
+  history.replaceState(null, '', `#${view.join(',')}/${layers.filter(l => l.enabled).map(l => l.definition.id).join('+')}${card.place ? `/${card.place.lat.toFixed(6)},${card.place.lon.toFixed(6)}${card.place.osm ? `,${card.place.osm}` : ''}` : ''}`);
 }
 
 limitView(viewer, planet()[2] * 1.8);
@@ -239,7 +239,7 @@ camera.moveEnd.addEventListener(() => {
   seeHeight();
   layers.forEach(l => l.update());
 });
-const ground = new Ground(viewer, !generated.enabled);
+const ground = new Ground(viewer, generated.style);
 layers.forEach(l => l.update());
 
 // --- world ---
