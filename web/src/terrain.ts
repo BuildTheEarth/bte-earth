@@ -8,7 +8,7 @@ import {SoftGlobe} from './soft';
 const SIZE = 256, SAMPLES = 65;
 /** Closer than this, the ground is made of blocks. */
 const MAX_HEIGHT_LEVEL = 13, MAX_IMAGE_LEVEL = 13;
-/** Natural colours are only seen from far away. */
+/** Below the paper map, natural colours are only seen from far away. */
 const MAX_SPACE_LEVEL = 6;
 /** The paper map takes at least this long to come or go. */
 const FADE_MS = 700;
@@ -44,15 +44,12 @@ class BlockEarthImagery {
   readonly tileWidth = SIZE;
   readonly tileHeight = SIZE;
   readonly minimumLevel = 0;
-  readonly maximumLevel: number;
   readonly errorEvent = new Event();
   readonly hasAlphaChannel = false;
   readonly credit = new Credit('Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021), CC BY 4.0');
   readonly proxy = undefined;
   readonly tileDiscardPolicy = undefined;
-  constructor(private readonly style: Style) {
-    this.maximumLevel = style === 'space' ? MAX_SPACE_LEVEL : MAX_IMAGE_LEVEL;
-  }
+  constructor(private readonly style: Style, readonly maximumLevel: number) {}
   getTileCredits() { return []; }
   pickFeatures() { return undefined; }
   requestImage(x: number, y: number, level: number): Promise<ImageBitmap> | undefined {
@@ -65,7 +62,7 @@ export class Ground {
   private shown = new Map<string, Group>();
   private textures = '';
   /** The pictures of the planet that are in use: natural colours below the paper map. */
-  private layers: {space?: ImageryLayer; paper: ImageryLayer}[] = [];
+  private layers: {natural: ImageryLayer; paper?: ImageryLayer}[] = [];
   /** How much of the paper map there is. */
   private paper = 1;
   /** Time of the last frame, and since when both pictures have been loading, if they still are. */
@@ -73,8 +70,7 @@ export class Ground {
   private waiting?: number;
   readonly soft: SoftGlobe;
 
-  /** @param plain whether to show the shape of the land only, without generated blocks */
-  constructor(private readonly viewer: Viewer, private plain: boolean) {
+  constructor(private readonly viewer: Viewer, private style: Style) {
     this.soft = new SoftGlobe(viewer.scene);
     viewer.scene.preRender.addEventListener(() => this.fade());
     // map tiles end at 85 degrees; ice covers the rest
@@ -100,24 +96,24 @@ export class Ground {
     return true;
   }
 
-  showPlain(plain: boolean) {
-    if (plain === this.plain) return;
-    this.plain = plain;
+  setStyle(style: Style) {
+    if (style === this.style) return;
+    this.style = style;
     if (this.layers.length) this.paint();
   }
 
   private paint() {
-    const old = this.layers.slice(), add = (style: Style, opacity?: () => number) => {
-      const layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery(style) as unknown as ImageryProvider);
+    const old = this.layers.slice(), add = (style: Style, maximumLevel: number, opacity?: () => number) => {
+      const layer = this.viewer.imageryLayers.addImageryProvider(new BlockEarthImagery(style, maximumLevel) as unknown as ImageryProvider);
       this.soft.add(layer, opacity);
       return layer;
     };
     if (!old.length) this.paper = paperAt(this.viewer.camera.positionCartographic.height);
-    this.layers.push(this.plain ? {paper: add('plain')} : {space: add('space'), paper: add('paper', () => this.paper)});
+    this.layers.push(this.style === 'natural' ? {natural: add('natural', MAX_IMAGE_LEVEL)} : {natural: add('natural', MAX_SPACE_LEVEL), paper: add('paper', MAX_IMAGE_LEVEL, () => this.paper)});
     this.show();
     // the old picture stays below until the new one has had time to load
     if (old.length) setTimeout(() => {
-      for (const l of old) for (const layer of [l.space, l.paper]) if (layer) this.viewer.imageryLayers.remove(layer);
+      for (const l of old) for (const layer of [l.natural, l.paper]) if (layer) this.viewer.imageryLayers.remove(layer);
       this.layers = this.layers.filter(l => !old.includes(l));
     }, 10_000);
   }
@@ -138,7 +134,7 @@ export class Ground {
    */
   private show(wanted = this.paper): boolean {
     let appeared = false;
-    for (const {space, paper} of this.layers) if (space) for (const [layer, on] of [[space, this.paper < 1 || wanted < 1], [paper, this.paper > 0 || wanted > 0]] as const) {
+    for (const {natural, paper} of this.layers) if (paper) for (const [layer, on] of [[natural, this.paper < 1 || wanted < 1], [paper, this.paper > 0 || wanted > 0]] as const) {
       if (on && !layer.show) appeared = true;
       if (layer.show !== on) layer.show = on;
     }
