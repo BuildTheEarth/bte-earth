@@ -86,7 +86,7 @@ final class BlockTypes {
     BlockTypes(BlockWorld world, FaceMerger.Looks looks) {
         this.world = world;
         this.looks = looks;
-        this.renderer = new BlockStateModelRenderer(world.resources, world.gallery, world.settings);
+        this.renderer = new BlockStateModelRenderer(world.resources, world.gallery, BlockWorld.SETTINGS);
     }
 
     Type of(BlockState state) {
@@ -104,7 +104,7 @@ final class BlockTypes {
     }
 
     private Template draw(BlockState state, Biome biome) {
-        Template t = draw(new BlockNeighborhood(new LoneBlock(state, biome), world.resources, world.settings, world.world.getDimensionType()));
+        Template t = draw(new BlockNeighborhood(new LoneBlock(state, biome), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType()));
         // BlueMap shifts plants depending on their position; undo the shift it chose for the lone block at 0, 0
         if (world.resources.getBlockProperties(state).isRandomOffset()) for (Face f : t.faces) for (int c = 0; c < 12; c += 3) {
             f.corners[c] -= plantOffset(0, 0, 123984);
