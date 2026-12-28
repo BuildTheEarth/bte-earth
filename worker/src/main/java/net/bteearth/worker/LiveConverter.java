@@ -25,6 +25,8 @@ final class LiveConverter implements AutoCloseable {
     private static final int MAX_ATTEMPTS = 8;
     /** Most full-detail tiles in one step, so that new edits never wait long for a first sync. */
     private static final int STEP = 64;
+    /** The same when there are no new edits: a cell is published less often, and its coarse tiles are made less often. */
+    private static final int CATCH_UP_STEP = 256;
 
     private final Database database;
     private final Archive archive;
@@ -39,10 +41,12 @@ final class LiveConverter implements AutoCloseable {
     private Areas areas;
     final Metrics metrics = new Metrics()
             .counter("bteearth_converted_tiles_total", "Changed full-detail tiles that were converted", false)
-            .counter("bteearth_conversion_steps_total", "Steps of the converter, of up to " + STEP + " changed tiles each", false)
+            .counter("bteearth_conversion_steps_total", "Steps of the converter, of up to " + CATCH_UP_STEP + " changed tiles each", false)
             .counter("bteearth_conversion_seconds_total", "Time that those steps took", false)
             .counter("bteearth_conversion_failures_total", "Steps that failed", false);
     private long nextCleanUp = System.nanoTime();
+    /** One connection for {@link #keepFile}, which runs for every file: opening one each time takes longer than the question. */
+    private Connection keeper;
 
     private record Change(Key key, long number) {}
 
@@ -82,11 +86,18 @@ final class LiveConverter implements AutoCloseable {
 
             // Read again now that the tile is ours: another worker may have just finished it.
             List<Change> changes = new ArrayList<>();
-            try (var s = c.prepareStatement("select x, z, change from dirty_tiles where world_id = ? and x between ? and ? and z between ? and ? and ready_at <= now() and attempts < ? "
-                    + "order by live desc, x >> 3, z >> 3 limit " + STEP)) {
+            try (var s = c.prepareStatement("select x, z, change, live, attempts from dirty_tiles where world_id = ? and x between ? and ? and z between ? and ? and ready_at <= now() and attempts < ? "
+                    + "order by live desc, attempts > 0, x >> 3, z >> 3 limit " + CATCH_UP_STEP)) {
                 Database.set(s, worldId, top.x() << TOP, (top.x() + 1 << TOP) - 1, top.z() << TOP, (top.z() + 1 << TOP) - 1, MAX_ATTEMPTS);
                 try (ResultSet r = s.executeQuery()) {
-                    while (r.next()) changes.add(new Change(new Key(0, r.getInt(1), r.getInt(2)), r.getLong(3)));
+                    int most = CATCH_UP_STEP;
+                    while (changes.size() < most && r.next()) {
+                        boolean live = r.getBoolean(4), failed = r.getInt(5) > 0;
+                        if (failed && !changes.isEmpty()) break;
+                        if (failed) most = 1; // on its own, so that one bad tile does not hold back the ones around it
+                        else if (live && changes.isEmpty()) most = STEP;
+                        changes.add(new Change(new Key(0, r.getInt(1), r.getInt(2)), r.getLong(3)));
+                    }
                 }
             }
             if (changes.isEmpty()) return true;
@@ -123,19 +134,27 @@ final class LiveConverter implements AutoCloseable {
 
         TileMesher.Hidden hidden = hidden(c, info);
 
-        Map<Key, Made> made = new ConcurrentHashMap<>();
+        Map<Key, Tile> made = new ConcurrentHashMap<>();
         Set<Key> touched = new TreeSet<>(Comparator.comparingInt(Key::level).thenComparingInt(Key::x).thenComparingInt(Key::z));
-        ThreadLocal<TileMesher> meshers = ThreadLocal.withInitial(() -> new TileMesher(source, hidden));
+        // not a ThreadLocal: the threads would keep the large buffers of finished steps
+        Queue<TileMesher> meshers = new ConcurrentLinkedQueue<>();
         Collection<Key> keys = changes.stream().map(Change::key).toList();
         for (int level = 0; level <= TOP; level++) {
             touched.addAll(keys);
             run(keys, k -> {
-                Made m = k.level() == 0 ? files.detailed(meshers.get(), k, offset) : coarse(info.id(), k, offset);
-                if (m != null) made.put(k, m);
+                Made m;
+                if (k.level() == 0) {
+                    TileMesher mesher = meshers.poll();
+                    if (mesher == null) mesher = new TileMesher(source, hidden);
+                    m = files.detailed(mesher, k, offset);
+                    meshers.add(mesher);
+                } else m = coarse(info.id(), k, offset);
+                if (m != null && m.tile() != null) made.put(k, m.tile());
                 Path file = gridFile(info.id(), k);
                 if (m == null) Files.deleteIfExists(file);
                 else m.half().save(file);
             });
+            meshers.clear();
             keys = keys.stream().map(Key::parent).distinct().toList();
         }
 
@@ -147,7 +166,7 @@ final class LiveConverter implements AutoCloseable {
                     if (r.next()) uri = r.getString(1);
                 }
             }
-            Tile t = made.containsKey(k) ? made.get(k).tile() : null;
+            Tile t = made.get(k);
             if (uri != null && (t == null || !t.uri().equals(uri))) discard(c, uri);
             if (t == null) {
                 try (var s = c.prepareStatement("delete from tiles where world_id = ? and level = ? and x = ? and z = ?")) {
@@ -417,12 +436,38 @@ final class LiveConverter implements AutoCloseable {
     }
 
     /** A replaced tile can come back, for example when a change is undone. */
-    private void keepFile(String uri) throws IOException {
-        try (Connection c = database.transaction(); var s = c.prepareStatement("delete from garbage where uri = ?")) {
-            Database.set(s, uri);
-            if (s.executeUpdate() > 0) c.commit();
+    private synchronized void keepFile(String uri) throws IOException {
+        try {
+            try {
+                keepFile(keeper(), uri);
+            } catch (SQLException e) {
+                closeKeeper(); // it may have been closed since the last time, for example when the database restarted
+                keepFile(keeper(), uri);
+            }
         } catch (SQLException e) {
+            closeKeeper();
             throw new IOException(e);
+        }
+    }
+
+    private static void keepFile(Connection c, String uri) throws SQLException {
+        try (var s = c.prepareStatement("delete from garbage where uri = ?")) {
+            Database.set(s, uri);
+            s.executeUpdate();
+        }
+        c.commit();
+    }
+
+    private Connection keeper() throws SQLException {
+        if (keeper == null) keeper = database.transaction();
+        return keeper;
+    }
+
+    private synchronized void closeKeeper() {
+        try (Connection c = keeper) {
+            keeper = null;
+        } catch (SQLException e) {
+            // it was broken already
         }
     }
 
@@ -453,5 +498,6 @@ final class LiveConverter implements AutoCloseable {
     @Override
     public void close() {
         pool.shutdownNow();
+        closeKeeper();
     }
 }
