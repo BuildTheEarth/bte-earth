@@ -24,7 +24,7 @@ final class BlockWorld {
     /** Whether an unreadable chunk is an error rather than a hole. */
     final boolean strict;
 
-    final RenderSettings settings = new RenderSettings() {
+    static final RenderSettings SETTINGS = new RenderSettings() {
         // Hidden spaces are removed by TileMesher, which does not need stored light data.
         @Override public int getRemoveCavesBelowY() { return Integer.MIN_VALUE; }
         @Override public int getCaveDetectionOceanFloor() { return 0; }
