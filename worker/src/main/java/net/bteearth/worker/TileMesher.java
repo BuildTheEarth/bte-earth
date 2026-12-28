@@ -9,6 +9,7 @@ import de.bluecolored.bluemap.core.world.block.BlockNeighborhood;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 
 /** Turns a square of blocks into a full-detail mesh plus the colour grid for the next level. Not thread-safe. */
 final class TileMesher {
@@ -18,6 +19,15 @@ final class TileMesher {
     private static final int WIDTH = SIZE + 2 * MARGIN;
 
     record Result(MeshBuffer mesh, int baseY, CellGrid halfGrid) {}
+
+    /**
+     * Megabytes that all threads together may use for drawing tiles; the rest is for everything else.
+     * A tile with something near the top of the world needs five times as much as others, too much for every core at once.
+     */
+    private static final int ROOM = (int) Math.max(1, Runtime.getRuntime().maxMemory() * 6 / 10 >> 20);
+    private static final Semaphore room = new Semaphore(ROOM, true);
+    /** Taller tiles do not leave their buffers for the next one. */
+    private static final int USUAL_HEIGHT = 512;
 
     private final BlockWorld world;
     private final FaceMerger.Looks looks = new FaceMerger.Looks();
@@ -58,6 +68,27 @@ final class TileMesher {
         recent.clear();
         lastState = null;
         if (!loadChunks()) return null;
+        int needed = Math.min(ROOM, megabytes(height));
+        room.acquireUninterruptibly(needed);
+        try {
+            return draw();
+        } finally {
+            if (height > USUAL_HEIGHT) {
+                blocks = null;
+                open = null;
+            }
+            room.release(needed);
+        }
+    }
+
+    /** The blocks, the cells and one grid of faces for each side of each layer. */
+    static int megabytes(int height) {
+        long bytes = height * (WIDTH * WIDTH * 5L + SIZE * SIZE * 8L + 4 * SIZE * SIZE * 4L);
+        return (int) (bytes >> 20) + 1;
+    }
+
+    private Result draw() {
+        clearBuffers();
         findOpenSpace();
 
         merger.start(SIZE, height, looks);
@@ -183,6 +214,10 @@ final class TileMesher {
         if (!any) return false;
         baseY = Math.floorDiv(min, 16) * 16;
         height = Math.floorDiv(max - baseY, 16) * 16 + 32; // always leaves open air on top
+        return true;
+    }
+
+    private void clearBuffers() {
         int volume = WIDTH * WIDTH * height;
         if (blocks == null || blocks.length < volume) {
             blocks = new int[volume];
@@ -191,7 +226,6 @@ final class TileMesher {
             Arrays.fill(blocks, 0, volume, 0);
             Arrays.fill(open, 0, volume, false);
         }
-        return true;
     }
 
     private static int topBlock(Chunk c) {
