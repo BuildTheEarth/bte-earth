@@ -1,10 +1,12 @@
 repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://repo.essentialsx.net/releases/") { content { includeGroup("net.essentialsx") } }
 }
 
 dependencies {
     implementation(project(":sync"))
     compileOnly("io.papermc.paper:paper-api:1.21.8-R0.1-SNAPSHOT")
+    compileOnly("net.essentialsx:EssentialsX:2.21.2") { isTransitive = false }
     testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
 }

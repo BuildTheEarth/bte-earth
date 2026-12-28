@@ -1,8 +1,9 @@
 name: BteEarth
-version: "0.6.0"
+version: "0.7.0"
 main: net.bteearth.plugin.BteEarthPlugin
 api-version: "1.21"
 folia-supported: true
+softdepend: [Essentials]
 description: Sends this server's builds to the BTE Earth map.
 commands:
   bteearth:

@@ -141,7 +141,7 @@ export interface Folders {
   cache: string;
   /** Most bytes that may be kept of what visitors looked at; optional. */
   cacheLimit?: number;
-  /** Address of the upload service's player list, such as http://127.0.0.1:8080/v1/players; optional. */
+  /** Address of the upload service's player list, such as http://127.0.0.1:8080/v1/players; optional. The list of warps is next to it. */
   players?: string;
   /** Team areas made by tools/build-areas.mjs; optional. */
   areas?: string;
@@ -274,6 +274,25 @@ export function createApp(folders: Folders) {
       await asking;
     }
     return players;
+  }
+
+  let warps = {time: 0, text: '{"warps":[]}', packed: undefined as Promise<Buffer> | undefined}, askingWarps: Promise<void> | undefined;
+
+  /** The warps of all servers. They seldom change, so the last known ones are fine while the upload service is away. */
+  async function allWarps() {
+    if (folders.players && Date.now() - warps.time > 60_000) {
+      askingWarps ??= download(new URL('warps', folders.players).href).then(data => {
+        const text = Buffer.from(data).toString();
+        if (!Array.isArray(JSON.parse(text).warps)) throw new Error('This is not a list of warps');
+        warps = {time: Date.now(), text, packed: undefined};
+      }).catch(error => {
+        if (!warps.time) throw error;
+        console.error(error);
+        warps.time = Date.now() - 50_000; // again in 10 seconds
+      }).finally(() => askingWarps = undefined);
+      await askingWarps;
+    }
+    return warps;
   }
 
   async function downloadSkin(hash: string): Promise<Uint8Array> {
@@ -411,10 +430,10 @@ export function createApp(folders: Folders) {
       await sendJson(req, res, answer, 'public, max-age=3600');
       return true;
     }
-    if (p === '/api/players') {
-      const now = await online(), small = accepts(req) && now.text.length > 1000;
+    if (p === '/api/players' || p === '/api/warps') {
+      const now = p === '/api/players' ? await online() : await allWarps(), small = accepts(req) && now.text.length > 1000;
       const data = small ? await (now.packed ??= pack(now.text, {level: 5})) : now.text; // the same for everyone
-      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1', Vary: 'Accept-Encoding', ...small && {'Content-Encoding': 'gzip'}});
+      res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${p === '/api/players' ? 1 : 60}`, Vary: 'Accept-Encoding', ...small && {'Content-Encoding': 'gzip'}});
       res.end(data);
       return true;
     }
