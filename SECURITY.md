@@ -1,6 +1,6 @@
 # Security
 
-Please don't report security problems in public issues. Use GitHub's private reporting: the **Report a vulnerability** button in the repository's **Security** tab. If you can't see it, contact the BuildTheEarth staff on [Discord](https://go.buildtheearth.net/dc).
+Please don't report security problems in public issues. Use GitHub's private reporting: the **Report a vulnerability** button in the repository's **Security** tab. If you can't see it, contact the BuildTheEarth staff on [Discord](https://discord.gg/ck8ykqgyu5).
 
 Only the latest release gets fixes.
 
