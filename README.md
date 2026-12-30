@@ -4,23 +4,23 @@ A 3D globe showing everything built by BuildTheEarth teams. Minecraft servers se
 
 | Folder | What it does |
 | --- | --- |
-| `projection/` | BTE coordinates to real-world coordinates and back |
-| `sync/` | Finds, strips and uploads changed chunks; shared by the plugin and the services |
-| `plugin/` | The Paper plugin that teams install |
-| `store/` | PostgreSQL job queue and the chunk archive |
-| `ingest/` | Receives chunks from the plugins |
-| `worker/` | Converts chunks into 3D Tiles with four levels of detail |
-| `api/` | Web server for the page, the tiles, the planet's ground data and the layers |
-| `web/` | The globe (CesiumJS), with toggleable layers; draws the planet between the builds as blocks |
-| `testworld/` | Generates a Minecraft world and resource pack to test with |
-| `tools/` | Downloads test data, Minecraft's textures and team borders, checks tiles, takes screenshots |
+| `apps/web/` | The globe (CesiumJS), with toggleable layers; draws the planet between the builds as blocks |
+| `apps/api/` | Web server for the page, the tiles, the planet's ground data and the layers |
+| `apps/plugin/` | The Paper plugin that teams install |
+| `apps/ingest/` | Receives chunks from the plugins |
+| `apps/worker/` | Converts chunks into 3D tiles |
+| `packages/projection/` | BTE coordinates to real-world coordinates and back |
+| `packages/sync/` | Finds, strips and uploads changed chunks; shared by the plugin and the services |
+| `packages/store/` | PostgreSQL job queue and the chunk archive |
+| `tools/setup/` | Downloads Minecraft's textures and team borders for a new installation |
+| `tools/dev/`, `tools/checks/`, `tools/testworld/` | Everything for development: one-command start, checks, a generated Minecraft world |
 
 ## Try it on your own computer
 
 Needs [Java 25](https://adoptium.net), [Node](https://nodejs.org) 22.18 or newer, 8 GB of memory and a few GB of disk space. The first start downloads the official Minecraft client for its textures; read the [EULA](https://www.minecraft.net/eula) first.
 
 ```bash
-node tools/try.mjs --accept-eula
+node tools/dev/try.mjs --accept-eula
 ```
 
 The first start takes about 10 minutes, later ones a few seconds. It ends with a link to a generated piece of Brussels. Ctrl+C stops it.
@@ -31,7 +31,7 @@ To see your own building appear on the map, start a database with [Docker](https
 docker run -d --name bte-earth-db -e POSTGRES_USER=bte -e POSTGRES_PASSWORD=bte -p 127.0.0.1:5433:5432 postgres:16
 ```
 ```bash
-node tools/try.mjs --accept-eula --live
+node tools/dev/try.mjs --accept-eula --live
 ```
 
 It prints what to put in the config of a Paper server (1.21.8 or newer) on the same computer. An ordinary new world works. `DATABASE_URL` uses another database. Everything it makes is in `data/try`; to start over, delete that folder and the database together.
@@ -41,32 +41,32 @@ It prints what to put in the config of a Paper server (1.21.8 or newer) on the s
 Needs Java 25 (set `JAVA_HOME` to it) and Node 22.18 or newer.
 
 ```bash
-(cd tools && npm install && node fetch-fixtures.mjs 20261223)
+npm install && node tools/dev/fetch-fixtures.mjs 20261223
 ```
 ```bash
-./gradlew :testworld:installDist :worker:installDist && testworld/build/install/testworld/bin/testworld data/fixtures data/testworld
+./gradlew :testworld:installDist :worker:installDist && tools/testworld/build/install/testworld/bin/testworld data/fixtures data/testworld
 ```
 The look of the blocks comes from the official Minecraft client. This downloads it from Mojang into the ignored `data/` folder; it must never be added to the repository. Read the [EULA](https://www.minecraft.net/eula) first.
 
 ```bash
-node tools/fetch-minecraft.mjs --accept-eula
+node tools/setup/fetch-minecraft.mjs --accept-eula
 ```
 ```bash
-worker/build/install/worker/bin/worker data/testworld/world data/tiles data/minecraft/client-26.3.jar
+apps/worker/build/install/worker/bin/worker data/testworld/world data/tiles data/minecraft/client-26.3.jar
 ```
 
 Prepare the zoomed-out view of the planet once. This reads a small part of about 2,650 files and takes a few minutes:
 
 ```bash
-(cd api && npm install && npm run overview)
+npm run overview --workspace apps/api
 ```
 Prepare the list of towns for search. Run it again now and then for newer data:
 
 ```bash
-(cd api && npm run places)
+npm run places --workspace apps/api
 ```
 ```bash
-(cd web && npm install && npm run dev)
+npm run dev
 ```
 
 The date passed to `fetch-fixtures.mjs` is a Protomaps daily build; old builds are removed, so use a recent one.
@@ -83,7 +83,7 @@ While the images are private, sign in first with a [classic personal access toke
 docker login ghcr.io -u YOUR_GITHUB_NAME
 ```
 
-Put [compose.yaml](compose.yaml) in a folder on the server, with a file `.env` next to it. Read the [EULA](https://www.minecraft.net/eula) before you accept it there:
+Put [compose.yaml](deploy/compose.yaml) in a folder on the server, with a file `.env` next to it. Read the [EULA](https://www.minecraft.net/eula) before you accept it there:
 
 ```
 DB_PASSWORD=a long random password of letters and digits
@@ -121,7 +121,7 @@ The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xm
 | 0.**1**.0 | A new feature | `RELEASE` in the workflow |
 | 0.1.**0** | Everything else | by itself, with every push to `main` |
 
-`RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a [release](https://github.com/kyanvde/bte-earth/releases) in this repository, with the plugin `BteEarth.jar` that belongs to it. The plugin also has a version of its own, in `plugin/src/main/resources/plugin.yml`: raise it by hand whenever `plugin` or `sync` changes, because that is the one that servers show.
+`RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a [release](https://github.com/kyanvde/bte-earth/releases) in this repository, with the plugin `BteEarth.jar` that belongs to it. The plugin also has a version of its own, in `apps/plugin/src/main/resources/plugin.yml`: raise it by hand whenever `plugin` or `sync` changes, because that is the one that servers show.
 
 ## Run the live system
 
@@ -140,10 +140,10 @@ Needs PostgreSQL 16. The upload service and the worker share a database, and bot
 ./gradlew :ingest:installDist :worker:installDist :plugin:jar
 ```
 ```bash
-ingest/build/install/ingest/bin/ingest
+apps/ingest/build/install/ingest/bin/ingest
 ```
 ```bash
-worker/build/install/worker/bin/worker serve RESOURCE_PACK...
+apps/worker/build/install/worker/bin/worker serve RESOURCE_PACK...
 ```
 
 ### Team areas
@@ -151,36 +151,36 @@ worker/build/install/worker/bin/worker serve RESOURCE_PACK...
 Where worlds overlap, each chunk comes from the team that owns the land. If that team has no chunk there, the next team's is shown.
 
 ```bash
-node tools/build-areas.mjs
+node tools/setup/build-areas.mjs
 ```
 ```bash
-ingest/build/install/ingest/bin/ingest set-areas data/areas.geojson
+apps/ingest/build/install/ingest/bin/ingest set-areas data/areas.geojson
 ```
 ```bash
-ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
+apps/ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
 ```
 
-`TEAM_ID` is the team's `id` in the BTE API. Areas follow the country codes in that API, with borders from OpenStreetMap. Where areas overlap the smallest wins, so a city beats its state and a state beats its country. `tools/area-overrides.json` holds exceptions, including areas drawn by hand, which beat everything. After either command only the overlapping places are converted again.
+`TEAM_ID` is the team's `id` in the BTE API. Areas follow the country codes in that API, with borders from OpenStreetMap. Where areas overlap the smallest wins, so a city beats its state and a state beats its country. `tools/setup/area-overrides.json` holds exceptions, including areas drawn by hand, which beat everything. After either command only the overlapping places are converted again.
 
 ### Other commands
 
 `ingest add-server NAME` prints a token for a team server, `ingest revoke-server NAME` blocks it, and `ingest convert-again` rebuilds every tile, for example after `WORK_DIR` was lost or the renderer changed.
 
-Teams put `BteEarth.jar`, from the latest release or built with `./gradlew :plugin:jar` in `plugin/build/libs`, in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent. Of a player head, only the name of its picture on Mojang's server is sent, not whose head it is.
+Teams put `BteEarth.jar`, from the latest release or built with `./gradlew :plugin:jar` in `apps/plugin/build/libs`, in their plugins folder, fill in `plugins/BteEarth/config.yml` and run `/bteearth reload`. `/bteearth` shows the status. The plugin only reads saved region files, and removes container contents, signs, command blocks and entities before anything is sent. Of a player head, only the name of its picture on Mojang's server is sent, not whose head it is.
 
 Without a Minecraft server, this stands in for one:
 
 ```bash
-testworld/build/install/testworld/bin/testworld sync data/testworld/world data/live/state http://127.0.0.1:8080 TOKEN
+tools/testworld/build/install/testworld/bin/testworld sync data/testworld/world data/live/state http://127.0.0.1:8080 TOKEN
 ```
 
 ### Serve the map
 
 ```bash
-(cd web && npm run build)
+npm run build
 ```
 ```bash
-TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=web/dist node api/src/server.ts
+TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=apps/web/dist node apps/api/src/server.ts
 ```
 
 It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`. It runs two processes of about 650 MB each; `PROCESSES` changes that. Put nginx in front with [deploy/nginx.conf](deploy/nginx.conf): it adds HTTPS and sends the builds straight from disk. `CACHE_DIR` must contain the overview made above and grows as visitors look around. Once a day, what was used least recently is deleted if that part is over `CACHE_GB` (50 unless set).
@@ -188,7 +188,7 @@ It listens on `127.0.0.1:8080`; change that with `HOST` and `PORT`. It runs two 
 Before opening the map to the public, and now and then after that, make the ground around all builds and claims ahead of time. Otherwise the first visitor to a region waits for downloads. This takes roughly half an hour and 1 GB, and can be stopped and started again:
 
 ```bash
-(cd api && CACHE_DIR=../data/cache TILES_DIR=../data/tiles npm run prepare-ground)
+CACHE_DIR=$PWD/data/cache TILES_DIR=$PWD/data/tiles npm run prepare-ground --workspace apps/api
 ```
 
 ### Warps
@@ -226,7 +226,7 @@ Set `PLAYERS_URL` to the upload service's list, such as `http://127.0.0.1:8080/v
 The monitor looks at everything once a minute, tells a Discord channel when something breaks and when it works again, and serves a status page for staff. Run it beside the other services, and better on another machine that can reach the database.
 
 ```bash
-STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/webhooks/... ingest/build/install/ingest/bin/ingest monitor
+STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/webhooks/... apps/ingest/build/install/ingest/bin/ingest monitor
 ```
 
 | Variable | Meaning |
@@ -263,10 +263,10 @@ Every number explains itself in a `# HELP` line. Both Java services also show th
 ./gradlew test
 ```
 ```bash
-(cd api && npm test)
+npm test
 ```
 ```bash
-(cd tools && node check-tiles.mjs && node check-position.mjs)
+node tools/checks/check-tiles.mjs && node tools/checks/check-position.mjs
 ```
 
 The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an empty throwaway database, because they delete the tables in it.
@@ -278,16 +278,16 @@ The pipeline and monitor tests only run when `TEST_DATABASE_URL` points at an em
 Only run these against servers you own.
 
 ```bash
-node tools/load-visitors.mjs http://127.0.0.1:8080 400 30
+node tools/checks/load-visitors.mjs http://127.0.0.1:8080 400 30
 ```
 ```bash
-node tools/check-scale.mjs http://127.0.0.1:8080
+node tools/checks/check-scale.mjs http://127.0.0.1:8080
 ```
 ```bash
-node tools/check-loading.mjs http://127.0.0.1:8080 50 40
+node tools/checks/check-loading.mjs http://127.0.0.1:8080 50 40
 ```
 ```bash
-testworld/build/install/testworld/bin/testworld load data/testworld/world http://127.0.0.1:8080 30 FILE_WITH_ONE_TOKEN_PER_LINE
+tools/testworld/build/install/testworld/bin/testworld load data/testworld/world http://127.0.0.1:8080 30 FILE_WITH_ONE_TOKEN_PER_LINE
 ```
 
 `load-visitors` acts like many people using the map and reports how long they wait. `check-scale` reports what one browser downloads and how much memory it needs. `check-loading` measures how long the map takes to get sharp on a line of 50 Mbit/s with 40 ms delay. `testworld load` acts like many servers doing their first sync while people build; it fills the map with copies, so use an empty database.

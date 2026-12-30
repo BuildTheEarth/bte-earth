@@ -84,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: plugin
-          path: plugin/build/libs/BteEarth.jar
+          path: apps/plugin/build/libs/BteEarth.jar
           if-no-files-found: error
 
   # Only when the images and the plugin exist. If one failed, the next push uses the number again.
