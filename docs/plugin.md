@@ -6,7 +6,7 @@
 
 You need a Paper or Folia server on Minecraft 1.21 or newer, and a token from the BTE staff.
 
-1. Put `BteEarth.jar` from the [latest release](../../../releases/latest) in the `plugins` folder and restart the server.
+1. Put `BteEarth.jar` from the [latest release](../../../releases/latest/download/BteEarth.jar) in the `plugins` folder and restart the server.
 2. Fill in the address, your token and your worlds in `plugins/BteEarth/config.yml`:
 
    ```yaml

@@ -1,13 +1,18 @@
-# Publishes one version of everything: the three images and the plugin. See "Releases" in CONTRIBUTING.md.
+# Publishes a new version of one part. See "Releases" in CONTRIBUTING.md.
 name: Release
 
-run-name: Release ${{ inputs.version }}
+run-name: Release ${{ inputs.part }} ${{ inputs.version }}
 
 on:
   workflow_dispatch:
     inputs:
+      part:
+        description: What to release
+        required: true
+        type: choice
+        options: [frontend, receiver, converter, plugin]
       version:
-        description: The new version, such as 1.2.3
+        description: The new version, such as 1.2.3 or 1.2.3-rc.1
         required: true
         type: string
 
@@ -15,7 +20,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ inputs.part }}
+
+env:
+  PART: ${{ inputs.part }}
+  VERSION: ${{ inputs.version }}
+  IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.part }}
 
 jobs:
   check:
@@ -26,17 +36,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not a version such as 1.2.3"; exit 1; }
-          last=$(git tag --list 'v*' --sort=-version:refname | head -1)
-          newest=$(printf '%s\n' "${last#v}" "$VERSION" | sort -V | tail -1)
-          [[ "$newest" == "$VERSION" && "$last" != "v$VERSION" ]] || { echo "::error::$VERSION is not newer than $last"; exit 1; }
+      # until 0.3.19 all images had one version, and the plugin had its own, up to 0.7.0
+      - run: |
+          { [[ "$PART" == plugin ]] && echo 0.7.0 || echo 0.3.19; git tag --list "$PART-*" | sed "s/^$PART-//"; } |
+            .github/check-version.sh "$VERSION"
 
   plugin:
     name: Plugin
     needs: check
+    if: inputs.part == 'plugin'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,25 +55,21 @@ jobs:
           java-version: 25
           cache: gradle
       - run: ./gradlew :sync:test :plugin:test :plugin:jar -Pversion="$VERSION"
-        env:
-          VERSION: ${{ inputs.version }}
       - uses: actions/upload-artifact@v7
         with:
           name: BteEarth
           path: apps/plugin/build/libs/BteEarth.jar
           if-no-files-found: error
 
-  images:
-    name: Image ${{ matrix.service }}
+  image:
+    name: Image
     needs: check
+    if: inputs.part != 'plugin'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-    strategy:
-      matrix:
-        service: [frontend, receiver, converter]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -74,37 +78,51 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # 1.2.3 also becomes 1.2, 1 and latest; 0.4.1 also 0.4 and latest; 1.2.3-rc.1 only gets its own name
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}/${{ matrix.service }}
+          images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ inputs.version }},priority=1000
-            type=raw,value=latest
+            type=semver,pattern={{version}},value=${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
+            type=semver,pattern={{major}},value=${{ inputs.version }},enable=${{ !startsWith(inputs.version, '0.') }}
       - uses: docker/build-push-action@v7
         with:
           context: .
-          target: ${{ matrix.service }}
+          target: ${{ inputs.part }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          cache-from: type=gha,scope=${{ inputs.part }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.part }}
 
-  # Only when the images and the plugin exist. If one failed, the same version can be tried again.
+  # Only when it was built. If that failed, the same version can be tried again.
   publish:
     name: Publish
-    needs: [plugin, images]
+    needs: [check, plugin, image]
+    if: ${{ !failure() && !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - if: inputs.part == 'plugin'
+        uses: actions/download-artifact@v8
         with:
           name: BteEarth
-      - run: gh release create "v$VERSION" BteEarth.jar --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
-        env:
-          GH_REPO: ${{ github.repository }}
+          path: files
+      - env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+        run: |
+          .github/release-notes.sh "$PART" "$VERSION" "$IMAGE" > notes.md
+          files=()
+          [[ "$PART" == plugin ]] && files=(files/BteEarth.jar)
+          # the plugin is always the "latest" release, so that teams have one link to download it
+          kind=--latest=false
+          [[ "$PART" == plugin ]] && kind=--latest
+          [[ "$VERSION" == *-* ]] && kind=--prerelease
+          gh release create "$PART-$VERSION" "${files[@]}" --target "$GITHUB_SHA" --title "${PART^} $VERSION" --notes-file notes.md "$kind"

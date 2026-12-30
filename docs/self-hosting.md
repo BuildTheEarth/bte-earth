@@ -53,7 +53,7 @@ Then send the team the token, the address of the upload service and the [plugin 
 
 ## Update
 
-Look at [upgrading](upgrading.md) first. Then set the new `VERSION` in `.env` and run:
+Look at [upgrading](upgrading.md) first. Then set the new versions in `.env` and run:
 
 ```bash
 docker compose pull
@@ -63,7 +63,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Update the services before the plugins.
+Every service has its own version, listed under [releases](../../../releases). `0.4` follows all fixes to version 0.4, which never need work by hand. A new middle number can.
+
+Update the receiver before the plugins.
 
 ## Backups
 
