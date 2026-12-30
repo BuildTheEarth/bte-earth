@@ -69,13 +69,15 @@ public final class RegionFile implements Closeable {
         int length = start.getInt() - 1, compression = start.get() & 255;
         byte[] packed;
         if ((compression & 128) != 0) {
-            packed = Files.readAllBytes(path.resolveSibling("c." + (position.x * 32 + (chunk & 31)) + "." + (position.z * 32 + (chunk >> 5)) + ".mcc"));
+            packed = Files.readAllBytes(path.resolveSibling(
+                    "c." + (position.x * 32 + (chunk & 31)) + "." + (position.z * 32 + (chunk >> 5)) + ".mcc"));
         } else {
             if (length < 0 || length + 5 > (location & 255) * SECTOR) throw new IOException("Damaged chunk entry");
             packed = read(offset + 5, length).array();
         }
         byte[] data = unpack(packed, compression & 127);
-        if (read(chunk * 4L, 4).getInt() != location || read(SECTOR + chunk * 4L, 4).getInt() != timestamp(chunk))
+        if (read(chunk * 4L, 4).getInt() != location
+                || read(SECTOR + chunk * 4L, 4).getInt() != timestamp(chunk))
             throw new IOException("Chunk was saved while reading it");
         return data;
     }
@@ -119,8 +121,10 @@ public final class RegionFile implements Closeable {
             body.write(new byte[sectors * SECTOR - length]);
         }
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        try (FileChannel out = FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            for (ByteBuffer b : new ByteBuffer[]{header, ByteBuffer.wrap(body.toByteArray())}) while (b.hasRemaining()) out.write(b);
+        try (FileChannel out = FileChannel.open(
+                temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            for (ByteBuffer b : new ByteBuffer[] {header, ByteBuffer.wrap(body.toByteArray())})
+                while (b.hasRemaining()) out.write(b);
             out.force(true);
         }
         Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

@@ -21,9 +21,11 @@ final class TestWorld {
         c.put("Status", "minecraft:full");
         c.put("LastUpdate", 123L);
         c.put("block_entities", List.of(chest));
-        c.put("sections", List.of(
-                section(0, List.of(Map.of("Name", "minecraft:stone"), Map.of("Name", block)), data),
-                section(1, List.of(Map.of("Name", "minecraft:air")), null)));
+        c.put(
+                "sections",
+                List.of(
+                        section(0, List.of(Map.of("Name", "minecraft:stone"), Map.of("Name", block)), data),
+                        section(1, List.of(Map.of("Name", "minecraft:air")), null)));
         return c;
     }
 

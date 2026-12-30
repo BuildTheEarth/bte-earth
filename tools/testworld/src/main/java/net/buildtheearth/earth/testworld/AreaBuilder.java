@@ -3,8 +3,6 @@ package net.buildtheearth.earth.testworld;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import net.buildtheearth.earth.projection.BteProjection;
-
 import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
@@ -12,14 +10,32 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
+import net.buildtheearth.earth.projection.BteProjection;
 
 /** Builds one test area from map features, roughly in the style of a BTE build. */
 final class AreaBuilder {
     private static final int MIN_Y = -64, HEIGHT = 512, PAD = 16;
-    private static final String[] WALLS = {"bricks", "white_terracotta", "smooth_sandstone", "white_concrete", "stone_bricks", "yellow_terracotta", "quartz_block", "light_gray_concrete"};
+    private static final String[] WALLS = {
+        "bricks",
+        "white_terracotta",
+        "smooth_sandstone",
+        "white_concrete",
+        "stone_bricks",
+        "yellow_terracotta",
+        "quartz_block",
+        "light_gray_concrete"
+    };
     private static final String[] ROOFS = {"deepslate_tiles", "red_terracotta", "brown_terracotta", "deepslate_tiles"};
-    private static final int GRASS = 0, PAVED = 1, WOOD = 2, PARK = 3, SAND = 4, WATER = 5, PATH = 6, SIDEWALK = 7, ROAD = 8, RAIL = 9;
-
+    private static final int GRASS = 0,
+            PAVED = 1,
+            WOOD = 2,
+            PARK = 3,
+            SAND = 4,
+            WATER = 5,
+            PATH = 6,
+            SIDEWALK = 7,
+            ROAD = 8,
+            RAIL = 9;
     private final int minX, minZ, size, padded;
     private final Elevation elevation;
     private final Map<Long, RegionWriter> regions = new HashMap<>();
@@ -55,10 +71,11 @@ final class AreaBuilder {
 
     private void computeGround() {
         ground = new int[padded * padded];
-        for (int z = -PAD; z < size + PAD; z++) for (int x = -PAD; x < size + PAD; x++) {
-            double[] g = BteProjection.toGeo(minX + x + 0.5, minZ + z + 0.5);
-            ground[index(x, z)] = (int) Math.floor(elevation.at(g[0], g[1]));
-        }
+        for (int z = -PAD; z < size + PAD; z++)
+            for (int x = -PAD; x < size + PAD; x++) {
+                double[] g = BteProjection.toGeo(minX + x + 0.5, minZ + z + 0.5);
+                ground[index(x, z)] = (int) Math.floor(elevation.at(g[0], g[1]));
+            }
     }
 
     private interface Painter {
@@ -83,7 +100,14 @@ final class AreaBuilder {
                 int s = switch (kind) {
                     case "wood", "forest", "nature_reserve" -> WOOD;
                     case "park", "garden", "cemetery", "golf_course", "zoo" -> PARK;
-                    case "grass", "meadow", "farmland", "pitch", "playground", "recreation_ground", "scrub", "grassland" -> GRASS;
+                    case "grass",
+                            "meadow",
+                            "farmland",
+                            "pitch",
+                            "playground",
+                            "recreation_ground",
+                            "scrub",
+                            "grassland" -> GRASS;
                     case "beach", "sand" -> SAND;
                     case "pedestrian", "platform", "pier" -> PAVED;
                     default -> -1;
@@ -117,7 +141,8 @@ final class AreaBuilder {
     /** @return per building: base height, wall top, wall material, roof material, pitched */
     private List<int[]> paintBuildings() {
         List<JsonObject> list = new ArrayList<>(features.stream()
-                .filter(f -> property(f, "layer").equals("buildings") && isPolygon(f)).toList());
+                .filter(f -> property(f, "layer").equals("buildings") && isPolygon(f))
+                .toList());
         list.sort(Comparator.comparingDouble(f -> height(f)));
         building = raster(0, g -> {
             for (int i = 0; i < list.size(); i++) fill(g, list.get(i), i + 1);
@@ -133,63 +158,67 @@ final class AreaBuilder {
             double h = height(list.get(i));
             if (h <= 0) h = 7 + hash % 7;
             int base = count[i + 1] == 0 ? 0 : (int) (sum[i + 1] / count[i + 1]);
-            result.add(new int[]{base, base + (int) Math.min(h, 250), hash % WALLS.length, hash / 11 % ROOFS.length, h < 22 ? 1 : 0});
+            result.add(new int[] {
+                base, base + (int) Math.min(h, 250), hash % WALLS.length, hash / 11 % ROOFS.length, h < 22 ? 1 : 0
+            });
         }
         return result;
     }
 
     private void placeGround() {
-        for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
-            int i = index(x, z), y = ground[i];
-            for (int d = MIN_Y; d < y - 3; d++) set(x, d, z, "stone");
-            for (int d = Math.max(MIN_Y, y - 3); d < y; d++) set(x, d, z, "dirt");
-            switch (surface[i]) {
-                case WATER -> {
-                    set(x, y - 1, z, "sand");
-                    set(x, y, z, "water[level=0]");
-                }
-                case PAVED -> set(x, y, z, "polished_andesite");
-                case SAND -> set(x, y, z, "sand");
-                case PATH -> set(x, y, z, "cobblestone");
-                case SIDEWALK -> set(x, y, z, "stone_bricks");
-                case ROAD -> set(x, y, z, "gray_concrete");
-                case RAIL -> set(x, y, z, "gray_concrete_powder");
-                default -> {
-                    set(x, y, z, "grass_block");
-                    if (building[i] == 0 && hash(x, z, 1) % 9 == 0) set(x, y + 1, z, "short_grass");
+        for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++) {
+                int i = index(x, z), y = ground[i];
+                for (int d = MIN_Y; d < y - 3; d++) set(x, d, z, "stone");
+                for (int d = Math.max(MIN_Y, y - 3); d < y; d++) set(x, d, z, "dirt");
+                switch (surface[i]) {
+                    case WATER -> {
+                        set(x, y - 1, z, "sand");
+                        set(x, y, z, "water[level=0]");
+                    }
+                    case PAVED -> set(x, y, z, "polished_andesite");
+                    case SAND -> set(x, y, z, "sand");
+                    case PATH -> set(x, y, z, "cobblestone");
+                    case SIDEWALK -> set(x, y, z, "stone_bricks");
+                    case ROAD -> set(x, y, z, "gray_concrete");
+                    case RAIL -> set(x, y, z, "gray_concrete_powder");
+                    default -> {
+                        set(x, y, z, "grass_block");
+                        if (building[i] == 0 && hash(x, z, 1) % 9 == 0) set(x, y + 1, z, "short_grass");
+                    }
                 }
             }
-        }
     }
 
     private void placeBuildings(List<int[]> buildings) {
         int[] distance = edgeDistance();
-        for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
-            int i = index(x, z), id = building[i];
-            if (id == 0) continue;
-            int[] b = buildings.get(id - 1);
-            int base = b[0], top = b[1], d = distance[i];
-            String wall = WALLS[b[2]], roof = ROOFS[b[3]];
-            if (d == 1) {
-                boolean blue = b[2] % 3 == 0;
-                for (int y = Math.min(base, ground[i]); y <= top; y++) {
-                    int floor = Math.floorMod(y - base, 4), column = Math.floorMod(minX + x + minZ + z, 4);
-                    boolean window = y > base && y < top && floor >= 2 && (column == 1 || column == 2);
-                    set(x, y, z, window ? blue ? "light_blue_stained_glass" : "glass" : wall);
+        for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++) {
+                int i = index(x, z), id = building[i];
+                if (id == 0) continue;
+                int[] b = buildings.get(id - 1);
+                int base = b[0], top = b[1], d = distance[i];
+                String wall = WALLS[b[2]], roof = ROOFS[b[3]];
+                if (d == 1) {
+                    boolean blue = b[2] % 3 == 0;
+                    for (int y = Math.min(base, ground[i]); y <= top; y++) {
+                        int floor = Math.floorMod(y - base, 4), column = Math.floorMod(minX + x + minZ + z, 4);
+                        boolean window = y > base && y < top && floor >= 2 && (column == 1 || column == 2);
+                        set(x, y, z, window ? blue ? "light_blue_stained_glass" : "glass" : wall);
+                    }
+                    if (b[4] == 0) set(x, top + 1, z, "stone_brick_slab[type=bottom]");
+                    else if (building[index(x - 1, z)] != id) set(x, top + 1, z, "brick_stairs[facing=east]");
+                    else if (building[index(x + 1, z)] != id) set(x, top + 1, z, "brick_stairs[facing=west]");
+                    else if (building[index(x, z - 1)] != id) set(x, top + 1, z, "brick_stairs[facing=south]");
+                    else set(x, top + 1, z, "brick_stairs[facing=north]");
+                } else {
+                    for (int y = base; y < top; y += 4) set(x, y, z, "oak_planks");
+                    for (int y = base + 1; y <= ground[i]; y++) set(x, y, z, y % 4 == base % 4 ? "oak_planks" : "air");
+                    int rise = b[4] == 1 ? Math.min(d, 6) : 0;
+                    set(x, top + rise, z, roof);
+                    if (rise > 1) set(x, top + rise - 1, z, roof);
                 }
-                if (b[4] == 0) set(x, top + 1, z, "stone_brick_slab[type=bottom]");
-                else if (building[index(x - 1, z)] != id) set(x, top + 1, z, "brick_stairs[facing=east]");
-                else if (building[index(x + 1, z)] != id) set(x, top + 1, z, "brick_stairs[facing=west]");
-                else if (building[index(x, z - 1)] != id) set(x, top + 1, z, "brick_stairs[facing=south]");
-                else set(x, top + 1, z, "brick_stairs[facing=north]");
-            } else {
-                for (int y = base; y < top; y += 4) set(x, y, z, "oak_planks");
-                for (int y = base + 1; y <= ground[i]; y++) set(x, y, z, y % 4 == base % 4 ? "oak_planks" : "air");
-                int rise = b[4] == 1 ? Math.min(d, 6) : 0;
-                set(x, top + rise, z, roof);
-                if (rise > 1) set(x, top + rise - 1, z, roof);
             }
-        }
     }
 
     /** Distance in blocks to the edge of the same building; 1 is the wall. */
@@ -197,15 +226,17 @@ final class AreaBuilder {
         int[] distance = new int[building.length];
         ArrayDeque<Integer> queue = new ArrayDeque<>();
         int[] steps = {1, -1, padded, -padded};
-        for (int z = 1; z < padded - 1; z++) for (int x = 1; x < padded - 1; x++) {
-            int i = z * padded + x;
-            if (building[i] == 0) continue;
-            for (int s : steps) if (building[i + s] != building[i]) {
-                distance[i] = 1;
-                queue.add(i);
-                break;
+        for (int z = 1; z < padded - 1; z++)
+            for (int x = 1; x < padded - 1; x++) {
+                int i = z * padded + x;
+                if (building[i] == 0) continue;
+                for (int s : steps)
+                    if (building[i + s] != building[i]) {
+                        distance[i] = 1;
+                        queue.add(i);
+                        break;
+                    }
             }
-        }
         while (!queue.isEmpty()) {
             int i = queue.poll();
             for (int s : steps) {
@@ -220,25 +251,30 @@ final class AreaBuilder {
     }
 
     private void placeTrees() {
-        for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
-            int density = switch (surface[index(x, z)]) {
-                case WOOD -> 28;
-                case PARK -> 130;
-                case GRASS -> dense ? 160 : 420;
-                default -> 0;
-            };
-            if (density == 0 || hash(x, z, 2) % density != 0 || nearBuilding(x, z)) continue;
-            int y = ground[index(x, z)], trunk = 6 + hash(x, z, 3) % 6, radius = 2 + hash(x, z, 4) % 3;
-            for (int dy = -radius; dy <= radius; dy++) for (int dz = -radius; dz <= radius; dz++) for (int dx = -radius; dx <= radius; dx++) {
-                if (dx * dx + dz * dz + dy * dy > radius * radius + 1 || hash(x + dx * 31, z + dz * 17 + dy, 5) % 7 == 0) continue;
-                setIfAir(x + dx, y + trunk + dy, z + dz, "oak_leaves");
+        for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++) {
+                int density = switch (surface[index(x, z)]) {
+                    case WOOD -> 28;
+                    case PARK -> 130;
+                    case GRASS -> dense ? 160 : 420;
+                    default -> 0;
+                };
+                if (density == 0 || hash(x, z, 2) % density != 0 || nearBuilding(x, z)) continue;
+                int y = ground[index(x, z)], trunk = 6 + hash(x, z, 3) % 6, radius = 2 + hash(x, z, 4) % 3;
+                for (int dy = -radius; dy <= radius; dy++)
+                    for (int dz = -radius; dz <= radius; dz++)
+                        for (int dx = -radius; dx <= radius; dx++) {
+                            if (dx * dx + dz * dz + dy * dy > radius * radius + 1
+                                    || hash(x + dx * 31, z + dz * 17 + dy, 5) % 7 == 0) continue;
+                            setIfAir(x + dx, y + trunk + dy, z + dz, "oak_leaves");
+                        }
+                for (int d = 1; d <= trunk; d++) set(x, y + d, z, "oak_log[axis=y]");
             }
-            for (int d = 1; d <= trunk; d++) set(x, y + d, z, "oak_log[axis=y]");
-        }
     }
 
     private boolean nearBuilding(int x, int z) {
-        for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (building[index(x + dx, z + dz)] != 0) return true;
+        for (int dz = -3; dz <= 3; dz++)
+            for (int dx = -3; dx <= 3; dx++) if (building[index(x + dx, z + dz)] != 0) return true;
         return false;
     }
 
@@ -250,7 +286,8 @@ final class AreaBuilder {
 
     private RegionWriter region(int x, int z) {
         int rx = Math.floorDiv(minX + x, 512), rz = Math.floorDiv(minZ + z, 512);
-        return regions.computeIfAbsent((long) rx << 32 | rz & 0xFFFFFFFFL, k -> new RegionWriter(rx, rz, MIN_Y, HEIGHT));
+        return regions.computeIfAbsent(
+                (long) rx << 32 | rz & 0xFFFFFFFFL, k -> new RegionWriter(rx, rz, MIN_Y, HEIGHT));
     }
 
     private void set(int x, int y, int z, String block) {
@@ -260,7 +297,9 @@ final class AreaBuilder {
 
     private void setIfAir(int x, int y, int z, String block) {
         if (x < 0 || z < 0 || x >= size || z >= size) return;
-        if (region(x, z).get(Math.floorMod(minX + x, 512), y, Math.floorMod(minZ + z, 512)).equals("minecraft:air")) set(x, y, z, block);
+        if (region(x, z)
+                .get(Math.floorMod(minX + x, 512), y, Math.floorMod(minZ + z, 512))
+                .equals("minecraft:air")) set(x, y, z, block);
     }
 
     // --- map features ---
