@@ -15,15 +15,21 @@ updates:
     schedule: { interval: weekly }
     commit-message: { prefix: 'chore(deps)' }
     groups:
-      gradle: { patterns: ['*'], exclude-patterns: ['de.bluecolored*'] }
+      gradle: { patterns: ['*'] }
     ignore:
       # the oldest version of Paper that the plugin supports
       - { dependency-name: 'io.papermc.paper:paper-api' }
+      # BlueMap's repository refuses Dependabot, so update these by hand
+      - { dependency-name: 'de.bluecolored:*' }
+      - { dependency-name: 'net.essentialsx:*' }
 
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
     commit-message: { prefix: 'chore(deps)' }
+    ignore:
+      # a new major of Node or Java also changes CI and the documentation
+      - { dependency-name: '*', update-types: ['version-update:semver-major'] }
 
   - package-ecosystem: github-actions
     directory: /
