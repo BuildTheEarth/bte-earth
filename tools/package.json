@@ -12,6 +12,6 @@
 		"pmtiles": "^4.5.0"
 	},
 	"devDependencies": {
-		"playwright": "1.63.0"
+		"playwright": "1.66.1"
 	}
 }
