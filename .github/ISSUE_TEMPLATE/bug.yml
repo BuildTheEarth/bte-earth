@@ -1,0 +1,49 @@
+name: '🐛 Bug report'
+description: Something is broken or behaves unexpectedly
+title: 'fix(?): 🐛 '
+labels: ['bug', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please search existing issues first. For questions, use [Discord](https://go.buildtheearth.net/dc) instead.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Affected part
+      options:
+        - the map
+        - the Minecraft plugin
+        - uploading or converting builds
+        - running my own server
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: For the map, add the link from the share button. It opens the same place.
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or logs
+      description: Remove tokens and passwords.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Your browser and device for the map, or the versions of the plugin (`/bteearth`) and Paper.
