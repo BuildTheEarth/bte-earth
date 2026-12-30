@@ -1,13 +1,12 @@
 package net.buildtheearth.earth.worker;
 
-import net.buildtheearth.earth.worker.TileFiles.Cell;
-
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
+import javax.imageio.ImageIO;
+import net.buildtheearth.earth.worker.TileFiles.Cell;
 
 /**
  * Pictures from above of many cells at once, for the view from far away. They are made from the pictures of the cells, so nothing has to be converted for them.
@@ -86,26 +85,34 @@ final class FarPictures {
     /** @return the pictures of the parts of a group that have something, by the block position of their corner (x,z) */
     synchronized Map<String, String> parts(List<Cell> cells) throws IOException {
         SortedMap<String, List<Cell>> byPart = new TreeMap<>();
-        for (Cell c : cells) byPart.computeIfAbsent(Math.floorDiv(c.x(), PART) * PART + "," + Math.floorDiv(c.z(), PART) * PART, k -> new ArrayList<>()).add(c);
+        for (Cell c : cells)
+            byPart.computeIfAbsent(
+                            Math.floorDiv(c.x(), PART) * PART + "," + Math.floorDiv(c.z(), PART) * PART,
+                            k -> new ArrayList<>())
+                    .add(c);
         Map<String, String> out = new TreeMap<>();
         for (var e : byPart.entrySet()) {
             StringJoiner content = new StringJoiner(" ", e.getKey() + ":", "");
             for (Cell c : e.getValue()) content.add(c.x() + "," + c.z() + "," + c.map());
             String known = parts.get(content.toString());
             if (known != null) writer.keep(known);
-            if (known == null || !Files.exists(folder.resolve(known))) parts.put(content.toString(), known = writer.write(part(e.getKey(), e.getValue())));
+            if (known == null || !Files.exists(folder.resolve(known)))
+                parts.put(content.toString(), known = writer.write(part(e.getKey(), e.getValue())));
             out.put(e.getKey(), known);
         }
         return out;
     }
 
     private byte[] part(String corner, List<Cell> cells) throws IOException {
-        int left = Integer.parseInt(corner.split(",")[0]), top = Integer.parseInt(corner.split(",")[1]), n = TileFiles.CELL / PART_BLOCKS;
+        int left = Integer.parseInt(corner.split(",")[0]),
+                top = Integer.parseInt(corner.split(",")[1]),
+                n = TileFiles.CELL / PART_BLOCKS;
         Canvas canvas = new Canvas(PART, PART_BLOCKS);
         for (Cell c : cells) {
             int[] pixels = small(c.map(), n);
             int dx = (c.x() - left) / PART_BLOCKS, dz = (c.z() - top) / PART_BLOCKS;
-            for (int i = 0; i < n * n; i++) if (pixels[i] != 0) canvas.add(dx + i % n, dz + i / n, pixels[i], (pixels[i] >>> 24) / 255f);
+            for (int i = 0; i < n * n; i++)
+                if (pixels[i] != 0) canvas.add(dx + i % n, dz + i / n, pixels[i], (pixels[i] >>> 24) / 255f);
         }
         return canvas.png();
     }
@@ -133,7 +140,8 @@ final class FarPictures {
                 g += color >> 8 & 255;
                 b += color & 255;
             }
-            if (count > 0) out[i] = Math.max(1, 255 * count / (each * each)) << 24 | r / count << 16 | g / count << 8 | b / count;
+            if (count > 0)
+                out[i] = Math.max(1, 255 * count / (each * each)) << 24 | r / count << 16 | g / count << 8 | b / count;
         }
         small.put(map, out);
         return out;
@@ -141,13 +149,19 @@ final class FarPictures {
 
     /** The picture of a whole group, from the small pictures in its list of cells. */
     String group(List<Cell> cells) throws IOException {
-        int left = cells.getFirst().groupX() * TileFiles.GROUP, top = cells.getFirst().groupZ() * TileFiles.GROUP;
+        int left = cells.getFirst().groupX() * TileFiles.GROUP,
+                top = cells.getFirst().groupZ() * TileFiles.GROUP;
         Canvas canvas = new Canvas(TileFiles.GROUP, GROUP_BLOCKS);
         for (Cell c : cells) {
             int n = (int) Math.sqrt(c.view().length / 3.0), blocks = TileFiles.CELL / n, each = GROUP_BLOCKS / blocks;
             byte[] v = c.view();
-            for (int i = 0; i < n * n; i++) if (v[i * 3] != 0)
-                canvas.add((c.x() - left + i % n * blocks) / GROUP_BLOCKS, (c.z() - top + i / n * blocks) / GROUP_BLOCKS, (v[i * 3] & 255) << 16 | (v[i * 3 + 1] & 255) << 8 | v[i * 3 + 2] & 255, 1f / (each * each));
+            for (int i = 0; i < n * n; i++)
+                if (v[i * 3] != 0)
+                    canvas.add(
+                            (c.x() - left + i % n * blocks) / GROUP_BLOCKS,
+                            (c.z() - top + i / n * blocks) / GROUP_BLOCKS,
+                            (v[i * 3] & 255) << 16 | (v[i * 3 + 1] & 255) << 8 | v[i * 3 + 2] & 255,
+                            1f / (each * each));
         }
         return writer.write(canvas.png());
     }

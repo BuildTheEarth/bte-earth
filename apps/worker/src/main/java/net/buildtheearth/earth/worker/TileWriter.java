@@ -1,15 +1,14 @@
 package net.buildtheearth.earth.worker;
 
-import net.buildtheearth.earth.projection.BteProjection;
-import net.buildtheearth.earth.projection.OutOfBoundsException;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import net.buildtheearth.earth.projection.BteProjection;
+import net.buildtheearth.earth.projection.OutOfBoundsException;
 
 /**
- * Writes a mesh in the map's own format, which apps/web/src/mesh.ts reads. Everything is little-endian:
+ * Writes a mesh in the map's own format, which apps/web/src/world/mesh.ts reads. Everything is little-endian:
  * <pre>
  * uint32    "BTE4", or "BTE5" if there are heads
  * uint32    number of quads of any shape: opaque, with holes, translucent
@@ -32,6 +31,7 @@ final class TileWriter {
     private static final int MAGIC = 0x34455442, MAGIC_WITH_HEADS = 0x35455442;
     /** Steps per cell for the corners of quads. They may stick out one cell to every side, and be up to 2000 cells high. */
     static final int STEPS = 256, STEPS_UP = 32;
+
     static final int UV_STEPS = 128;
 
     private TileWriter() {}
@@ -54,7 +54,8 @@ final class TileWriter {
             try {
                 double[] x = p.toEcef(n, 0, 0), z = p.toEcef(0, 0, n), xz = p.toEcef(n, 0, n), twist = new double[3];
                 double longest = n * p.cellBlocks * 2;
-                for (double[] c : List.of(x, z, xz)) if (Math.sqrt(square(minus(c, o, 1))) > longest * 1.5) throw new OutOfBoundsException();
+                for (double[] c : List.of(x, z, xz))
+                    if (Math.sqrt(square(minus(c, o, 1))) > longest * 1.5) throw new OutOfBoundsException();
                 for (int i = 0; i < 3; i++) twist[i] = (xz[i] - x[i] - z[i] + o[i]) / (n * n);
                 return new Frame(o, minus(x, o, 1 / n), top, minus(z, o, 1 / n), twist);
             } catch (OutOfBoundsException e) {
@@ -68,7 +69,7 @@ final class TileWriter {
         }
 
         private static double[] minus(double[] a, double[] b, double f) {
-            return new double[]{(a[0] - b[0]) * f, (a[1] - b[1]) * f, (a[2] - b[2]) * f};
+            return new double[] {(a[0] - b[0]) * f, (a[1] - b[1]) * f, (a[2] - b[2]) * f};
         }
 
         /** All 15 numbers in a row. */
@@ -100,7 +101,8 @@ final class TileWriter {
             FaceMerger.Look k = mesh.look[i];
             boolean side = k.ua() == 0;
             int turn = (side ? 1 : 0) | ((side ? k.ub() : k.ua()) < 0 ? 2 : 0) | ((side ? k.va() : k.vb()) < 0 ? 4 : 0);
-            int look = looks.computeIfAbsent((long) turn << 48 | (long) k.texture() << 24 | k.color(), x -> looks.size());
+            int look =
+                    looks.computeIfAbsent((long) turn << 48 | (long) k.texture() << 24 | k.color(), x -> looks.size());
             if (look > 65535) throw new IllegalStateException("Too many different faces in one tile");
             r.wide(mesh.rect[at] - plane);
             r.wide(mesh.rect[at + 2] - b);
@@ -114,20 +116,23 @@ final class TileWriter {
 
         Columns q = new Columns(mesh.quads, 24 + 8 + 2 + 3);
         int[] last = new int[3];
-        for (int kind = 0; kind < 3; kind++) for (int i = 0; i < mesh.quads; i++) {
-            if (mesh.kind[i] != kind) continue;
-            for (int c = 0; c < 12; c++) {
-                float v = mesh.position[i * 12 + c];
-                int step = c % 3 == 1 ? Math.clamp(Math.round(v * STEPS_UP), 0, 65535) : Math.clamp(Math.round((v + 1) * STEPS), 0, 65535);
-                q.wide(step - last[c % 3]);
-                last[c % 3] = step;
+        for (int kind = 0; kind < 3; kind++)
+            for (int i = 0; i < mesh.quads; i++) {
+                if (mesh.kind[i] != kind) continue;
+                for (int c = 0; c < 12; c++) {
+                    float v = mesh.position[i * 12 + c];
+                    int step = c % 3 == 1
+                            ? Math.clamp(Math.round(v * STEPS_UP), 0, 65535)
+                            : Math.clamp(Math.round((v + 1) * STEPS), 0, 65535);
+                    q.wide(step - last[c % 3]);
+                    last[c % 3] = step;
+                }
+                for (int c = 0; c < 8; c++) q.narrow(Math.clamp(Math.round(mesh.uv[i * 8 + c] * UV_STEPS), 0, 255));
+                q.wide(mesh.texture[i]);
+                q.narrow(mesh.color[i] >> 16);
+                q.narrow(mesh.color[i] >> 8);
+                q.narrow(mesh.color[i]);
             }
-            for (int c = 0; c < 8; c++) q.narrow(Math.clamp(Math.round(mesh.uv[i * 8 + c] * UV_STEPS), 0, 255));
-            q.wide(mesh.texture[i]);
-            q.narrow(mesh.color[i] >> 16);
-            q.narrow(mesh.color[i] >> 8);
-            q.narrow(mesh.color[i]);
-        }
 
         Columns h = new Columns(mesh.heads.size(), 7);
         for (int[] head : mesh.heads) {
@@ -140,7 +145,17 @@ final class TileWriter {
         boolean heads = !mesh.heads.isEmpty();
 
         double[] heights = mesh.heights();
-        ByteBuffer out = ByteBuffer.allocate(4 + 21 * 4 + 24 + 48 + 12 + 4 + looks.size() * 6 + r.data.length + q.data.length + (heads ? 8 + h.data.length + mesh.pictures.size() * 64 : 0)).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer out = ByteBuffer.allocate(4
+                        + 21 * 4
+                        + 24
+                        + 48
+                        + 12
+                        + 4
+                        + looks.size() * 6
+                        + r.data.length
+                        + q.data.length
+                        + (heads ? 8 + h.data.length + mesh.pictures.size() * 64 : 0))
+                .order(ByteOrder.LITTLE_ENDIAN);
         out.putInt(heads ? MAGIC_WITH_HEADS : MAGIC);
         for (int n : quadCounts) out.putInt(n);
         for (int n : rectCounts) out.putInt(n);
@@ -149,11 +164,17 @@ final class TileWriter {
         for (int i = 3; i < 15; i++) out.putFloat((float) f[i]);
         out.putFloat(place.cellBlocks).putFloat((float) heights[0]).putFloat((float) heights[1]);
         out.putInt(looks.size());
-        for (long k : looks.keySet()) out.put((byte) (k >> 16)).put((byte) (k >> 8)).put((byte) k).put((byte) (k >> 48)).putShort((short) (k >> 24));
+        for (long k : looks.keySet())
+            out.put((byte) (k >> 16))
+                    .put((byte) (k >> 8))
+                    .put((byte) k)
+                    .put((byte) (k >> 48))
+                    .putShort((short) (k >> 24));
         out.put(r.data).put(q.data);
         if (heads) {
             out.putInt(mesh.heads.size()).put(h.data);
-            for (String name : mesh.pictures.keySet()) out.put("%-64s".formatted(name).getBytes(StandardCharsets.US_ASCII));
+            for (String name : mesh.pictures.keySet())
+                out.put("%-64s".formatted(name).getBytes(StandardCharsets.US_ASCII));
             out.putInt(mesh.pictures.size());
         }
         return out.array();

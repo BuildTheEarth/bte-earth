@@ -1,11 +1,11 @@
 package net.buildtheearth.earth.testworld;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
+import javax.imageio.ImageIO;
 
 /**
  * Generates a small resource pack with original, procedurally drawn textures.
@@ -18,12 +18,24 @@ public final class ResourcePackGenerator {
         this.assets = root.resolve("assets/minecraft");
     }
 
-    private enum Pattern {NOISE, SPECKLE, BRICK, PLANK, TILE, LEAVES, GLASS, PLANT, SMOOTH, BARK}
+    private enum Pattern {
+        NOISE,
+        SPECKLE,
+        BRICK,
+        PLANK,
+        TILE,
+        LEAVES,
+        GLASS,
+        PLANT,
+        SMOOTH,
+        BARK
+    }
 
     public static void generate(Path root) throws IOException {
         var g = new ResourcePackGenerator(root);
         Files.createDirectories(root);
-        Files.writeString(root.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":69,\"description\":\"BTE Earth test pack\"}}");
+        Files.writeString(
+                root.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":69,\"description\":\"BTE Earth test pack\"}}");
         g.json("atlases/blocks", "{\"sources\":[{\"type\":\"directory\",\"source\":\"block\",\"prefix\":\"block/\"}]}");
         g.models();
         g.blocks();
@@ -55,7 +67,9 @@ public final class ResourcePackGenerator {
         texture("grass_block_top", 0x9A9A9A, Pattern.SPECKLE);
         BufferedImage side = draw("grass_block_side", 0x866043, Pattern.SPECKLE);
         Random r = new Random(5);
-        for (int x = 0; x < 16; x++) for (int y = 0, d = 2 + r.nextInt(3); y < d; y++) side.setRGB(x, y, shade(0x6E9E48, 0.9 + r.nextDouble() * 0.2));
+        for (int x = 0; x < 16; x++)
+            for (int y = 0, d = 2 + r.nextInt(3); y < d; y++)
+                side.setRGB(x, y, shade(0x6E9E48, 0.9 + r.nextDouble() * 0.2));
         save("grass_block_side", side);
         json("models/block/grass_block", """
                 {"parent":"block/block","textures":{"particle":"block/dirt","bottom":"block/dirt","top":"block/grass_block_top","side":"block/grass_block_side"},
@@ -67,7 +81,9 @@ public final class ResourcePackGenerator {
 
         texture("oak_log", 0x6D5533, Pattern.BARK);
         texture("oak_log_top", 0xB1905A, Pattern.TILE);
-        json("models/block/oak_log", "{\"parent\":\"block/cube_column\",\"textures\":{\"end\":\"block/oak_log_top\",\"side\":\"block/oak_log\"}}");
+        json(
+                "models/block/oak_log",
+                "{\"parent\":\"block/cube_column\",\"textures\":{\"end\":\"block/oak_log_top\",\"side\":\"block/oak_log\"}}");
         json("blockstates/oak_log", "{\"variants\":{\"axis=y\":{\"model\":\"block/oak_log\"}}}");
 
         texture("oak_leaves", 0x909090, Pattern.LEAVES);
@@ -78,21 +94,30 @@ public final class ResourcePackGenerator {
         cube("light_blue_stained_glass", 0x6699D8, Pattern.SMOOTH, 110);
 
         texture("short_grass", 0x969696, Pattern.PLANT);
-        json("models/block/short_grass", "{\"parent\":\"block/tinted_cross\",\"textures\":{\"cross\":\"block/short_grass\"}}");
+        json(
+                "models/block/short_grass",
+                "{\"parent\":\"block/tinted_cross\",\"textures\":{\"cross\":\"block/short_grass\"}}");
         json("blockstates/short_grass", "{\"variants\":{\"\":{\"model\":\"block/short_grass\"}}}");
 
         // BlueMap draws liquids itself but needs these textures
         texture("water_still", 0xB0B0B0, Pattern.NOISE, 180);
         texture("water_flow", 0xB0B0B0, Pattern.NOISE, 180);
-        json("models/block/water", "{\"textures\":{\"particle\":\"block/water_still\",\"still\":\"block/water_still\",\"flow\":\"block/water_flow\"}}");
+        json(
+                "models/block/water",
+                "{\"textures\":{\"particle\":\"block/water_still\",\"still\":\"block/water_still\",\"flow\":\"block/water_flow\"}}");
         json("blockstates/water", "{\"variants\":{\"\":{\"model\":\"block/water\",\"renderer\":\"bluemap:liquid\"}}}");
 
-        for (String base : new String[]{"stone_brick", "deepslate_tile"}) {
+        for (String base : new String[] {"stone_brick", "deepslate_tile"}) {
             String t = "block/" + base + "s";
-            for (String kind : new String[]{"slab", "slab_top"})
-                json("models/block/" + base + "_" + kind, "{\"parent\":\"block/" + kind + "\",\"textures\":{\"all\":\"" + t + "\"}}");
-            json("blockstates/" + base + "_slab", ("{\"variants\":{\"type=bottom\":{\"model\":\"block/%1$s_slab\"},\"type=top\":{\"model\":\"block/%1$s_slab_top\"},"
-                    + "\"type=double\":{\"model\":\"block/%1$ss\"}}}").formatted(base));
+            for (String kind : new String[] {"slab", "slab_top"})
+                json(
+                        "models/block/" + base + "_" + kind,
+                        "{\"parent\":\"block/" + kind + "\",\"textures\":{\"all\":\"" + t + "\"}}");
+            json(
+                    "blockstates/" + base + "_slab",
+                    ("{\"variants\":{\"type=bottom\":{\"model\":\"block/%1$s_slab\"},\"type=top\":{\"model\":\"block/%1$s_slab_top\"},"
+                                    + "\"type=double\":{\"model\":\"block/%1$ss\"}}}")
+                            .formatted(base));
         }
         json("models/block/brick_stairs", "{\"parent\":\"block/stairs\",\"textures\":{\"all\":\"block/bricks\"}}");
         json("blockstates/brick_stairs", """
@@ -107,13 +132,29 @@ public final class ResourcePackGenerator {
                 "down":{"texture":"#down","cullface":"down"},"up":{"texture":"#up","cullface":"up"},
                 "north":{"texture":"#north","cullface":"north"},"south":{"texture":"#south","cullface":"south"},
                 "west":{"texture":"#west","cullface":"west"},"east":{"texture":"#east","cullface":"east"}}}]}""");
-        json("models/block/cube_all", "{\"parent\":\"block/cube\",\"textures\":{\"down\":\"#all\",\"up\":\"#all\",\"north\":\"#all\",\"south\":\"#all\",\"west\":\"#all\",\"east\":\"#all\"}}");
-        json("models/block/cube_column", "{\"parent\":\"block/cube\",\"textures\":{\"down\":\"#end\",\"up\":\"#end\",\"north\":\"#side\",\"south\":\"#side\",\"west\":\"#side\",\"east\":\"#side\"}}");
-        json("models/block/leaves", "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{" + faces("all", 0, 0, 0, 16, 16, 16, true) + "}}]}");
-        json("models/block/slab", "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,8,16],\"faces\":{" + faces("all", 0, 0, 0, 16, 8, 16, false) + "}}]}");
-        json("models/block/slab_top", "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,8,0],\"to\":[16,16,16],\"faces\":{" + faces("all", 0, 8, 0, 16, 16, 16, false) + "}}]}");
-        json("models/block/stairs", "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,8,16],\"faces\":{" + faces("all", 0, 0, 0, 16, 8, 16, false)
-                + "}},{\"from\":[8,8,0],\"to\":[16,16,16],\"faces\":{" + faces("all", 8, 8, 0, 16, 16, 16, false) + "}}]}");
+        json(
+                "models/block/cube_all",
+                "{\"parent\":\"block/cube\",\"textures\":{\"down\":\"#all\",\"up\":\"#all\",\"north\":\"#all\",\"south\":\"#all\",\"west\":\"#all\",\"east\":\"#all\"}}");
+        json(
+                "models/block/cube_column",
+                "{\"parent\":\"block/cube\",\"textures\":{\"down\":\"#end\",\"up\":\"#end\",\"north\":\"#side\",\"south\":\"#side\",\"west\":\"#side\",\"east\":\"#side\"}}");
+        json(
+                "models/block/leaves",
+                "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{"
+                        + faces("all", 0, 0, 0, 16, 16, 16, true) + "}}]}");
+        json(
+                "models/block/slab",
+                "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,8,16],\"faces\":{"
+                        + faces("all", 0, 0, 0, 16, 8, 16, false) + "}}]}");
+        json(
+                "models/block/slab_top",
+                "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,8,0],\"to\":[16,16,16],\"faces\":{"
+                        + faces("all", 0, 8, 0, 16, 16, 16, false) + "}}]}");
+        json(
+                "models/block/stairs",
+                "{\"parent\":\"block/block\",\"elements\":[{\"from\":[0,0,0],\"to\":[16,8,16],\"faces\":{"
+                        + faces("all", 0, 0, 0, 16, 8, 16, false) + "}},{\"from\":[8,8,0],\"to\":[16,16,16],\"faces\":{"
+                        + faces("all", 8, 8, 0, 16, 16, 16, false) + "}}]}");
         json("models/block/tinted_cross", """
                 {"parent":"block/block","ambientocclusion":false,"elements":[
                 {"from":[0.8,0,8],"to":[15.2,16,8],"rotation":{"origin":[8,8,8],"axis":"y","angle":45,"rescale":true},"faces":{
@@ -124,12 +165,23 @@ public final class ResourcePackGenerator {
 
     /** Faces of a box, culled only where they touch the block's border. */
     private static String faces(String texture, int x0, int y0, int z0, int x1, int y1, int z1, boolean tint) {
-        Object[][] sides = {{"down", y0 == 0}, {"up", y1 == 16}, {"north", z0 == 0}, {"south", z1 == 16}, {"west", x0 == 0}, {"east", x1 == 16}};
+        Object[][] sides = {
+            {"down", y0 == 0},
+            {"up", y1 == 16},
+            {"north", z0 == 0},
+            {"south", z1 == 16},
+            {"west", x0 == 0},
+            {"east", x1 == 16}
+        };
         StringBuilder sb = new StringBuilder();
         for (Object[] s : sides) {
             if (!sb.isEmpty()) sb.append(',');
-            sb.append("\"%s\":{\"texture\":\"#%s\"%s%s}".formatted(s[0], texture,
-                    (boolean) s[1] ? ",\"cullface\":\"" + s[0] + "\"" : "", tint ? ",\"tintindex\":0" : ""));
+            sb.append("\"%s\":{\"texture\":\"#%s\"%s%s}"
+                    .formatted(
+                            s[0],
+                            texture,
+                            (boolean) s[1] ? ",\"cullface\":\"" + s[0] + "\"" : "",
+                            tint ? ",\"tintindex\":0" : ""));
         }
         return sb.toString();
     }
@@ -156,7 +208,9 @@ public final class ResourcePackGenerator {
 
     private void texture(String name, int color, Pattern pattern, int alpha) throws IOException {
         BufferedImage img = draw(name, color, pattern);
-        if (alpha < 255) for (int i = 0; i < 256; i++) img.setRGB(i & 15, i >> 4, img.getRGB(i & 15, i >> 4) & 0xFFFFFF | alpha << 24);
+        if (alpha < 255)
+            for (int i = 0; i < 256; i++)
+                img.setRGB(i & 15, i >> 4, img.getRGB(i & 15, i >> 4) & 0xFFFFFF | alpha << 24);
         save(name, img);
     }
 
@@ -177,21 +231,22 @@ public final class ResourcePackGenerator {
     private static BufferedImage draw(String name, int color, Pattern pattern) {
         Random r = new Random(name.hashCode());
         BufferedImage img = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-            double f = switch (pattern) {
-                case NOISE -> 0.92 + r.nextDouble() * 0.16;
-                case SPECKLE -> 0.82 + r.nextInt(4) * 0.12;
-                case SMOOTH -> 0.98 + r.nextDouble() * 0.04;
-                case BRICK -> y % 4 == 3 || (x + (y / 4 % 2) * 4) % 8 == 7 ? 1.28 : 0.93 + r.nextDouble() * 0.1;
-                case PLANK -> y % 4 == 3 ? 0.72 : 0.95 + r.nextDouble() * 0.1;
-                case TILE -> y % 8 == 7 || x % 8 == 7 ? 0.76 : 0.96 + r.nextDouble() * 0.1;
-                case BARK -> x % 4 == 0 ? 0.72 : 0.92 + r.nextDouble() * 0.16;
-                case LEAVES -> r.nextInt(5) == 0 ? 0 : 0.7 + r.nextDouble() * 0.5;
-                case GLASS -> x == 0 || y == 0 || x == 15 || y == 15 || (x + y == 10 && x > 3 && x < 8) ? 1 : 0;
-                case PLANT -> y > 4 + (x * 7 % 5) && x % 3 != 1 ? 0.8 + r.nextDouble() * 0.3 : 0;
-            };
-            img.setRGB(x, y, f == 0 ? 0 : shade(color, f));
-        }
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                double f = switch (pattern) {
+                    case NOISE -> 0.92 + r.nextDouble() * 0.16;
+                    case SPECKLE -> 0.82 + r.nextInt(4) * 0.12;
+                    case SMOOTH -> 0.98 + r.nextDouble() * 0.04;
+                    case BRICK -> y % 4 == 3 || (x + (y / 4 % 2) * 4) % 8 == 7 ? 1.28 : 0.93 + r.nextDouble() * 0.1;
+                    case PLANK -> y % 4 == 3 ? 0.72 : 0.95 + r.nextDouble() * 0.1;
+                    case TILE -> y % 8 == 7 || x % 8 == 7 ? 0.76 : 0.96 + r.nextDouble() * 0.1;
+                    case BARK -> x % 4 == 0 ? 0.72 : 0.92 + r.nextDouble() * 0.16;
+                    case LEAVES -> r.nextInt(5) == 0 ? 0 : 0.7 + r.nextDouble() * 0.5;
+                    case GLASS -> x == 0 || y == 0 || x == 15 || y == 15 || (x + y == 10 && x > 3 && x < 8) ? 1 : 0;
+                    case PLANT -> y > 4 + (x * 7 % 5) && x % 3 != 1 ? 0.8 + r.nextDouble() * 0.3 : 0;
+                };
+                img.setRGB(x, y, f == 0 ? 0 : shade(color, f));
+            }
         return img;
     }
 

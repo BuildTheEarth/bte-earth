@@ -1,16 +1,17 @@
 package net.buildtheearth.earth.sync;
 
-import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
 
 class WorldSyncTest {
-    @TempDir Path folder;
+    @TempDir
+    Path folder;
+
     private final Map<List<Integer>, byte[]> map = new HashMap<>();
     private final List<Boolean> live = new ArrayList<>();
     private boolean offline;
@@ -25,14 +26,22 @@ class WorldSyncTest {
 
     /** Every call acts like a restarted server: nothing but the state files is kept. */
     private WorldSync.Progress pass() throws Exception {
-        return new WorldSync("world", folder.resolve("region"), folder.resolve("state"), new ChunkStripper(n -> n.endsWith("stone")), (w, l, updates) -> {
-            if (offline) throw new IOException("offline");
-            live.add(l);
-            for (var u : ChunkBatch.decode(new ByteArrayInputStream(ChunkBatch.encode(updates)))) {
-                if (u.nbt() == null) map.remove(List.of(u.x(), u.z()));
-                else map.put(List.of(u.x(), u.z()), u.nbt());
-            }
-        }, new RateLimiter(0), m -> {}).pass(60_000);
+        return new WorldSync(
+                        "world",
+                        folder.resolve("region"),
+                        folder.resolve("state"),
+                        new ChunkStripper(n -> n.endsWith("stone")),
+                        (w, l, updates) -> {
+                            if (offline) throw new IOException("offline");
+                            live.add(l);
+                            for (var u : ChunkBatch.decode(new ByteArrayInputStream(ChunkBatch.encode(updates)))) {
+                                if (u.nbt() == null) map.remove(List.of(u.x(), u.z()));
+                                else map.put(List.of(u.x(), u.z()), u.nbt());
+                            }
+                        },
+                        new RateLimiter(0),
+                        m -> {})
+                .pass(60_000);
     }
 
     @Test
@@ -119,7 +128,7 @@ class WorldSyncTest {
 
     @Test
     void skipsDamagedChunksButSendsTheRest() throws Exception {
-        world.packed[1] = new byte[]{2, 1, 2, 3};
+        world.packed[1] = new byte[] {2, 1, 2, 3};
         world.save();
         assertEquals(3, pass().uploaded());
         world.put(1, TestWorld.chunk(1, 0, "minecraft:gold_block", 15 << 8), 1000);

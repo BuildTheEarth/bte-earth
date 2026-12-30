@@ -11,6 +11,7 @@ public final class ChunkBatch {
     private static final int MAGIC = 0x42544531; // "BTE1"
     /** Largest unpacked batch. The plugin starts a new batch well before this. */
     static final int MAX_BYTES = 1 << 27;
+
     private static final int MAX_CHUNKS = 4096;
 
     /** @param nbt stripped chunk, or null if the chunk no longer exists */

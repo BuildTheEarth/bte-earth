@@ -1,13 +1,12 @@
 package net.buildtheearth.earth.worker;
 
 import de.bluecolored.bluemap.core.resources.pack.resourcepack.texture.Texture;
-
-import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 /**
  * All block textures in one image: 16-pixel squares, 32 per row, in material order.
@@ -20,6 +19,7 @@ final class TextureAtlas {
     final int[] solid;
     /** Index of the white square. */
     final int white;
+
     final int rows;
     final byte[] png;
     /** Average colour by atlas index. */
@@ -28,7 +28,11 @@ final class TextureAtlas {
     TextureAtlas(List<Texture> textures) throws IOException {
         solid = new int[textures.size()];
         int count = textures.size();
-        for (int i = 0; i < solid.length; i++) solid[i] = textures.get(i).getColorStraight().a > 0.999f && !textures.get(i).isHalfTransparent() ? i : count++;
+        for (int i = 0; i < solid.length; i++)
+            solid[i] = textures.get(i).getColorStraight().a > 0.999f
+                            && !textures.get(i).isHalfTransparent()
+                    ? i
+                    : count++;
         white = count++;
         // power-of-two height, so the browser can build clean smaller versions of every square
         rows = Math.max(1, Integer.highestOneBit((count - 1) / COLUMNS) * 2);
@@ -37,7 +41,8 @@ final class TextureAtlas {
             draw(atlas, i, textures.get(i));
             if (solid[i] != i) fill(atlas, i, solid[i]);
         }
-        for (int i = 0; i < TILE * TILE; i++) atlas.setRGB(white % COLUMNS * TILE + i % TILE, white / COLUMNS * TILE + i / TILE, 0xFFFFFFFF);
+        for (int i = 0; i < TILE * TILE; i++)
+            atlas.setRGB(white % COLUMNS * TILE + i % TILE, white / COLUMNS * TILE + i / TILE, 0xFFFFFFFF);
         average = new int[count];
         for (int i = 0; i < count; i++) {
             int r = 0, g = 0, b = 0;
@@ -79,15 +84,20 @@ final class TextureAtlas {
         int side = source.getWidth(); // animated textures are vertical strips; use the first frame
         BufferedImage tile = new BufferedImage(TILE, TILE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = tile.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, side > TILE ? RenderingHints.VALUE_INTERPOLATION_BILINEAR : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                side > TILE
+                        ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                        : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         g.drawImage(source, 0, 0, TILE, TILE, 0, 0, side, Math.min(side, source.getHeight()), null);
         g.dispose();
         var c = texture.getColorStraight();
         int fill = 1 << 24 | (int) (c.r * 255) << 16 | (int) (c.g * 255) << 8 | (int) (c.b * 255);
-        for (int y = 0; y < TILE; y++) for (int x = 0; x < TILE; x++) {
-            int argb = tile.getRGB(x, y);
-            // give invisible pixels the average colour so they do not darken distant textures
-            atlas.setRGB(index % COLUMNS * TILE + x, index / COLUMNS * TILE + y, argb >>> 24 == 0 ? fill : argb);
-        }
+        for (int y = 0; y < TILE; y++)
+            for (int x = 0; x < TILE; x++) {
+                int argb = tile.getRGB(x, y);
+                // give invisible pixels the average colour so they do not darken distant textures
+                atlas.setRGB(index % COLUMNS * TILE + x, index / COLUMNS * TILE + y, argb >>> 24 == 0 ? fill : argb);
+            }
     }
 }

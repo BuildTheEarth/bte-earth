@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.ByteBuffer;
@@ -20,6 +19,7 @@ import java.util.*;
 public final class Areas {
     /** Team rank of land that is not the team's own. */
     public static final int NOT_OWNED = Integer.MAX_VALUE;
+
     private static final double UNITS = 1e7; // stored numbers per degree
     private static final int BANDS = 1024;
 
@@ -53,23 +53,25 @@ public final class Areas {
             north = n;
             int[] used = new int[BANDS];
             for (int pass = 0; pass < 2; pass++) {
-                if (pass == 1) for (int i = 0; i < BANDS; i++) {
-                    bands[i] = new int[used[i]];
-                    used[i] = 0;
-                }
-                for (int[] r : rings) for (int i = 0; i < r.length; i += 2) {
-                    int j = (i + 2) % r.length;
-                    if (r[i + 1] == r[j + 1]) continue;
-                    for (int k = band(Math.min(r[i + 1], r[j + 1])); k <= band(Math.max(r[i + 1], r[j + 1])); k++) {
-                        if (pass == 1) {
-                            bands[k][used[k]] = r[i];
-                            bands[k][used[k] + 1] = r[i + 1];
-                            bands[k][used[k] + 2] = r[j];
-                            bands[k][used[k] + 3] = r[j + 1];
-                        }
-                        used[k] += 4;
+                if (pass == 1)
+                    for (int i = 0; i < BANDS; i++) {
+                        bands[i] = new int[used[i]];
+                        used[i] = 0;
                     }
-                }
+                for (int[] r : rings)
+                    for (int i = 0; i < r.length; i += 2) {
+                        int j = (i + 2) % r.length;
+                        if (r[i + 1] == r[j + 1]) continue;
+                        for (int k = band(Math.min(r[i + 1], r[j + 1])); k <= band(Math.max(r[i + 1], r[j + 1])); k++) {
+                            if (pass == 1) {
+                                bands[k][used[k]] = r[i];
+                                bands[k][used[k] + 1] = r[i + 1];
+                                bands[k][used[k] + 2] = r[j];
+                                bands[k][used[k] + 3] = r[j + 1];
+                            }
+                            used[k] += 4;
+                        }
+                    }
             }
         }
 
@@ -82,7 +84,12 @@ public final class Areas {
             boolean inside = false;
             int[] e = bands[band(lat)];
             for (int i = 0; i < e.length; i += 4)
-                if (e[i + 1] > lat != e[i + 3] > lat && lon < e[i] + ((double) e[i + 2] - e[i]) * ((double) lat - e[i + 1]) / ((double) e[i + 3] - e[i + 1])) inside = !inside;
+                if (e[i + 1] > lat != e[i + 3] > lat
+                        && lon
+                                < e[i]
+                                        + ((double) e[i + 2] - e[i])
+                                                * ((double) lat - e[i + 1])
+                                                / ((double) e[i + 3] - e[i + 1])) inside = !inside;
             return inside;
         }
     }
@@ -92,7 +99,8 @@ public final class Areas {
     }
 
     public static long currentVersion(Connection c) throws SQLException {
-        try (var s = c.createStatement(); ResultSet r = s.executeQuery("select coalesce(max(version), 0) from areas")) {
+        try (var s = c.createStatement();
+                ResultSet r = s.executeQuery("select coalesce(max(version), 0) from areas")) {
             r.next();
             return r.getLong(1);
         }
@@ -100,7 +108,8 @@ public final class Areas {
 
     public static Areas load(Connection c) throws SQLException {
         Areas out = new Areas(currentVersion(c));
-        try (var s = c.createStatement(); ResultSet r = s.executeQuery("select team, shape from areas order by manual desc, km2, id")) {
+        try (var s = c.createStatement();
+                ResultSet r = s.executeQuery("select team, shape from areas order by manual desc, km2, id")) {
             while (r.next()) out.areas.add(new Area(r.getString(1), r.getBytes(2)));
         }
         return out;
@@ -109,10 +118,12 @@ public final class Areas {
     /** @return 0 for the owner of this place, higher for teams that come after it, NOT_OWNED for all others */
     public int rank(String team, double lon, double lat) {
         int x = (int) Math.round(lon * UNITS), y = (int) Math.round(lat * UNITS), rank = 0;
-        if (team != null) for (Area a : areas) if (a.contains(x, y)) {
-            if (a.team.equals(team)) return rank;
-            rank++;
-        }
+        if (team != null)
+            for (Area a : areas)
+                if (a.contains(x, y)) {
+                    if (a.team.equals(team)) return rank;
+                    rank++;
+                }
         return NOT_OWNED;
     }
 
@@ -127,19 +138,28 @@ public final class Areas {
         try (var s = c.createStatement()) {
             s.executeUpdate("delete from areas");
         }
-        try (var s = c.prepareStatement("insert into areas (id, team, name, manual, km2, shape, version) values (?, ?, ?, ?, ?, ?, currval('change_number'))");
-             var next = c.createStatement()) {
+        try (var s = c.prepareStatement(
+                        "insert into areas (id, team, name, manual, km2, shape, version) values (?, ?, ?, ?, ?, ?, currval('change_number'))");
+                var next = c.createStatement()) {
             next.execute("select nextval('change_number')");
             int id = 0;
             for (JsonElement f : features) {
-                JsonObject p = f.getAsJsonObject().getAsJsonObject("properties"), g = f.getAsJsonObject().getAsJsonObject("geometry");
+                JsonObject p = f.getAsJsonObject().getAsJsonObject("properties"),
+                        g = f.getAsJsonObject().getAsJsonObject("geometry");
                 JsonArray polygons = g.getAsJsonArray("coordinates");
                 if (g.get("type").getAsString().equals("Polygon")) {
                     JsonArray one = new JsonArray();
                     one.add(polygons);
                     polygons = one;
                 }
-                Database.set(s, id++, p.get("team").getAsString(), p.get("name").getAsString(), p.get("manual").getAsBoolean(), p.get("km2").getAsDouble(), pack(polygons));
+                Database.set(
+                        s,
+                        id++,
+                        p.get("team").getAsString(),
+                        p.get("name").getAsString(),
+                        p.get("manual").getAsBoolean(),
+                        p.get("km2").getAsDouble(),
+                        pack(polygons));
                 s.executeUpdate();
             }
         }
@@ -148,15 +168,19 @@ public final class Areas {
 
     private static byte[] pack(JsonArray polygons) {
         int bytes = 0;
-        for (JsonElement p : polygons) for (JsonElement ring : p.getAsJsonArray()) bytes += 4 + 8 * ring.getAsJsonArray().size();
+        for (JsonElement p : polygons)
+            for (JsonElement ring : p.getAsJsonArray())
+                bytes += 4 + 8 * ring.getAsJsonArray().size();
         ByteBuffer out = ByteBuffer.allocate(bytes);
-        for (JsonElement p : polygons) for (JsonElement ring : p.getAsJsonArray()) {
-            out.putInt(ring.getAsJsonArray().size());
-            for (JsonElement point : ring.getAsJsonArray()) {
-                JsonArray lonLat = point.getAsJsonArray();
-                out.putInt((int) Math.round(lonLat.get(0).getAsDouble() * UNITS)).putInt((int) Math.round(lonLat.get(1).getAsDouble() * UNITS));
+        for (JsonElement p : polygons)
+            for (JsonElement ring : p.getAsJsonArray()) {
+                out.putInt(ring.getAsJsonArray().size());
+                for (JsonElement point : ring.getAsJsonArray()) {
+                    JsonArray lonLat = point.getAsJsonArray();
+                    out.putInt((int) Math.round(lonLat.get(0).getAsDouble() * UNITS))
+                            .putInt((int) Math.round(lonLat.get(1).getAsDouble() * UNITS));
+                }
             }
-        }
         return out.array();
     }
 }

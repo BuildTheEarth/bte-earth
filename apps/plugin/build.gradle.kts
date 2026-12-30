@@ -13,6 +13,14 @@ dependencies {
 
 tasks.named<JavaCompile>("compileJava") { options.release = 21 }
 
+// Releases set the version with -Pversion, see .github/workflows/release.yml
+val pluginVersion = if (version == Project.DEFAULT_VERSION) "dev" else version.toString()
+
+tasks.named<ProcessResources>("processResources") {
+    inputs.property("version", pluginVersion)
+    filesMatching("plugin.yml") { expand("version" to pluginVersion) }
+}
+
 // One file for teams to drop into their plugins folder.
 tasks.named<Jar>("jar") {
     archiveFileName = "BteEarth.jar"

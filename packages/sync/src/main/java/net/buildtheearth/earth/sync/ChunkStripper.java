@@ -29,9 +29,11 @@ public final class ChunkStripper {
         try {
             boolean old = root.get("Level") instanceof Map; // before 1.18
             Map<String, Object> chunk = old ? map(root.get("Level")) : root;
-            if (!(root.get("DataVersion") instanceof Integer version) || !(chunk.get("Status") instanceof String status)
+            if (!(root.get("DataVersion") instanceof Integer version)
+                    || !(chunk.get("Status") instanceof String status)
                     || !FINISHED.contains(status.replace("minecraft:", ""))) return null;
-            if (!chunk.get("xPos").equals(chunkX) || !chunk.get("zPos").equals(chunkZ)) throw new IOException("Chunk is stored in the wrong place");
+            if (!chunk.get("xPos").equals(chunkX) || !chunk.get("zPos").equals(chunkZ))
+                throw new IOException("Chunk is stored in the wrong place");
 
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("DataVersion", version);
@@ -61,22 +63,29 @@ public final class ChunkStripper {
 
     /** Player heads with a picture, in a fixed order, and nothing else about them. */
     private static List<Object> heads(Object entities) {
-        SortedMap<List<Integer>, Object> out = new TreeMap<>(Comparator.<List<Integer>>comparingInt(p -> p.get(1)).thenComparingInt(p -> p.get(2)).thenComparingInt(p -> p.get(0)));
-        if (entities instanceof List<?> all) for (Object o : all) {
-            if (!(o instanceof Map<?, ?> e) || !"minecraft:skull".equals(e.get("id")) || !(e.get("x") instanceof Integer x) || !(e.get("y") instanceof Integer y) || !(e.get("z") instanceof Integer z)) continue;
-            String skin = HeadSkin.of(e);
-            if (skin == null) continue;
-            Map<String, Object> head = new LinkedHashMap<>();
-            head.put("id", "minecraft:skull");
-            head.put("x", x);
-            head.put("y", y);
-            head.put("z", z);
-            Map<String, Object> property = new LinkedHashMap<>();
-            property.put("name", "textures");
-            property.put("value", HeadSkin.property(skin));
-            head.put("profile", Map.of("properties", List.of(property)));
-            out.put(List.of(x, y, z), head);
-        }
+        SortedMap<List<Integer>, Object> out = new TreeMap<>(Comparator.<List<Integer>>comparingInt(p -> p.get(1))
+                .thenComparingInt(p -> p.get(2))
+                .thenComparingInt(p -> p.get(0)));
+        if (entities instanceof List<?> all)
+            for (Object o : all) {
+                if (!(o instanceof Map<?, ?> e)
+                        || !"minecraft:skull".equals(e.get("id"))
+                        || !(e.get("x") instanceof Integer x)
+                        || !(e.get("y") instanceof Integer y)
+                        || !(e.get("z") instanceof Integer z)) continue;
+                String skin = HeadSkin.of(e);
+                if (skin == null) continue;
+                Map<String, Object> head = new LinkedHashMap<>();
+                head.put("id", "minecraft:skull");
+                head.put("x", x);
+                head.put("y", y);
+                head.put("z", z);
+                Map<String, Object> property = new LinkedHashMap<>();
+                property.put("name", "textures");
+                property.put("value", HeadSkin.property(skin));
+                head.put("profile", Map.of("properties", List.of(property)));
+                out.put(List.of(x, y, z), head);
+            }
         return new ArrayList<>(out.values());
     }
 
@@ -86,6 +95,7 @@ public final class ChunkStripper {
         List<Object> palette;
         /** Palette index per block, or null when the whole section is one block. */
         short[] blocks;
+
         boolean[] opaque;
 
         boolean isOpaque(int i) {
@@ -107,16 +117,22 @@ public final class ChunkStripper {
             if (s.palette.isEmpty()) throw new IOException("Empty block palette");
             if (s.palette.size() > 1) s.blocks = unpack((long[]) states.get("data"), s.palette.size());
             s.opaque = new boolean[s.palette.size()];
-            for (int i = 0; i < s.opaque.length; i++) s.opaque[i] = opaque.test((String) map(s.palette.get(i)).get("Name"));
+            for (int i = 0; i < s.opaque.length; i++)
+                s.opaque[i] = opaque.test((String) map(s.palette.get(i)).get("Name"));
             all.put(s.y, s);
         }
 
         List<Object> out = new ArrayList<>();
         for (Section s : all.values()) {
             // sections of air say nothing, but one is kept so that empty chunks still count as generated
-            boolean air = s.palette.size() == 1 && AIR.contains(map(s.palette.getFirst()).get("Name"));
+            boolean air = s.palette.size() == 1
+                    && AIR.contains(map(s.palette.getFirst()).get("Name"));
             if (air && all.size() > 1 && !(out.isEmpty() && s == all.lastEntry().getValue())) continue;
-            boolean[] buried = buried(s, all.get((byte) (s.y - 1)), all.get((byte) (s.y + 1)), s == all.firstEntry().getValue());
+            boolean[] buried = buried(
+                    s,
+                    all.get((byte) (s.y - 1)),
+                    all.get((byte) (s.y + 1)),
+                    s == all.firstEntry().getValue());
             Map<String, Object> section = new LinkedHashMap<>();
             section.put("Y", s.y);
             section.put("block_states", pack(s, buried));
@@ -129,12 +145,18 @@ public final class ChunkStripper {
     /** Blocks on the chunk's sides always count as visible, because the neighbouring chunk is not known here. */
     private static boolean[] buried(Section s, Section below, Section above, boolean lowest) {
         boolean[] out = new boolean[4096];
-        for (int y = 0; y < 16; y++) for (int z = 1; z < 15; z++) for (int x = 1; x < 15; x++) {
-            int i = y << 8 | z << 4 | x;
-            out[i] = s.isOpaque(i) && s.isOpaque(i - 1) && s.isOpaque(i + 1) && s.isOpaque(i - 16) && s.isOpaque(i + 16)
-                    && (y > 0 ? s.isOpaque(i - 256) : below != null ? below.isOpaque(i + 15 * 256) : lowest)
-                    && (y < 15 ? s.isOpaque(i + 256) : above != null && above.isOpaque(i - 15 * 256));
-        }
+        for (int y = 0; y < 16; y++)
+            for (int z = 1; z < 15; z++)
+                for (int x = 1; x < 15; x++) {
+                    int i = y << 8 | z << 4 | x;
+                    out[i] = s.isOpaque(i)
+                            && s.isOpaque(i - 1)
+                            && s.isOpaque(i + 1)
+                            && s.isOpaque(i - 16)
+                            && s.isOpaque(i + 16)
+                            && (y > 0 ? s.isOpaque(i - 256) : below != null ? below.isOpaque(i + 15 * 256) : lowest)
+                            && (y < 15 ? s.isOpaque(i + 256) : above != null && above.isOpaque(i - 15 * 256));
+                }
         return out;
     }
 
@@ -176,10 +198,13 @@ public final class ChunkStripper {
      */
     private static Map<String, Object> canonical(Object stored) throws IOException {
         Map<String, Object> state = stored instanceof String ? Map.of("", stored) : map(stored), out = new TreeMap<>();
-        Object name = state.containsKey("Name") ? state.get("Name") : state.containsKey("id") ? state.get("id") : state.get("");
+        Object name = state.containsKey("Name")
+                ? state.get("Name")
+                : state.containsKey("id") ? state.get("id") : state.get("");
         if (!(name instanceof String)) throw new IOException("Block without a name");
         out.put("Name", name);
-        if (state.get(state.containsKey("Name") ? "Properties" : "properties") instanceof Map<?, ?> p && !p.isEmpty()) out.put("Properties", new TreeMap<>(map(p)));
+        if (state.get(state.containsKey("Name") ? "Properties" : "properties") instanceof Map<?, ?> p && !p.isEmpty())
+            out.put("Properties", new TreeMap<>(map(p)));
         return out;
     }
 

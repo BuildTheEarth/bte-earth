@@ -8,13 +8,21 @@ public final class TileModelAccess {
     private TileModelAccess() {}
 
     /** Nine floats per triangle. */
-    public static float[] positions(ArrayTileModel m) { return m.position; }
+    public static float[] positions(ArrayTileModel m) {
+        return m.position;
+    }
 
     /** Six floats per triangle. */
-    public static float[] uvs(ArrayTileModel m) { return m.uv; }
+    public static float[] uvs(ArrayTileModel m) {
+        return m.uv;
+    }
 
     /** Three floats per triangle. */
-    public static float[] colors(ArrayTileModel m) { return m.color; }
+    public static float[] colors(ArrayTileModel m) {
+        return m.color;
+    }
 
-    public static int[] materials(ArrayTileModel m) { return m.materialIndex; }
+    public static int[] materials(ArrayTileModel m) {
+        return m.materialIndex;
+    }
 }

@@ -1,14 +1,13 @@
 package net.buildtheearth.earth.ingest;
 
-import net.buildtheearth.earth.store.Database;
-import net.buildtheearth.earth.store.Metrics;
-
 import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
+import net.buildtheearth.earth.store.Database;
+import net.buildtheearth.earth.store.Metrics;
 
 /** What the database and the data folders say about the map: the queue, the converter, the servers and their worlds. */
 final class MapMetrics {
@@ -31,13 +30,16 @@ final class MapMetrics {
     MapMetrics(Database database, Map<String, String> settings) {
         this.database = database;
         for (String name : List.of("ARCHIVE_DIR", "TILES_DIR", "WORK_DIR"))
-            if (settings.containsKey(name)) folders.put(name.substring(0, name.length() - 4).toLowerCase(Locale.ROOT), Path.of(settings.get(name)));
+            if (settings.containsKey(name))
+                folders.put(name.substring(0, name.length() - 4).toLowerCase(Locale.ROOT), Path.of(settings.get(name)));
     }
 
     void addTo(Metrics metrics) {
         this.metrics = metrics;
         metrics.gauge("bteearth_database_up", "1 if the database answers")
-                .gauge("bteearth_tiles_waiting", "Changed full-detail tiles that wait for the converter; live ones are edits by players, the others a first upload or a new conversion")
+                .gauge(
+                        "bteearth_tiles_waiting",
+                        "Changed full-detail tiles that wait for the converter; live ones are edits by players, the others a first upload or a new conversion")
                 .gauge("bteearth_tiles_failed", "Tiles that the converter gave up on")
                 .gauge("bteearth_live_wait_seconds", "How long the oldest edit by a player waits for the converter")
                 .gauge("bteearth_worker_last_seen_timestamp_seconds", "When the converter last said that it runs")
@@ -45,7 +47,9 @@ final class MapMetrics {
                 .gauge("bteearth_server_last_seen_timestamp_seconds", "When a Minecraft server last used its token")
                 .gauge("bteearth_server_problem", "1 if a plugin says that it cannot sync")
                 .gauge("bteearth_server_info", "Versions of the plugin and Minecraft on a server")
-                .gauge("bteearth_world_regions_waiting", "Region files that a plugin still has to send for the first time")
+                .gauge(
+                        "bteearth_world_regions_waiting",
+                        "Region files that a plugin still has to send for the first time")
                 .gauge("bteearth_world_chunks_unreadable", "Chunks that a plugin cannot read")
                 .gauge("bteearth_world_area_km2", "Size of what a world sent")
                 .gauge("bteearth_map_tiles", "Tiles on the map, all levels together")
@@ -56,27 +60,34 @@ final class MapMetrics {
     }
 
     private void write(Metrics.Page page) throws SQLException {
-        try (Connection c = database.transaction(); Statement s = c.createStatement()) {
+        try (Connection c = database.transaction();
+                Statement s = c.createStatement()) {
             s.setQueryTimeout(8); // Prometheus stops waiting after 10 seconds
-            try (ResultSet r = s.executeQuery("select count(*) filter (where live and attempts < " + MAX_ATTEMPTS + "), count(*) filter (where not live and attempts < " + MAX_ATTEMPTS + "), "
-                    + "count(*) filter (where attempts >= " + MAX_ATTEMPTS + "), greatest(0, extract(epoch from now() - min(ready_at) filter (where live and attempts < " + MAX_ATTEMPTS + "))) from dirty_tiles")) {
+            try (ResultSet r = s.executeQuery("select count(*) filter (where live and attempts < " + MAX_ATTEMPTS
+                    + "), count(*) filter (where not live and attempts < " + MAX_ATTEMPTS + "), "
+                    + "count(*) filter (where attempts >= " + MAX_ATTEMPTS
+                    + "), greatest(0, extract(epoch from now() - min(ready_at) filter (where live and attempts < "
+                    + MAX_ATTEMPTS + "))) from dirty_tiles")) {
                 r.next();
                 page.add("bteearth_tiles_waiting", r.getLong(1), "live", "true");
                 page.add("bteearth_tiles_waiting", r.getLong(2), "live", "false");
                 page.add("bteearth_tiles_failed", r.getLong(3));
                 page.add("bteearth_live_wait_seconds", r.getDouble(4)); // null, when nothing waits, becomes 0
             }
-            try (ResultSet r = s.executeQuery("select extract(epoch from seen), problem from services where name = 'worker'")) {
+            try (ResultSet r =
+                    s.executeQuery("select extract(epoch from seen), problem from services where name = 'worker'")) {
                 if (r.next()) {
                     page.add("bteearth_worker_last_seen_timestamp_seconds", r.getDouble(1));
                     page.add("bteearth_worker_problem", r.getString(2).isEmpty() ? 0 : 1);
                 }
             }
-            try (ResultSet r = s.executeQuery("select name, extract(epoch from last_seen), report from servers where not revoked order by name")) {
+            try (ResultSet r = s.executeQuery(
+                    "select name, extract(epoch from last_seen), report from servers where not revoked order by name")) {
                 while (r.next()) server(page, r.getString(1), r.getDouble(2), r.getString(3));
             }
             if (counted == 0 || System.nanoTime() - counted > TimeUnit.SECONDS.toNanos(COUNT_SECONDS)) count(s);
-            for (World w : built) page.add("bteearth_world_area_km2", w.tiles * TILE_KM2, "server", w.server, "world", w.name);
+            for (World w : built)
+                page.add("bteearth_world_area_km2", w.tiles * TILE_KM2, "server", w.server, "world", w.name);
             page.add("bteearth_map_tiles", mapTiles);
             page.add("bteearth_database_bytes", databaseBytes);
             page.add("bteearth_database_up", 1);
@@ -89,7 +100,8 @@ final class MapMetrics {
     private void server(Metrics.Page page, String name, double seen, String json) {
         // so that the first upload after a restart is seen as a change
         metrics.add("bteearth_upload_bytes_total", 0, "server", name);
-        for (String live : List.of("false", "true")) metrics.add("bteearth_upload_chunks_total", 0, "server", name, "live", live);
+        for (String live : List.of("false", "true"))
+            metrics.add("bteearth_upload_chunks_total", 0, "server", name, "live", live);
         if (seen > 0) page.add("bteearth_server_last_seen_timestamp_seconds", seen, "server", name);
         if (json == null) return;
         ServerReport report;
@@ -101,18 +113,21 @@ final class MapMetrics {
         page.add("bteearth_server_info", 1, "server", name, "plugin", report.plugin(), "game", report.game());
         page.add("bteearth_server_problem", report.problem().isEmpty() ? 0 : 1, "server", name);
         Set<String> worlds = new HashSet<>(); // Prometheus refuses an answer that has a series twice
-        for (var w : report.worlds()) if (worlds.add(w.name())) {
-            page.add("bteearth_world_regions_waiting", w.waiting(), "server", name, "world", w.name());
-            page.add("bteearth_world_chunks_unreadable", w.unreadable(), "server", name, "world", w.name());
-        }
+        for (var w : report.worlds())
+            if (worlds.add(w.name())) {
+                page.add("bteearth_world_regions_waiting", w.waiting(), "server", name, "world", w.name());
+                page.add("bteearth_world_chunks_unreadable", w.unreadable(), "server", name, "world", w.name());
+            }
     }
 
     private void count(Statement s) throws SQLException {
         List<World> found = new ArrayList<>();
-        try (ResultSet r = s.executeQuery("select v.name, w.name, t.n from (select world_id, count(*) n from source_tiles group by world_id) t join worlds w on w.id = t.world_id join servers v on v.id = w.server_id")) {
+        try (ResultSet r = s.executeQuery(
+                "select v.name, w.name, t.n from (select world_id, count(*) n from source_tiles group by world_id) t join worlds w on w.id = t.world_id join servers v on v.id = w.server_id")) {
             while (r.next()) found.add(new World(r.getString(1), r.getString(2), r.getLong(3)));
         }
-        try (ResultSet r = s.executeQuery("select (select count(*) from tiles), pg_database_size(current_database())")) {
+        try (ResultSet r =
+                s.executeQuery("select (select count(*) from tiles), pg_database_size(current_database())")) {
             r.next();
             mapTiles = r.getLong(1);
             databaseBytes = r.getLong(2);
@@ -135,7 +150,8 @@ final class MapMetrics {
                             System.err.println("The size of " + f.getValue() + " is unknown: " + e);
                         }
                     }
-                    Thread.sleep(Math.max(TimeUnit.HOURS.toMillis(1), 20 * TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)));
+                    Thread.sleep(Math.max(
+                            TimeUnit.HOURS.toMillis(1), 20 * TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)));
                 }
             } catch (InterruptedException e) {
                 // the program stops
