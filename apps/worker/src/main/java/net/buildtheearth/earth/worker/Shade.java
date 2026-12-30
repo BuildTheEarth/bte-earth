@@ -17,7 +17,9 @@ final class Shade {
     }
 
     static int multiply(int a, int b) {
-        return (a >> 16 & 255) * (b >> 16 & 255) / 255 << 16 | (a >> 8 & 255) * (b >> 8 & 255) / 255 << 8 | (a & 255) * (b & 255) / 255;
+        return (a >> 16 & 255) * (b >> 16 & 255) / 255 << 16
+                | (a >> 8 & 255) * (b >> 8 & 255) / 255 << 8
+                | (a & 255) * (b & 255) / 255;
     }
 
     static int scale(int rgb, float f) {

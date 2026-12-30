@@ -29,6 +29,7 @@ public final class Metrics {
     private final Map<String, Kind> kinds = new ConcurrentHashMap<>();
     /** Per name, the labels as Prometheus writes them. */
     private final Map<String, Map<String, DoubleAdder>> counters = new ConcurrentSkipListMap<>();
+
     private final List<Source> sources = new CopyOnWriteArrayList<>();
 
     public Metrics() {
@@ -61,14 +62,17 @@ public final class Metrics {
 
     /** @param labels name, value, name, value */
     public void add(String counter, double amount, String... labels) {
-        counters.get(counter).computeIfAbsent(labels(labels), k -> new DoubleAdder()).add(amount);
+        counters.get(counter)
+                .computeIfAbsent(labels(labels), k -> new DoubleAdder())
+                .add(amount);
     }
 
     private static String labels(String... labels) {
         if (labels.length == 0) return "";
         StringJoiner out = new StringJoiner(",", "{", "}");
         for (int i = 0; i < labels.length; i += 2)
-            out.add(labels[i] + "=\"" + labels[i + 1].replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + '"');
+            out.add(labels[i] + "=\""
+                    + labels[i + 1].replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + '"');
         return out.toString();
     }
 
@@ -81,11 +85,19 @@ public final class Metrics {
         }
 
         private void line(String name, String labels, double value) {
-            String number = value == Math.rint(value) && Math.abs(value) < 1e15 ? Long.toString((long) value) : Double.toString(value);
+            String number = value == Math.rint(value) && Math.abs(value) < 1e15
+                    ? Long.toString((long) value)
+                    : Double.toString(value);
             lines.computeIfAbsent(name, n -> {
-                Kind kind = Objects.requireNonNull(kinds.get(n), n);
-                return new StringBuilder("# HELP " + n + ' ' + kind.help + "\n# TYPE " + n + ' ' + kind.type + '\n');
-            }).append(name).append(labels).append(' ').append(number).append('\n');
+                        Kind kind = Objects.requireNonNull(kinds.get(n), n);
+                        return new StringBuilder(
+                                "# HELP " + n + ' ' + kind.help + "\n# TYPE " + n + ' ' + kind.type + '\n');
+                    })
+                    .append(name)
+                    .append(labels)
+                    .append(' ')
+                    .append(number)
+                    .append('\n');
         }
     }
 
@@ -106,7 +118,8 @@ public final class Metrics {
     /** Serves /metrics when METRICS_PORT is set. HOST is the address to listen on. */
     public void serve(Map<String, String> settings) throws IOException {
         String port = settings.getOrDefault("METRICS_PORT", "");
-        if (!port.isBlank()) serve(new InetSocketAddress(settings.getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(port)));
+        if (!port.isBlank())
+            serve(new InetSocketAddress(settings.getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(port)));
     }
 
     /**
@@ -146,8 +159,10 @@ public final class Metrics {
         boolean found = first.length > 1 && first[1].split("\\?", 2)[0].equals("/metrics");
         byte[] body = found ? text().getBytes(StandardCharsets.UTF_8) : new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.writeBytes(("HTTP/1.1 " + (found ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\nContent-Length: " + body.length
-                + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.writeBytes(("HTTP/1.1 " + (found ? "200 OK" : "404 Not Found")
+                        + "\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\nContent-Length: " + body.length
+                        + "\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
         out.writeBytes(body);
         call.getOutputStream().write(out.toByteArray());
     }

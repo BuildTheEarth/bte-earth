@@ -1,14 +1,13 @@
 package net.buildtheearth.earth.worker;
 
-import net.buildtheearth.earth.store.Archive;
-import net.buildtheearth.earth.store.Database;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
+import net.buildtheearth.earth.store.Archive;
+import net.buildtheearth.earth.store.Database;
 
 /**
  * Usage: worker WORLD_FOLDER OUTPUT_FOLDER RESOURCE_PACK... [--region X,Z]
@@ -33,44 +32,69 @@ public final class Main {
         Resources resources = new Resources(paths.subList(2, paths.size()));
         BlockWorld world = new BlockWorld(paths.get(0), resources, false);
         String only = region;
-        var regions = world.regions().stream().filter(r -> only == null || only.equals(r.getX() + "," + r.getY())).toList();
+        var regions = world.regions().stream()
+                .filter(r -> only == null || only.equals(r.getX() + "," + r.getY()))
+                .toList();
         int threads = Runtime.getRuntime().availableProcessors();
         long start = System.nanoTime();
         TileFiles files = new TileFiles(resources, paths.get(1), uri -> {});
         new TilesetBuilder(world, files).build(regions, threads);
         double seconds = (System.nanoTime() - start) / 1e9, km2 = regions.size() * 0.512 * 0.512;
 
-        System.out.printf("%d regions (%.2f million blocks of ground) in %.1f s on %d threads%n", regions.size(), km2, seconds, threads);
+        System.out.printf(
+                "%d regions (%.2f million blocks of ground) in %.1f s on %d threads%n",
+                regions.size(), km2, seconds, threads);
         System.out.println("level  tiles      quads      MB  MB/km2  ms/tile");
         long bytes = 0;
         for (int i = 0; i < TileFiles.LEVELS; i++) {
             var s = files.stats[i];
             long tiles = Math.max(1, s.tiles.sum());
             bytes += s.bytes.sum();
-            System.out.printf("%5d %6d %10d %7.2f %7.2f %8.0f%n", i, s.tiles.sum(), s.quads.sum(), s.bytes.sum() / 1e6, s.bytes.sum() / 1e6 / km2, s.nanos.sum() / 1e6 / tiles);
+            System.out.printf(
+                    "%5d %6d %10d %7.2f %7.2f %8.0f%n",
+                    i,
+                    s.tiles.sum(),
+                    s.quads.sum(),
+                    s.bytes.sum() / 1e6,
+                    s.bytes.sum() / 1e6 / km2,
+                    s.nanos.sum() / 1e6 / tiles);
         }
-        System.out.printf("total %.2f MB, %.2f MB/km2, %.1f core-seconds/km2%n", bytes / 1e6, bytes / 1e6 / km2, seconds * threads / km2);
+        System.out.printf(
+                "total %.2f MB, %.2f MB/km2, %.1f core-seconds/km2%n",
+                bytes / 1e6, bytes / 1e6 / km2, seconds * threads / km2);
         System.exit(0); // BlueMap keeps background threads alive
     }
 
     private static void serve(List<Path> packs) throws Exception {
         Database database = new Database(setting("DATABASE_URL"));
-        int threads = Integer.parseInt(System.getenv().getOrDefault("THREADS", "" + Runtime.getRuntime().availableProcessors()));
-        try (LiveConverter converter = new LiveConverter(database, new Archive(Path.of(setting("ARCHIVE_DIR"))), new Resources(packs),
-                Path.of(setting("TILES_DIR")), Path.of(setting("WORK_DIR")), threads)) {
+        int threads = Integer.parseInt(System.getenv()
+                .getOrDefault("THREADS", "" + Runtime.getRuntime().availableProcessors()));
+        try (LiveConverter converter = new LiveConverter(
+                database,
+                new Archive(Path.of(setting("ARCHIVE_DIR"))),
+                new Resources(packs),
+                Path.of(setting("TILES_DIR")),
+                Path.of(setting("WORK_DIR")),
+                threads)) {
             converter.metrics.serve(System.getenv());
             System.out.println("Waiting for changed chunks");
             AtomicReference<String> problem = new AtomicReference<>("");
             Thread loop = Thread.currentThread();
-            var heart = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("heartbeat").factory());
-            heart.scheduleWithFixedDelay(() -> {
-                try {
-                    if (loop.isAlive()) database.beat("worker", problem.get());
-                } catch (Throwable e) {
-                    // Anything thrown here would stop the heartbeat for good, also when memory is short for a moment.
-                    // The monitor notices a database that is down by itself.
-                }
-            }, 0, 30, TimeUnit.SECONDS);
+            var heart = Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().daemon().name("heartbeat").factory());
+            heart.scheduleWithFixedDelay(
+                    () -> {
+                        try {
+                            if (loop.isAlive()) database.beat("worker", problem.get());
+                        } catch (Throwable e) {
+                            // Anything thrown here would stop the heartbeat for good, also when memory is short for a
+                            // moment.
+                            // The monitor notices a database that is down by itself.
+                        }
+                    },
+                    0,
+                    30,
+                    TimeUnit.SECONDS);
             while (true) {
                 boolean busy = false;
                 try {

@@ -13,9 +13,11 @@ import java.util.zip.GZIPOutputStream;
 final class CellGrid {
     /** Cell values: empty, solid but never visible, or a look made by {@link #look}. */
     static final long EMPTY = 0, HIDDEN = 1;
+
     private static final long VISIBLE = 1L << 63, WATER = 1L << 62;
     /** Bits 53 to 61 tell how much of the surface is water, also if the cell looks like something else. */
     private static final int WET_SHIFT = 53, ALL_WET = 256;
+
     private static final long WET = 511L << WET_SHIFT;
     /** A cell looks like water from this share on. Less than half, or streams would come and go along their way. */
     private static final int LOOKS_WET = ALL_WET / 4;
@@ -93,49 +95,59 @@ final class CellGrid {
     CellGrid half() {
         CellGrid out = new CellGrid(size / 2, (height + 1) / 2, baseY);
         Mix tops = new Mix(), sides = new Mix(), waters = new Mix();
-        for (int y = 0; y < out.height; y++) for (int z = 0; z < out.size; z++) for (int x = 0; x < out.size; x++) {
-            if (y * 2 + 1 < height) {
-                // most of a tile is plain air or buried
-                int i = index(x * 2, y * 2, z * 2), up = i + size * size;
-                long c = cells[i];
-                if ((c == EMPTY || c == HIDDEN) && cells[i + 1] == c && cells[i + size] == c && cells[i + size + 1] == c
-                        && cells[up] == c && cells[up + 1] == c && cells[up + size] == c && cells[up + size + 1] == c) {
-                    out.cells[out.index(x, y, z)] = c;
-                    continue;
+        for (int y = 0; y < out.height; y++)
+            for (int z = 0; z < out.size; z++)
+                for (int x = 0; x < out.size; x++) {
+                    if (y * 2 + 1 < height) {
+                        // most of a tile is plain air or buried
+                        int i = index(x * 2, y * 2, z * 2), up = i + size * size;
+                        long c = cells[i];
+                        if ((c == EMPTY || c == HIDDEN)
+                                && cells[i + 1] == c
+                                && cells[i + size] == c
+                                && cells[i + size + 1] == c
+                                && cells[up] == c
+                                && cells[up + 1] == c
+                                && cells[up + size] == c
+                                && cells[up + size + 1] == c) {
+                            out.cells[out.index(x, y, z)] = c;
+                            continue;
+                        }
+                    }
+                    int solid = 0, wet = 0, columns = 0, seen = 0;
+                    tops.clear();
+                    sides.clear();
+                    waters.clear();
+                    for (int i = 7; i >= 0; i--) {
+                        int cy = y * 2 + (i >> 2);
+                        if (cy >= height) continue;
+                        long c = get(x * 2 + (i & 1), cy, z * 2 + (i >> 1 & 1));
+                        if (c == EMPTY) continue;
+                        solid++;
+                        // the upper one of each column is what one sees
+                        if ((columns >> (i & 3) & 1) == 0) {
+                            columns |= 1 << (i & 3);
+                            wet += wet(c);
+                        }
+                        if (c == HIDDEN) continue;
+                        if ((c & WATER) != 0) {
+                            waters.add(top(c));
+                            continue;
+                        }
+                        sides.add(side(c));
+                        // not what lies below another one
+                        if ((seen >> (i & 3) & 1) == 0) {
+                            seen |= 1 << (i & 3);
+                            tops.add(top(c));
+                        }
+                    }
+                    if (solid < 4) continue;
+                    wet /= 4;
+                    long look = waters.n > 0 && (wet >= LOOKS_WET || sides.n == 0)
+                            ? look(waters.color(), waters.color()) | WATER
+                            : sides.n > 0 ? look(tops.color(), sides.color()) : HIDDEN;
+                    out.cells[out.index(x, y, z)] = look == HIDDEN ? HIDDEN : look | (long) wet << WET_SHIFT;
                 }
-            }
-            int solid = 0, wet = 0, columns = 0, seen = 0;
-            tops.clear();
-            sides.clear();
-            waters.clear();
-            for (int i = 7; i >= 0; i--) {
-                int cy = y * 2 + (i >> 2);
-                if (cy >= height) continue;
-                long c = get(x * 2 + (i & 1), cy, z * 2 + (i >> 1 & 1));
-                if (c == EMPTY) continue;
-                solid++;
-                // the upper one of each column is what one sees
-                if ((columns >> (i & 3) & 1) == 0) {
-                    columns |= 1 << (i & 3);
-                    wet += wet(c);
-                }
-                if (c == HIDDEN) continue;
-                if ((c & WATER) != 0) {
-                    waters.add(top(c));
-                    continue;
-                }
-                sides.add(side(c));
-                // not what lies below another one
-                if ((seen >> (i & 3) & 1) == 0) {
-                    seen |= 1 << (i & 3);
-                    tops.add(top(c));
-                }
-            }
-            if (solid < 4) continue;
-            wet /= 4;
-            long look = waters.n > 0 && (wet >= LOOKS_WET || sides.n == 0) ? look(waters.color(), waters.color()) | WATER : sides.n > 0 ? look(tops.color(), sides.color()) : HIDDEN;
-            out.cells[out.index(x, y, z)] = look == HIDDEN ? HIDDEN : look | (long) wet << WET_SHIFT;
-        }
         return out;
     }
 
@@ -146,7 +158,10 @@ final class CellGrid {
     private static long fromTextures(long c, int[] average) {
         if (c == EMPTY || c == HIDDEN) return c;
         int tint = (int) c & 0xFFFFFF, top = average[(int) (c >> 38) & 8191], side = average[(int) (c >> 25) & 8191];
-        return look((c >> 51 & 1) == 1 ? Shade.multiply(top, tint) : top, (c >> 52 & 1) == 1 ? Shade.multiply(side, tint) : side) | c & (WATER | WET);
+        return look(
+                        (c >> 51 & 1) == 1 ? Shade.multiply(top, tint) : top,
+                        (c >> 52 & 1) == 1 ? Shade.multiply(side, tint) : side)
+                | c & (WATER | WET);
     }
 
     /** Saves the grid, so that a later change nearby does not need to read this tile's blocks again. */
@@ -154,7 +169,11 @@ final class CellGrid {
         Files.createDirectories(file.getParent());
         Path temporary = Files.createTempFile(file.getParent(), "new", ".tmp");
         try (var out = new GZIPOutputStream(Files.newOutputStream(temporary), 1 << 16)) {
-            ByteBuffer b = ByteBuffer.allocate(16 + cells.length * 8).putInt(COLORS).putInt(size).putInt(height).putInt(baseY);
+            ByteBuffer b = ByteBuffer.allocate(16 + cells.length * 8)
+                    .putInt(COLORS)
+                    .putInt(size)
+                    .putInt(height)
+                    .putInt(baseY);
             b.asLongBuffer().put(cells);
             out.write(b.array());
         }
@@ -171,7 +190,8 @@ final class CellGrid {
             int first = b.getInt();
             CellGrid grid = new CellGrid(first == COLORS ? b.getInt() : first, b.getInt(), b.getInt());
             b.asLongBuffer().get(grid.cells);
-            if (first != COLORS) for (int i = 0; i < grid.cells.length; i++) grid.cells[i] = fromTextures(grid.cells[i], average);
+            if (first != COLORS)
+                for (int i = 0; i < grid.cells.length; i++) grid.cells[i] = fromTextures(grid.cells[i], average);
             return grid;
         } catch (NoSuchFileException e) {
             return null;
@@ -181,29 +201,34 @@ final class CellGrid {
     /** Joins four quarter grids (x + 2 * z order, null = nothing generated) into one. */
     static CellGrid join(CellGrid[] parts, int partSize, int cellBlocks) {
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
-        for (CellGrid p : parts) if (p != null) {
-            minY = Math.min(minY, p.baseY);
-            maxY = Math.max(maxY, p.baseY + p.height * cellBlocks);
-        }
+        for (CellGrid p : parts)
+            if (p != null) {
+                minY = Math.min(minY, p.baseY);
+                maxY = Math.max(maxY, p.baseY + p.height * cellBlocks);
+            }
         CellGrid out = new CellGrid(partSize * 2, (maxY - minY) / cellBlocks, minY);
-        for (int i = 0; i < 4; i++) if (parts[i] != null) {
-            CellGrid p = parts[i];
-            int dy = (p.baseY - minY) / cellBlocks, dx = (i & 1) * partSize, dz = (i >> 1) * partSize;
-            for (int y = 0; y < p.height; y++) for (int z = 0; z < partSize; z++)
-                System.arraycopy(p.cells, p.index(0, y, z), out.cells, out.index(dx, y + dy, z + dz), partSize);
-        }
+        for (int i = 0; i < 4; i++)
+            if (parts[i] != null) {
+                CellGrid p = parts[i];
+                int dy = (p.baseY - minY) / cellBlocks, dx = (i & 1) * partSize, dz = (i >> 1) * partSize;
+                for (int y = 0; y < p.height; y++)
+                    for (int z = 0; z < partSize; z++)
+                        System.arraycopy(p.cells, p.index(0, y, z), out.cells, out.index(dx, y + dy, z + dz), partSize);
+            }
         return out;
     }
 
     /** Colours seen from straight above, 0 where there is nothing. */
     int[] topView() {
         int[] out = new int[size * size];
-        for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) for (int y = height - 1; y >= 0; y--) {
-            long c = get(x, y, z);
-            if (c == EMPTY || c == HIDDEN) continue;
-            out[z * size + x] = 0xFF000000 | top(c);
-            break;
-        }
+        for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++)
+                for (int y = height - 1; y >= 0; y--) {
+                    long c = get(x, y, z);
+                    if (c == EMPTY || c == HIDDEN) continue;
+                    out[z * size + x] = 0xFF000000 | top(c);
+                    break;
+                }
         return out;
     }
 
@@ -256,7 +281,13 @@ final class CellGrid {
                 if (k == 0 ? x == 0 : k == 2 && z == 0) continue;
                 int j = k == 0 ? i - 1 : k == 2 ? i - size : i;
                 if (levels[j] != (k == 1 ? y - 1 : y)) continue;
-                int c = colors[j], d = Math.max(Math.abs((c >> 16 & 255) - (wanted >> 16 & 255)), Math.max(Math.abs((c >> 8 & 255) - (wanted >> 8 & 255)), Math.abs((c & 255) - (wanted & 255))));
+                int c = colors[j],
+                        d =
+                                Math.max(
+                                        Math.abs((c >> 16 & 255) - (wanted >> 16 & 255)),
+                                        Math.max(
+                                                Math.abs((c >> 8 & 255) - (wanted >> 8 & 255)),
+                                                Math.abs((c & 255) - (wanted & 255))));
                 if (d < least) {
                     least = d;
                     best = c;
@@ -278,23 +309,32 @@ final class CellGrid {
         merger.start(size, height, looks);
         Paint[] paints = new Paint[6];
         for (int i = 0; i < 6; i++) paints[i] = new Paint(i);
-        for (long c : cells) if (c != EMPTY && c != HIDDEN) for (int i = 0; i < 6; i++) paints[i].palette.add(i == 3 ? top(c) : side(c));
-        for (int y = 0; y < height; y++) for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) {
-            long c = get(x, y, z);
-            if (c == EMPTY || c == HIDDEN) continue;
-            for (int face = 0; face < 6; face++) {
-                int axis = face >> 1;
-                boolean positive = (face & 1) == 1;
-                int d = positive ? 1 : -1;
-                int nx = x + (axis == 0 ? d : 0), ny = y + (axis == 1 ? d : 0), nz = z + (axis == 2 ? d : 0);
-                boolean inside = nx >= 0 && nz >= 0 && ny >= 0 && nx < size && nz < size && ny < height;
-                if (inside ? get(nx, ny, nz) != EMPTY : ny < 0) continue;
-                int color = Shade.apply(paints[face].color(x, y, z, axis == 1 && positive ? top(c) : side(c)), axis, positive);
-                int plane = (axis == 0 ? x : axis == 1 ? y : z) + (positive ? 1 : 0);
-                int a = axis == 0 ? z : x, b = axis == 1 ? z : y;
-                merger.add(plane * 16, a, b, looks.id(new FaceMerger.Look(axis, positive, white, color, MeshBuffer.OPAQUE, 1, 0, 0, axis == 1 ? 1 : -1)));
-            }
-        }
+        for (long c : cells)
+            if (c != EMPTY && c != HIDDEN) for (int i = 0; i < 6; i++) paints[i].palette.add(i == 3 ? top(c) : side(c));
+        for (int y = 0; y < height; y++)
+            for (int z = 0; z < size; z++)
+                for (int x = 0; x < size; x++) {
+                    long c = get(x, y, z);
+                    if (c == EMPTY || c == HIDDEN) continue;
+                    for (int face = 0; face < 6; face++) {
+                        int axis = face >> 1;
+                        boolean positive = (face & 1) == 1;
+                        int d = positive ? 1 : -1;
+                        int nx = x + (axis == 0 ? d : 0), ny = y + (axis == 1 ? d : 0), nz = z + (axis == 2 ? d : 0);
+                        boolean inside = nx >= 0 && nz >= 0 && ny >= 0 && nx < size && nz < size && ny < height;
+                        if (inside ? get(nx, ny, nz) != EMPTY : ny < 0) continue;
+                        int color = Shade.apply(
+                                paints[face].color(x, y, z, axis == 1 && positive ? top(c) : side(c)), axis, positive);
+                        int plane = (axis == 0 ? x : axis == 1 ? y : z) + (positive ? 1 : 0);
+                        int a = axis == 0 ? z : x, b = axis == 1 ? z : y;
+                        merger.add(
+                                plane * 16,
+                                a,
+                                b,
+                                looks.id(new FaceMerger.Look(
+                                        axis, positive, white, color, MeshBuffer.OPAQUE, 1, 0, 0, axis == 1 ? 1 : -1)));
+                    }
+                }
         MeshBuffer out = new MeshBuffer();
         merger.emit(out);
         return out;

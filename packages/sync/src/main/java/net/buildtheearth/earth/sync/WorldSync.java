@@ -25,6 +25,7 @@ public final class WorldSync {
     private final Consumer<String> log;
     /** Modified time and size of every region file already handled. */
     private final Map<RegionFile.Position, long[]> known = new HashMap<>();
+
     private final Map<RegionFile.Position, Integer> unreadable = new HashMap<>();
     private final Set<String> reported = new HashSet<>();
 
@@ -32,7 +33,15 @@ public final class WorldSync {
      * @param regions the world's folder of .mca files; it is only ever read
      * @param states  folder for this world's upload state
      */
-    public WorldSync(String name, Path regions, Path states, ChunkStripper stripper, Uploader uploader, RateLimiter disk, Consumer<String> log) throws IOException {
+    public WorldSync(
+            String name,
+            Path regions,
+            Path states,
+            ChunkStripper stripper,
+            Uploader uploader,
+            RateLimiter disk,
+            Consumer<String> log)
+            throws IOException {
         this.name = name;
         this.regions = regions;
         this.states = Files.createDirectories(states);
@@ -42,7 +51,8 @@ public final class WorldSync {
         this.log = log;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(states, "*.state")) {
             for (Path f : files) {
-                var p = RegionFile.Position.of(Path.of(f.getFileName().toString().replace(".state", ".mca")));
+                var p = RegionFile.Position.of(
+                        Path.of(f.getFileName().toString().replace(".state", ".mca")));
                 if (p != null) known.put(p, RegionState.fileInfo(f));
             }
         }
@@ -86,14 +96,18 @@ public final class WorldSync {
             uploaded += handle(f.file, f.position, f.modified, f.size, false);
             done++;
         }
-        return new Progress(uploaded, fresh.size() - done, unreadable.values().stream().mapToInt(Integer::intValue).sum());
+        return new Progress(
+                uploaded,
+                fresh.size() - done,
+                unreadable.values().stream().mapToInt(Integer::intValue).sum());
     }
 
     private Path stateFile(RegionFile.Position p) {
         return states.resolve(p.fileName().replace(".mca", ".state"));
     }
 
-    private int handle(Path file, RegionFile.Position p, long modified, long size, boolean live) throws IOException, InterruptedException {
+    private int handle(Path file, RegionFile.Position p, long modified, long size, boolean live)
+            throws IOException, InterruptedException {
         RegionState state = RegionState.load(stateFile(p));
         state.modified = state.size = 0;
         Batch batch = new Batch(state, stateFile(p), live);
@@ -118,7 +132,10 @@ public final class WorldSync {
                     complete = false; // usually a save in progress; the next pass tries again
                     if (now - saved > 120) {
                         bad++;
-                        if (reported.add("unreadable")) log.accept("Some chunks of " + name + " cannot be read and will be missing from the map. The first is chunk " + x + ", " + z + ": " + e.getMessage());
+                        if (reported.add("unreadable"))
+                            log.accept("Some chunks of " + name
+                                    + " cannot be read and will be missing from the map. The first is chunk " + x + ", "
+                                    + z + ": " + e.getMessage());
                     }
                     continue;
                 }
@@ -140,17 +157,20 @@ public final class WorldSync {
             state.size = size;
         }
         state.save(stateFile(p));
-        known.put(p, new long[]{state.modified, state.size});
+        known.put(p, new long[] {state.modified, state.size});
         return batch.uploaded;
     }
 
     /** Region files that were deleted, for example to regenerate an area. */
     private int removeMissing(Set<RegionFile.Position> present) throws IOException, InterruptedException {
-        List<RegionFile.Position> missing = known.keySet().stream().filter(p -> !present.contains(p)).toList();
+        List<RegionFile.Position> missing =
+                known.keySet().stream().filter(p -> !present.contains(p)).toList();
         if (missing.isEmpty()) return 0;
         // A disk that is not mounted must not wipe the map.
         if (missing.size() > 4 && missing.size() * 2 > known.size()) {
-            if (reported.add("missing")) log.accept(missing.size() + " of " + known.size() + " region files of " + name + " are gone. Nothing is removed from the map until most are back.");
+            if (reported.add("missing"))
+                log.accept(missing.size() + " of " + known.size() + " region files of " + name
+                        + " are gone. Nothing is removed from the map until most are back.");
             return 0;
         }
         int removed = 0;
@@ -158,7 +178,8 @@ public final class WorldSync {
             RegionState state = RegionState.load(stateFile(p));
             Batch batch = new Batch(state, stateFile(p), true);
             for (int c = 0; c < RegionFile.CHUNKS; c++)
-                if (state.hashes[c] != 0) batch.add(c, 0, 0, new ChunkBatch.Update(p.x() * 32 + (c & 31), p.z() * 32 + (c >> 5), null));
+                if (state.hashes[c] != 0)
+                    batch.add(c, 0, 0, new ChunkBatch.Update(p.x() * 32 + (c & 31), p.z() * 32 + (c >> 5), null));
             batch.send();
             Files.deleteIfExists(stateFile(p));
             known.remove(p);
@@ -185,7 +206,7 @@ public final class WorldSync {
 
         void add(int chunk, int saved, long hash, ChunkBatch.Update update) throws IOException, InterruptedException {
             updates.add(update);
-            after.add(new long[]{chunk, saved, hash});
+            after.add(new long[] {chunk, saved, hash});
             bytes += update.nbt() == null ? 0 : update.nbt().length;
             if (bytes >= BATCH_BYTES) {
                 send();

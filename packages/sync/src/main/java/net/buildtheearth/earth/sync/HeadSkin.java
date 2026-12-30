@@ -6,8 +6,10 @@ import java.util.regex.Pattern;
 
 /** Finds which picture a player head shows. Only the name of that picture on Mojang's server is used, never whose head it is. */
 public final class HeadSkin {
-    private static final Pattern START = Pattern.compile("\"SKIN\"\\s*:"), OTHERS = Pattern.compile("\"(CAPE|ELYTRA)\"\\s*:");
-    private static final Pattern ADDRESS = Pattern.compile("textures\\.minecraft\\.net/texture/([0-9a-f]{1,64})(?![0-9a-zA-Z])");
+    private static final Pattern START = Pattern.compile("\"SKIN\"\\s*:"),
+            OTHERS = Pattern.compile("\"(CAPE|ELYTRA)\"\\s*:");
+    private static final Pattern ADDRESS =
+            Pattern.compile("textures\\.minecraft\\.net/texture/([0-9a-f]{1,64})(?![0-9a-zA-Z])");
 
     private HeadSkin() {}
 
@@ -29,14 +31,21 @@ public final class HeadSkin {
 
     /** The smallest property that stands for a picture. */
     static String property(String skin) {
-        return Base64.getEncoder().encodeToString(("{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + skin + "\"}}}").getBytes(StandardCharsets.UTF_8));
+        return Base64.getEncoder()
+                .encodeToString(
+                        ("{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + skin + "\"}}}")
+                                .getBytes(StandardCharsets.UTF_8));
     }
 
     /** @param head a stored head, as written by any version since 1.13
      *  @return the picture's name, or null if it has none, or only the name of a player */
     static String of(Map<?, ?> head) {
-        Object properties = head.get("profile") instanceof Map<?, ?> p ? p.get("properties") : head.get("SkullOwner") instanceof Map<?, ?> o ? o.get("Properties") : null;
-        List<?> list = properties instanceof List<?> l ? l : properties instanceof Map<?, ?> m && m.get("textures") instanceof List<?> l ? l : List.of();
+        Object properties = head.get("profile") instanceof Map<?, ?> p
+                ? p.get("properties")
+                : head.get("SkullOwner") instanceof Map<?, ?> o ? o.get("Properties") : null;
+        List<?> list = properties instanceof List<?> l
+                ? l
+                : properties instanceof Map<?, ?> m && m.get("textures") instanceof List<?> l ? l : List.of();
         for (Object o : list) {
             Object value = o;
             if (o instanceof Map<?, ?> m) {

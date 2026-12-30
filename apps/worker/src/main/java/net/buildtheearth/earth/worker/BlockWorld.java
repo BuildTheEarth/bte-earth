@@ -8,7 +8,6 @@ import de.bluecolored.bluemap.core.resources.pack.datapack.DataPack;
 import de.bluecolored.bluemap.core.resources.pack.resourcepack.ResourcePack;
 import de.bluecolored.bluemap.core.resources.pack.resourcepack.texture.Texture;
 import de.bluecolored.bluemap.core.world.mca.MCAWorld;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
@@ -26,13 +25,40 @@ final class BlockWorld {
 
     static final RenderSettings SETTINGS = new RenderSettings() {
         // Hidden spaces are removed by TileMesher, which does not need stored light data.
-        @Override public int getRemoveCavesBelowY() { return Integer.MIN_VALUE; }
-        @Override public int getCaveDetectionOceanFloor() { return 0; }
-        @Override public boolean isCaveDetectionUsesBlockLight() { return false; }
-        @Override public float getAmbientLight() { return 1; }
-        @Override public Mask getRenderMask() { return Mask.ALL; }
-        @Override public boolean isSaveHiresLayer() { return true; }
-        @Override public boolean isRenderTopOnly() { return false; }
+        @Override
+        public int getRemoveCavesBelowY() {
+            return Integer.MIN_VALUE;
+        }
+
+        @Override
+        public int getCaveDetectionOceanFloor() {
+            return 0;
+        }
+
+        @Override
+        public boolean isCaveDetectionUsesBlockLight() {
+            return false;
+        }
+
+        @Override
+        public float getAmbientLight() {
+            return 1;
+        }
+
+        @Override
+        public Mask getRenderMask() {
+            return Mask.ALL;
+        }
+
+        @Override
+        public boolean isSaveHiresLayer() {
+            return true;
+        }
+
+        @Override
+        public boolean isRenderTopOnly() {
+            return false;
+        }
     };
 
     BlockWorld(Path worldFolder, Resources shared, boolean strict) throws IOException, InterruptedException {

@@ -20,7 +20,8 @@ final class Lz4 {
             int method = in.get() & 0xF0, packed = in.getInt(), size = in.getInt();
             in.getInt(); // checksum; damaged data is caught when the NBT is read
             if (size == 0) return out.toByteArray();
-            if (packed < 0 || packed > in.remaining() || size < 0 || size > MAX_BLOCK) throw new IOException("Damaged LZ4 block");
+            if (packed < 0 || packed > in.remaining() || size < 0 || size > MAX_BLOCK)
+                throw new IOException("Damaged LZ4 block");
             byte[] block = new byte[packed];
             in.get(block);
             if (method == 0x10) out.write(block);

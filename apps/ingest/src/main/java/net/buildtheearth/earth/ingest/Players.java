@@ -1,19 +1,19 @@
 package net.buildtheearth.earth.ingest;
 
 import com.google.gson.*;
-import net.buildtheearth.earth.projection.BteProjection;
-import net.buildtheearth.earth.projection.OutOfBoundsException;
-import net.buildtheearth.earth.store.Database;
-
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import net.buildtheearth.earth.projection.BteProjection;
+import net.buildtheearth.earth.projection.OutOfBoundsException;
+import net.buildtheearth.earth.store.Database;
 
 /** Who is where right now. Only kept in memory: positions are never stored. */
 final class Players {
     /** Plugins repeat their list every few seconds, so a server that is silent for this long has stopped. */
     private static final long KEEP = 20_000;
+
     private static final int MAX_PLAYERS = 1000;
 
     interface Worlds {
@@ -33,13 +33,20 @@ final class Players {
         List<JsonObject> players = new ArrayList<>();
         try {
             JsonElement message = JsonParser.parseString(json);
-            JsonArray list = message.isJsonArray() ? message.getAsJsonArray() : message.getAsJsonObject().getAsJsonArray("players");
+            JsonArray list = message.isJsonArray()
+                    ? message.getAsJsonArray()
+                    : message.getAsJsonObject().getAsJsonArray("players");
             if (list.size() > MAX_PLAYERS) throw new IOException("Too many players");
             for (JsonElement e : list) {
                 JsonObject p = e.getAsJsonObject();
-                String name = p.get("name").getAsString(), skin = p.get("skin").getAsString(), world = p.get("world").getAsString();
-                double x = p.get("x").getAsDouble(), y = p.get("y").getAsDouble(), z = p.get("z").getAsDouble();
-                if (name.isBlank() || name.length() > 40 || name.chars().anyMatch(Character::isISOControl)) throw new IOException("Bad player name");
+                String name = p.get("name").getAsString(),
+                        skin = p.get("skin").getAsString(),
+                        world = p.get("world").getAsString();
+                double x = p.get("x").getAsDouble(),
+                        y = p.get("y").getAsDouble(),
+                        z = p.get("z").getAsDouble();
+                if (name.isBlank() || name.length() > 40 || name.chars().anyMatch(Character::isISOControl))
+                    throw new IOException("Bad player name");
                 if (!Double.isFinite(x + y + z) || Math.abs(y) > 100_000) throw new IOException("Bad player position");
                 if (!known.containsKey(world)) known.put(world, worlds.find(world));
                 Database.World w = known.get(world);
@@ -58,7 +65,11 @@ final class Players {
                 o.addProperty("height", y + w.offsetY());
                 players.add(o);
             }
-        } catch (JsonParseException | IllegalStateException | NullPointerException | UnsupportedOperationException | NumberFormatException e) {
+        } catch (JsonParseException
+                | IllegalStateException
+                | NullPointerException
+                | UnsupportedOperationException
+                | NumberFormatException e) {
             throw new IOException("Bad player list");
         }
         reports.put(server, new Report(now, players));
@@ -77,7 +88,9 @@ final class Players {
     String list(long now) {
         reports.values().removeIf(r -> now - r.time > KEEP);
         Map<String, JsonObject> byName = new TreeMap<>();
-        reports.values().stream().sorted(Comparator.comparingLong(Report::time)).forEach(r -> r.players.forEach(p -> byName.put(p.get("name").getAsString(), p)));
+        reports.values().stream()
+                .sorted(Comparator.comparingLong(Report::time))
+                .forEach(r -> r.players.forEach(p -> byName.put(p.get("name").getAsString(), p)));
         JsonArray players = new JsonArray();
         byName.values().forEach(players::add);
         JsonObject out = new JsonObject();

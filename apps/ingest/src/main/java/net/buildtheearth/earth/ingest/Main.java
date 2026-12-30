@@ -1,11 +1,10 @@
 package net.buildtheearth.earth.ingest;
 
-import net.buildtheearth.earth.store.Archive;
-import net.buildtheearth.earth.store.Database;
-
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Objects;
+import net.buildtheearth.earth.store.Archive;
+import net.buildtheearth.earth.store.Database;
 
 /** Settings come from DATABASE_URL, ARCHIVE_DIR, and optionally HOST, PORT and METRICS_PORT. Monitor describes its own. */
 public final class Main {
@@ -13,7 +12,9 @@ public final class Main {
         Database database = new Database(setting("DATABASE_URL"));
         String command = args.length == 0 ? "serve" : args[0];
         if (command.equals("serve") && args.length <= 1) {
-            var address = new InetSocketAddress(System.getenv().getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(System.getenv().getOrDefault("PORT", "8080")));
+            var address = new InetSocketAddress(
+                    System.getenv().getOrDefault("HOST", "127.0.0.1"),
+                    Integer.parseInt(System.getenv().getOrDefault("PORT", "8080")));
             var server = new IngestServer(address, database, new Archive(Path.of(setting("ARCHIVE_DIR"))));
             Runtime.getRuntime().addShutdownHook(new Thread(server::close));
             System.out.println("Listening on " + address);
@@ -36,7 +37,8 @@ public final class Main {
         } else if (command.equals("convert-again") && args.length == 1) {
             System.out.println("Queued " + database.convertAgain() + " tiles");
         } else {
-            System.err.println("Usage: ingest [serve | monitor | add-server NAME | revoke-server NAME | set-team NAME TEAM_ID | set-areas FILE | convert-again]");
+            System.err.println(
+                    "Usage: ingest [serve | monitor | add-server NAME | revoke-server NAME | set-team NAME TEAM_ID | set-areas FILE | convert-again]");
             System.exit(2);
         }
     }

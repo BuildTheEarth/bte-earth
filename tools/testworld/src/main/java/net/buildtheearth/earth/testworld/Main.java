@@ -2,7 +2,6 @@ package net.buildtheearth.earth.testworld;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -24,7 +23,8 @@ public final class Main {
             return;
         }
         if (args.length == 4) {
-            FakeServer.tower(Path.of(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), args[0].equals("tower"));
+            FakeServer.tower(
+                    Path.of(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), args[0].equals("tower"));
             return;
         }
         Path fixtures = Path.of(args[0]), out = Path.of(args[1]);
@@ -32,13 +32,16 @@ public final class Main {
         Elevation elevation = new Elevation(fixtures.resolve("elevation"));
         List<Path> areas;
         try (var files = Files.list(fixtures)) {
-            areas = files.filter(f -> f.toString().endsWith(".geojson")).sorted().toList();
+            areas = files.filter(f -> f.toString().endsWith(".geojson"))
+                    .sorted()
+                    .toList();
         }
         for (Path file : areas) {
             long start = System.nanoTime();
             JsonObject area = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
             new AreaBuilder(area, elevation).build(out.resolve("world/region"));
-            System.out.printf("%s built in %.1f s%n", area.get("name").getAsString(), (System.nanoTime() - start) / 1e9);
+            System.out.printf(
+                    "%s built in %.1f s%n", area.get("name").getAsString(), (System.nanoTime() - start) / 1e9);
         }
     }
 }

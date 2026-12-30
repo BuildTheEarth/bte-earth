@@ -1,7 +1,6 @@
 package net.buildtheearth.earth.ingest;
 
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -22,10 +21,20 @@ final class StatusPage {
             try (e) {
                 boolean allowed = allowed(e.getRequestHeaders().getFirst("Authorization"), password);
                 Monitor.State s = state.get();
-                byte[] body = (!allowed ? "Password required" : s == null ? "The first check is still running. Reload in a moment." : page(s, Instant.now())).getBytes(StandardCharsets.UTF_8);
-                e.getResponseHeaders().set("Content-Type", allowed && s != null ? "text/html; charset=utf-8" : "text/plain; charset=utf-8");
+                byte[] body = (!allowed
+                                ? "Password required"
+                                : s == null
+                                        ? "The first check is still running. Reload in a moment."
+                                        : page(s, Instant.now()))
+                        .getBytes(StandardCharsets.UTF_8);
+                e.getResponseHeaders()
+                        .set(
+                                "Content-Type",
+                                allowed && s != null ? "text/html; charset=utf-8" : "text/plain; charset=utf-8");
                 e.getResponseHeaders().set("Cache-Control", "no-store");
-                if (!allowed) e.getResponseHeaders().set("WWW-Authenticate", "Basic realm=\"BTE Earth status\", charset=\"UTF-8\"");
+                if (!allowed)
+                    e.getResponseHeaders()
+                            .set("WWW-Authenticate", "Basic realm=\"BTE Earth status\", charset=\"UTF-8\"");
                 e.sendResponseHeaders(allowed ? 200 : 401, body.length);
                 e.getResponseBody().write(body);
             }
@@ -56,15 +65,32 @@ final class StatusPage {
         StringBuilder h = new StringBuilder(HEAD);
         boolean old = Duration.between(s.time(), now).toMinutes() >= 5;
         int n = s.alerts().size();
-        h.append("<h1 class=\"").append(old || n > 0 ? "bad" : "good").append("\">")
-                .append(old ? "The monitor is stuck" : n == 0 ? "Everything works" : n == 1 ? "1 problem" : n + " problems").append("</h1><p>Checked ").append(ago(s.time(), now)).append("</p>");
+        h.append("<h1 class=\"")
+                .append(old || n > 0 ? "bad" : "good")
+                .append("\">")
+                .append(
+                        old
+                                ? "The monitor is stuck"
+                                : n == 0 ? "Everything works" : n == 1 ? "1 problem" : n + " problems")
+                .append("</h1><p>Checked ")
+                .append(ago(s.time(), now))
+                .append("</p>");
         if (n > 0) {
             h.append("<ul>");
-            s.alerts().values().stream().sorted(Comparator.comparing(Monitor.Alert::since)).forEach(a -> h.append("<li>").append(escape(a.message())).append("<small>Started ").append(ago(a.since(), now)).append("</small></li>"));
+            s.alerts().values().stream()
+                    .sorted(Comparator.comparing(Monitor.Alert::since))
+                    .forEach(a -> h.append("<li>")
+                            .append(escape(a.message()))
+                            .append("<small>Started ")
+                            .append(ago(a.since(), now))
+                            .append("</small></li>"));
             h.append("</ul>");
         }
         h.append("<h2>Map</h2><dl>");
-        row(h, "Changes waiting", s.waiting() == 0 ? "None" : "%,d tiles, %,d of them recent edits".formatted(s.waiting(), s.live()));
+        row(
+                h,
+                "Changes waiting",
+                s.waiting() == 0 ? "None" : "%,d tiles, %,d of them recent edits".formatted(s.waiting(), s.live()));
         row(h, "Tiles that failed", s.failed() == 0 ? "None" : "%,d".formatted(s.failed()));
         row(h, "Converter last seen", s.worker() == null ? "Never" : ago(s.worker(), now));
         for (var d : s.disks()) row(h, "Free for " + d.folder(), size(d.free()) + " of " + size(d.total()));
@@ -75,13 +101,27 @@ final class StatusPage {
             for (var server : s.servers()) {
                 var r = server.report();
                 StringBuilder sync = new StringBuilder();
-                if (r != null) for (var w : r.worlds()) {
-                    if (!sync.isEmpty()) sync.append("<br>");
-                    sync.append(escape(w.name())).append(w.waiting() == 0 ? ": up to date" : ": first sync, %,d region files left".formatted(w.waiting()));
-                    if (w.unreadable() > 0) sync.append(", %,d unreadable chunks".formatted(w.unreadable()));
-                }
-                h.append("<tr><td>").append(escape(server.name())).append("<td>").append(server.seen() == null ? "Never" : ago(server.seen(), now)).append("<td>").append(sync.isEmpty() ? "Unknown" : sync)
-                        .append("<td>").append(r == null ? "" : escape(r.game())).append("<td>").append(r == null ? "" : escape(r.plugin())).append("</tr>");
+                if (r != null)
+                    for (var w : r.worlds()) {
+                        if (!sync.isEmpty()) sync.append("<br>");
+                        sync.append(escape(w.name()))
+                                .append(
+                                        w.waiting() == 0
+                                                ? ": up to date"
+                                                : ": first sync, %,d region files left".formatted(w.waiting()));
+                        if (w.unreadable() > 0) sync.append(", %,d unreadable chunks".formatted(w.unreadable()));
+                    }
+                h.append("<tr><td>")
+                        .append(escape(server.name()))
+                        .append("<td>")
+                        .append(server.seen() == null ? "Never" : ago(server.seen(), now))
+                        .append("<td>")
+                        .append(sync.isEmpty() ? "Unknown" : sync)
+                        .append("<td>")
+                        .append(r == null ? "" : escape(r.game()))
+                        .append("<td>")
+                        .append(r == null ? "" : escape(r.plugin()))
+                        .append("</tr>");
             }
             h.append("</table></div>");
         }
@@ -97,7 +137,9 @@ final class StatusPage {
     }
 
     static String size(long bytes) {
-        return bytes >= 1L << 40 ? "%.1f TB".formatted(Locale.ROOT, bytes / (double) (1L << 40)) : "%d GB".formatted(bytes >> 30);
+        return bytes >= 1L << 40
+                ? "%.1f TB".formatted(Locale.ROOT, bytes / (double) (1L << 40))
+                : "%d GB".formatted(bytes >> 30);
     }
 
     static String duration(Duration d) {

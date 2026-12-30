@@ -9,6 +9,7 @@ final class MeshBuffer {
     int rects;
     /** Plane in 1/16 cell, a, b, width, height per rectangle. */
     int[] rect = new int[5 * 256];
+
     FaceMerger.Look[] look = new FaceMerger.Look[256];
 
     int quads;
@@ -18,6 +19,7 @@ final class MeshBuffer {
     float[] uv = new float[8 * 64];
     /** 0xRRGGBB per quad. */
     int[] color = new int[64];
+
     int[] texture = new int[64];
     byte[] kind = new byte[64];
 
@@ -27,7 +29,7 @@ final class MeshBuffer {
     final Map<String, Integer> pictures = new LinkedHashMap<>();
 
     void addHead(int x, int y, int z, int turn, String picture) {
-        heads.add(new int[]{x, y, z, turn, pictures.computeIfAbsent(picture, k -> pictures.size())});
+        heads.add(new int[] {x, y, z, turn, pictures.computeIfAbsent(picture, k -> pictures.size())});
     }
 
     boolean isEmpty() {
@@ -80,6 +82,6 @@ final class MeshBuffer {
             lo = Math.min(lo, flat ? rect[i * 5] / 16.0 : rect[i * 5 + 2]);
             hi = Math.max(hi, flat ? rect[i * 5] / 16.0 : rect[i * 5 + 2] + rect[i * 5 + 4]);
         }
-        return new double[]{lo, hi};
+        return new double[] {lo, hi};
     }
 }
