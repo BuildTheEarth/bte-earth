@@ -20,4 +20,4 @@ echo '## Changes'
 echo
 git log --no-merges --format='- %s (%h)' "${last:-v0.3.19}..HEAD" -- "${paths[@]}"
 echo
-echo "Read [upgrading](https://github.com/${GITHUB_REPOSITORY:-kyanvde/bte-earth}/blob/main/docs/upgrading.md) first: it says what needs work by hand."
+echo "Read [upgrading](https://github.com/${GITHUB_REPOSITORY:-BuildTheEarth/bte-earth}/blob/main/docs/upgrading.md) first: it says what needs work by hand."
