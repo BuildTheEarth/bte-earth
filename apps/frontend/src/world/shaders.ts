@@ -1,12 +1,26 @@
 // Programs for the graphics card that draw blocks.
 
 const COMMON = `
+precision highp int;
+precision highp usampler2D;
+uniform usampler2D u_faces;
 uniform vec3 u_east, u_up, u_south, u_twist;
 uniform vec3 u_grow;
 out vec2 v_uv;
 flat out vec3 v_color;
 flat out int v_layer;
 out vec2 v_ground;
+// the faces are whole numbers in a texture: the graphics card gets through them faster than as attributes, and can start anywhere
+uvec4 face(int i) {
+  int wide = textureSize(u_faces, 0).x;
+  return texelFetch(u_faces, ivec2(i % wide, i / wide), 0);
+}
+vec2 halves(uint v) {
+  return vec2(float(v & 65535u), float(v >> 16));
+}
+vec4 bytes(uint v) {
+  return vec4(float(v & 255u), float((v >> 8) & 255u), float((v >> 16) & 255u), float(v >> 24));
+}
 // "into" moves from a side into its block, to find the road that it belongs to
 vec4 project(vec3 p) {
   return czm_modelViewProjection * vec4(u_east * p.x + u_up * p.y + u_south * p.z + u_twist * p.x * p.z, 1.0);
@@ -27,17 +41,15 @@ void place(vec3 p, bool paved, vec2 into) {
 #endif
 }`
 
-/** One rectangle per instance; its corners are worked out here. */
+/** Rectangles, whose corners are worked out here. */
 export const RECTS = `
-in vec2 corner0;
-in vec2 planeAndB;
-in vec4 rect;
-in vec4 color;
-in vec2 layer;
 uniform vec4 u_clip;
 uniform vec2 u_size;
 ${COMMON}
 void main() {
+  uvec4 data = face(gl_VertexID >> 2);
+  vec2 corner0 = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1), planeAndB = halves(data.x);
+  vec4 rect = bytes(data.y);
   int bits = int(rect.w + 0.5), axis = (bits & 7) >> 1, turn = bits >> 3;
   bool positive = (bits & 1) == 1;
   vec2 corner = corner0;
@@ -66,26 +78,27 @@ void main() {
   if ((turn & 2) != 0) uv.x = -uv.x;
   if ((turn & 4) != 0) uv.y = -uv.y;
   v_uv = uv;
-  v_color = color.rgb;
-  v_layer = int(layer.x + 0.5);
+  v_color = bytes(data.z).rgb / 255.0;
+  v_layer = int(data.w & 65535u);
   // roads lie on top, and go down small steps in the ground
   float into = positive ? -0.5 : 0.5;
   place(axis == 0 ? vec3(plane, at.y, at.x) : axis == 1 ? vec3(at.x, plane, at.y) : vec3(at, plane),
     axis != 1 || positive, axis == 0 ? vec2(into, 0.0) : axis == 1 ? vec2(0.0) : vec2(0.0, into));
 }`
 
-/** One quad of any shape per instance, such as plants and stairs. */
+/** Quads of any shape, such as plants and stairs. packQuads says where everything is. */
 export const QUADS = `
-in vec2 corner0;
-in vec4 corners1, corners2, corners3, uv1, uv2, color;
-in vec2 layer;
+uniform int u_count;
 ${COMMON}
 void main() {
-  int i = corner0.y < 0.5 ? int(corner0.x) : 3 - int(corner0.x);
-  vec3 p = i == 0 ? corners1.xyz : i == 1 ? vec3(corners1.w, corners2.xy) : i == 2 ? vec3(corners2.zw, corners3.x) : corners3.yzw;
-  v_uv = (i == 0 ? uv1.xy : i == 1 ? uv1.zw : i == 2 ? uv2.xy : uv2.zw) / 128.0;
-  v_color = color.rgb;
-  v_layer = int(layer.x + 0.5);
+  int quad = gl_VertexID >> 2, i = gl_VertexID & 3;
+  if (i > 1) i = 5 - i; // they go around, and triangles go across
+  uvec4 pair = face(quad * 2 + (i >> 1)), others = face(u_count * 2 + (quad >> 1));
+  uvec2 corner = (i & 1) == 0 ? pair.xy : pair.zw, look = (quad & 1) == 0 ? others.xy : others.zw;
+  vec3 p = vec3(halves(corner.x), float(corner.y & 65535u));
+  v_uv = bytes(corner.y >> 16).xy / 128.0;
+  v_color = bytes(look.x).rgb / 255.0;
+  v_layer = int(look.y & 65535u);
   place(vec3(p.x / 256.0 - 1.0, p.y / 32.0, p.z / 256.0 - 1.0), false, vec2(0.0));
 }`
 

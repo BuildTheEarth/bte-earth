@@ -26,6 +26,7 @@ import { LayerPanel, Messages, setUpLoadingBar } from './ui/panel'
 import { PlaceCard } from './ui/place'
 import { OnlineList } from './ui/online'
 import { PlayersLayer } from './layers/players'
+import { Pace } from './pace'
 import { PHONE, Quality } from './quality'
 import { MapNames } from './layers/names'
 import { RoadsLayer } from './layers/roads'
@@ -51,7 +52,8 @@ const viewer = new Viewer('globe', {
 	fullscreenButton: false,
 	infoBox: false,
 	selectionIndicator: false,
-	creditContainer: document.createElement('div'), // credits.ts has them, in our own words msaaSamples: PHONE ? 1 : 4,
+	creditContainer: document.createElement('div'), // credits.ts has them, in our own words
+	msaaSamples: PHONE ? 1 : 4,
 })
 const { scene, camera } = viewer
 scene.globe.baseColor = Color.fromCssColorString('#2f4f9e') // while the first pictures load
@@ -353,7 +355,16 @@ layers.forEach((l) => l.update())
 
 // --- world ---
 let groundTime = 0
-const quality = new Quality(viewer, world)
+const pace = new Pace(viewer, {
+	busy: () =>
+		world.busy ||
+		players.moving ||
+		names.fading ||
+		borders.waiting() + names.waiting() > 0 ||
+		!scene.globe.tilesLoaded,
+	drifts: () => clouds.strength > 0,
+})
+const quality = new Quality(viewer, world, pace)
 setUpLoadingBar(() => world.waiting() + borders.waiting() + names.waiting() + (scene.globe.tilesLoaded ? 0 : 1))
 async function refresh() {
 	try {
@@ -394,5 +405,5 @@ setInterval(refresh, REFRESH_SECONDS * 1000)
 
 // for the checks in tools/
 Object.assign(window, {
-	bteEarth: { viewer, world, layers, names, borders, players, warps, card, outline, clouds, quality, goTo },
+	bteEarth: { viewer, world, layers, names, borders, players, warps, card, outline, clouds, pace, quality, goTo },
 })

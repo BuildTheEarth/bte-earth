@@ -39,6 +39,8 @@ interface Marker {
 }
 
 const POLL_MS = 3000
+/** Metres from which it does not show that players move smoothly. */
+const SEEN_MOVING = 3000
 const FORGET_MS = 20_000
 const JUMP_METRES = 200
 const HEAD = 2.6
@@ -232,6 +234,21 @@ export class PlayersLayer implements Layer {
 		}
 		draw(this.plain)
 		if (skin) draw(await this.face(skin))
+	}
+
+	/** Whether somebody close enough to see it is on the way from one place to the next. */
+	get moving(): boolean {
+		if (!this.enabled) return false
+		const now = performance.now()
+		const camera = this.viewer.camera.positionWC
+		for (const m of this.markers.values())
+			if (
+				now - m.start < POLL_MS &&
+				!Cartesian3.equals(m.from, m.to) &&
+				Cartesian3.distance(camera, m.to) < SEEN_MOVING
+			)
+				return true
+		return false
 	}
 
 	private move() {

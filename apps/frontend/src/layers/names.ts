@@ -84,6 +84,8 @@ const KEEP = 160
 const MOST = 60
 const CHOOSE_MS = 200
 const AT_ONCE = 6
+/** No ground is lower than this many metres. */
+const LOWEST = -1000
 const FADE_MS = 200
 /** In these the letters of a word join or stack, so that it must be drawn in one piece. */
 const JOINED = /[\u0590-\u08ff\u0900-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufeff]/
@@ -111,6 +113,8 @@ export class MapNames {
 	/** Height of the ground where it was last measured, for a first guess elsewhere. */
 	private usual = 0
 	private last = 0
+	/** Whether names are appearing or disappearing. */
+	fading = false
 	private readonly seen = new Matrix4()
 	private readonly toScreen = new Matrix4()
 	private blank = true
@@ -436,11 +440,14 @@ export class MapNames {
 	/** Puts the label on the ground. @return false while that is not loaded */
 	private measure(label: Label, now: number, far: boolean): boolean {
 		// from high above, sea level is close enough, and much quicker
-		const height = far ? 0 : (this.world.getHeight(label.middle) ?? this.viewer.scene.globe.getHeight(label.middle))
-		if (height === undefined) return false
+		const { globe } = this.viewer.scene
+		const built = far ? 0 : this.world.getHeight(label.middle)
+		const height = built ?? globe.getHeight(label.middle)
+		// while the planet loads it has few corners, and its sides cut kilometres below the ground
+		if (height === undefined || height < LOWEST) return false
 		if (!far) {
 			label.measured = now
-			this.usual = height
+			if (built !== undefined || globe.tilesLoaded) this.usual = height
 		}
 		label.points =
 			label.number || label.town
@@ -520,6 +527,8 @@ export class MapNames {
 		const eye = camera.positionWC
 		let late = false
 		const far = camera.positionCartographic.height > 100_000
+		// A name on a tower or mountain above the camera is a bad guess for the others: it puts them out of view, where they are never measured.
+		this.usual = Math.min(this.usual, camera.positionCartographic.height - 50)
 		const above = camera.positionCartographic.height - (far ? 0 : this.usual)
 		for (const labels of [
 			this.warps,
@@ -686,6 +695,7 @@ export class MapNames {
 			this.search()
 		}
 		let changed = moved || resized
+		this.fading = false
 		if (moved || resized || !this.chosen) this.findDots()
 		if (!this.enabled) for (const l of this.shown) l.wanted = false
 		else if (now - this.chosen > (moved ? CHOOSE_MS : 1000) || !this.chosen) {
@@ -702,7 +712,7 @@ export class MapNames {
 			}
 			if (l.strength === goal && goal) continue
 			l.strength = CesiumMath.clamp(l.strength + (goal ? step : -step), 0, 1)
-			changed = true
+			changed = this.fading = true
 			if (!l.strength && !goal) this.shown.delete(l)
 		}
 		if (!changed) return

@@ -1,5 +1,5 @@
 import type { Style } from '../globe/generated'
-import type { Mesh } from '../world/mesh'
+import type { PackedMesh } from '../world/chunks'
 import type { GroundTile } from './voxels'
 
 // What the page asks the background threads to do, and what they answer.
@@ -39,11 +39,11 @@ export interface Results {
 	heights: Float32Array
 	height: number
 	chunks: boolean
-	ground: GroundTile | null
+	ground: (Omit<GroundTile, 'mesh'> & { mesh?: PackedMesh }) | null
 	outline: string | null
 	roadImage: ImageBitmap
 	roads: ImageBitmap | null
-	tile: Mesh
+	tile: PackedMesh
 	heads: ArrayBuffer
 }
 export type Reply = { id: number; result?: Results[Job['kind']]; error?: string }

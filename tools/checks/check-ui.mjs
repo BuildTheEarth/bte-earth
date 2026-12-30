@@ -438,10 +438,19 @@ const generated = async () => {
 	const textures = () =>
 		page.evaluate(() => {
 			const found = new Set()
+			const gl = bteEarth.viewer.scene.context._gl
+			const reader = gl.createFramebuffer()
 			const look = (n) => {
-				if (n.gpu) {
-					const r = new Uint8Array(n.gpu.mesh.rects)
-					for (let i = 0; i < r.length; i += 16) found.add(r[i + 12] | (r[i + 13] << 8))
+				if (n.gpu?.rects?.texture) {
+					const { texture, count } = n.gpu.rects
+					// only the graphics card has the faces
+					const { width, height } = texture
+					const r = new Uint32Array(width * height * 4)
+					gl.bindFramebuffer(gl.FRAMEBUFFER, reader)
+					gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture._texture, 0)
+					gl.readPixels(0, 0, width, height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, r)
+					gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+					for (let i = 0; i < count; i++) found.add(r[i * 4 + 3] & 0xffff)
 				}
 				n.children?.forEach(look)
 			}
