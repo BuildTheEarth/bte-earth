@@ -10,7 +10,6 @@ import de.bluecolored.bluemap.core.world.*;
 import de.bluecolored.bluemap.core.world.biome.Biome;
 import de.bluecolored.bluemap.core.world.block.BlockAccess;
 import de.bluecolored.bluemap.core.world.block.BlockNeighborhood;
-
 import java.util.*;
 
 /**
@@ -24,11 +23,13 @@ final class BlockTypes {
     final class Type {
         /** For heads that are drawn with their own picture, otherwise null. */
         final Heads.Kind head;
+
         final int id;
         final BlockState state;
         final byte kind;
         /** Liquids depend on their neighbours and are drawn block by block. */
         final boolean liquid;
+
         final boolean alwaysWet, leaves, hidesItself, randomOffset;
         private Biome lastBiome;
         private Template last;
@@ -72,7 +73,16 @@ final class BlockTypes {
      * @param look     merger look id if the face covers the whole block, otherwise -1
      * @param offset16 position along the axis in 1/16 block, for mergeable faces
      */
-    record Face(int side, int look, int axis, int offset16, float[] corners, float[] uv, int color, int texture, int kind) {}
+    record Face(
+            int side,
+            int look,
+            int axis,
+            int offset16,
+            float[] corners,
+            float[] uv,
+            int color,
+            int texture,
+            int kind) {}
 
     private final BlockWorld world;
     private final FaceMerger.Looks looks;
@@ -104,12 +114,15 @@ final class BlockTypes {
     }
 
     private Template draw(BlockState state, Biome biome) {
-        Template t = draw(new BlockNeighborhood(new LoneBlock(state, biome), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType()));
+        Template t = draw(new BlockNeighborhood(
+                new LoneBlock(state, biome), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType()));
         // BlueMap shifts plants depending on their position; undo the shift it chose for the lone block at 0, 0
-        if (world.resources.getBlockProperties(state).isRandomOffset()) for (Face f : t.faces) for (int c = 0; c < 12; c += 3) {
-            f.corners[c] -= plantOffset(0, 0, 123984);
-            f.corners[c + 2] -= plantOffset(0, 0, 345542);
-        }
+        if (world.resources.getBlockProperties(state).isRandomOffset())
+            for (Face f : t.faces)
+                for (int c = 0; c < 12; c += 3) {
+                    f.corners[c] -= plantOffset(0, 0, 123984);
+                    f.corners[c + 2] -= plantOffset(0, 0, 345542);
+                }
         return t;
     }
 
@@ -124,9 +137,12 @@ final class BlockTypes {
         model.clear();
         renderer.render(block, view.initialize(), ignored);
 
-        float[] pos = TileModelAccess.positions(model), uvs = TileModelAccess.uvs(model), tint = TileModelAccess.colors(model);
+        float[] pos = TileModelAccess.positions(model),
+                uvs = TileModelAccess.uvs(model),
+                tint = TileModelAccess.colors(model);
         int[] materials = TileModelAccess.materials(model);
-        // texture and tint of the first top and side face, preferring faces without holes, such as dirt behind a grass overlay
+        // texture and tint of the first top and side face, preferring faces without holes, such as dirt behind a grass
+        // overlay
         int[] top = {-1, 0, 9}, side = {-1, 0, 9};
         boolean solid = false;
         List<Face> faces = new ArrayList<>();
@@ -139,11 +155,16 @@ final class BlockTypes {
             System.arraycopy(uvs, f * 6 + 10, uv, 6, 2);
             Texture texture = world.textures.get(materials[f]);
             Color c = texture.getColorStraight();
-            int kind = texture.isHalfTransparent() ? MeshBuffer.TRANSLUCENT : c.a < 0.999f ? MeshBuffer.CUTOUT : MeshBuffer.OPAQUE;
+            int kind = texture.isHalfTransparent()
+                    ? MeshBuffer.TRANSLUCENT
+                    : c.a < 0.999f ? MeshBuffer.CUTOUT : MeshBuffer.OPAQUE;
             int rgb = rgb(tint[f * 3], tint[f * 3 + 1], tint[f * 3 + 2]);
 
             float nx = cross(corner, 1, 2), ny = cross(corner, 2, 0), nz = cross(corner, 0, 1);
-            float ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            float ax = Math.abs(nx),
+                    ay = Math.abs(ny),
+                    az = Math.abs(nz),
+                    length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
             if (length < 1e-6f) continue;
             int axis = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
             boolean positive = (axis == 0 ? nx : axis == 1 ? ny : nz) > 0;
@@ -156,7 +177,8 @@ final class BlockTypes {
                 seen[2] = axis == 1 && seen == side ? 8 : kind;
             }
             if (!aligned) {
-                float light = (ax * Shade.factor(0, true) + ay * Shade.factor(1, ny > 0) + az * Shade.factor(2, true)) / (ax + ay + az);
+                float light = (ax * Shade.factor(0, true) + ay * Shade.factor(1, ny > 0) + az * Shade.factor(2, true))
+                        / (ax + ay + az);
                 faces.add(new Face(-1, -1, axis, 0, corner, uv, Shade.scale(rgb, light), materials[f], kind));
                 continue;
             }
@@ -169,12 +191,18 @@ final class BlockTypes {
         }
         if (top[0] < 0) top = side;
         if (side[0] < 0) side = top;
-        long look = top[0] < 0 ? CellGrid.HIDDEN : CellGrid.look(Shade.multiply(world.atlas.average[top[0]], top[1]), Shade.multiply(world.atlas.average[side[0]], side[1]));
+        long look = top[0] < 0
+                ? CellGrid.HIDDEN
+                : CellGrid.look(
+                        Shade.multiply(world.atlas.average[top[0]], top[1]),
+                        Shade.multiply(world.atlas.average[side[0]], side[1]));
         return new Template(faces.toArray(Face[]::new), look, solid);
     }
 
     private static int rgb(float r, float g, float b) {
-        return Math.clamp((int) (r * 255), 0, 255) << 16 | Math.clamp((int) (g * 255), 0, 255) << 8 | Math.clamp((int) (b * 255), 0, 255);
+        return Math.clamp((int) (r * 255), 0, 255) << 16
+                | Math.clamp((int) (g * 255), 0, 255) << 8
+                | Math.clamp((int) (b * 255), 0, 255);
     }
 
     private static float cross(float[] p, int a, int b) {
@@ -182,12 +210,17 @@ final class BlockTypes {
     }
 
     /** @return a look id if the face spans the whole block and shows the whole texture, otherwise -1 */
-    private int look(float[] corner, float[] uv, int axis, boolean positive, float plane, int texture, int rgb, int kind) {
+    private int look(
+            float[] corner, float[] uv, int axis, boolean positive, float plane, int texture, int rgb, int kind) {
         int ia = axis == 0 ? 2 : 0, ib = axis == 1 ? 2 : 1, seen = 0;
         float[] u = new float[4], v = new float[4];
         for (int i = 0; i < 4; i++) {
             float a = corner[i * 3 + ia], b = corner[i * 3 + ib];
-            if (Math.abs(corner[i * 3 + axis] - plane) > 0.001f || !isWhole(a) || !isWhole(b) || !isWhole(uv[i * 2]) || !isWhole(uv[i * 2 + 1])) return -1;
+            if (Math.abs(corner[i * 3 + axis] - plane) > 0.001f
+                    || !isWhole(a)
+                    || !isWhole(b)
+                    || !isWhole(uv[i * 2])
+                    || !isWhole(uv[i * 2 + 1])) return -1;
             int c = Math.round(a) + 2 * Math.round(b);
             if (c < 0 || c > 3) return -1;
             seen |= 1 << c;
@@ -195,8 +228,16 @@ final class BlockTypes {
             v[c] = uv[i * 2 + 1];
         }
         if (seen != 15 || Math.abs(plane * 16 - Math.round(plane * 16)) > 0.01f) return -1;
-        return looks.id(new FaceMerger.Look(axis, positive, texture, rgb, kind,
-                Math.round(u[1] - u[0]), Math.round(u[2] - u[0]), Math.round(v[1] - v[0]), Math.round(v[2] - v[0])));
+        return looks.id(new FaceMerger.Look(
+                axis,
+                positive,
+                texture,
+                rgb,
+                kind,
+                Math.round(u[1] - u[0]),
+                Math.round(u[2] - u[0]),
+                Math.round(v[1] - v[0]),
+                Math.round(v[2] - v[0])));
     }
 
     private static boolean isWhole(float f) {
@@ -214,16 +255,63 @@ final class BlockTypes {
             this.biome = biome;
         }
 
-        @Override public void set(int x, int y, int z) { this.x = x; this.y = y; this.z = z; }
-        @Override public BlockAccess copy() { LoneBlock b = new LoneBlock(state, biome); b.set(x, y, z); return b; }
-        @Override public int getX() { return x; }
-        @Override public int getY() { return y; }
-        @Override public int getZ() { return z; }
-        @Override public BlockState getBlockState() { return x == 0 && y == 0 && z == 0 ? state : BlockState.AIR; }
-        @Override public LightData getLightData() { return new LightData(15, 0); }
-        @Override public Biome getBiome() { return biome; }
-        @Override public BlockEntity getBlockEntity() { return null; }
-        @Override public boolean hasOceanFloorY() { return false; }
-        @Override public int getOceanFloorY() { return 0; }
+        @Override
+        public void set(int x, int y, int z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        @Override
+        public BlockAccess copy() {
+            LoneBlock b = new LoneBlock(state, biome);
+            b.set(x, y, z);
+            return b;
+        }
+
+        @Override
+        public int getX() {
+            return x;
+        }
+
+        @Override
+        public int getY() {
+            return y;
+        }
+
+        @Override
+        public int getZ() {
+            return z;
+        }
+
+        @Override
+        public BlockState getBlockState() {
+            return x == 0 && y == 0 && z == 0 ? state : BlockState.AIR;
+        }
+
+        @Override
+        public LightData getLightData() {
+            return new LightData(15, 0);
+        }
+
+        @Override
+        public Biome getBiome() {
+            return biome;
+        }
+
+        @Override
+        public BlockEntity getBlockEntity() {
+            return null;
+        }
+
+        @Override
+        public boolean hasOceanFloorY() {
+            return false;
+        }
+
+        @Override
+        public int getOceanFloorY() {
+            return 0;
+        }
     }
 }

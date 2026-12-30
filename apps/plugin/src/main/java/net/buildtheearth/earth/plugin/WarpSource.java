@@ -1,8 +1,7 @@
 package net.buildtheearth.earth.plugin;
 
-import org.bukkit.Location;
-
 import java.util.List;
+import org.bukkit.Location;
 
 /** Something on this server that has warps, such as another plugin. To add one, implement this and list it in {@link WarpReporter#find}. */
 interface WarpSource {

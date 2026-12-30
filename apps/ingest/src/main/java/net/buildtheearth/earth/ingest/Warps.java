@@ -1,13 +1,12 @@
 package net.buildtheearth.earth.ingest;
 
 import com.google.gson.*;
-import net.buildtheearth.earth.projection.BteProjection;
-import net.buildtheearth.earth.projection.OutOfBoundsException;
-import net.buildtheearth.earth.store.Database;
-
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.*;
+import net.buildtheearth.earth.projection.BteProjection;
+import net.buildtheearth.earth.projection.OutOfBoundsException;
+import net.buildtheearth.earth.store.Database;
 
 /** Named places that players can teleport to. Unlike players they are stored, because they stay when a server is offline. */
 final class Warps {
@@ -38,7 +37,11 @@ final class Warps {
                 }
                 out.add(o);
             }
-        } catch (JsonParseException | IllegalStateException | NullPointerException | UnsupportedOperationException | NumberFormatException e) {
+        } catch (JsonParseException
+                | IllegalStateException
+                | NullPointerException
+                | UnsupportedOperationException
+                | NumberFormatException e) {
             throw new IOException("Bad warp list");
         }
         return out.toString();
@@ -46,7 +49,8 @@ final class Warps {
 
     private static String text(JsonObject o, String key, int most) throws IOException {
         String s = o.get(key).getAsString();
-        if (s.isBlank() || s.length() > most || s.chars().anyMatch(Character::isISOControl)) throw new IOException("Bad warp " + key);
+        if (s.isBlank() || s.length() > most || s.chars().anyMatch(Character::isISOControl))
+            throw new IOException("Bad warp " + key);
         return s;
     }
 
@@ -63,7 +67,8 @@ final class Warps {
                 if (at == null) continue; // not announced yet
                 double[] geo;
                 try {
-                    geo = BteProjection.toGeo(w.get("x").getAsDouble() + at.offsetX(), w.get("z").getAsDouble() + at.offsetZ());
+                    geo = BteProjection.toGeo(
+                            w.get("x").getAsDouble() + at.offsetX(), w.get("z").getAsDouble() + at.offsetZ());
                 } catch (OutOfBoundsException outside) {
                     continue;
                 }

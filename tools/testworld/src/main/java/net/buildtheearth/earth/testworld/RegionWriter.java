@@ -1,12 +1,11 @@
 package net.buildtheearth.earth.testworld;
 
-import net.buildtheearth.earth.sync.Nbt;
-import net.buildtheearth.earth.sync.RegionFile;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import net.buildtheearth.earth.sync.Nbt;
+import net.buildtheearth.earth.sync.RegionFile;
 
 /** Block storage for one 512x512 region, written as an Anvil file in the 1.18+ chunk format. */
 public final class RegionWriter {
@@ -45,10 +44,29 @@ public final class RegionWriter {
      */
     public void head(int x, int y, int z, String state, String picture) {
         set(x, y, z, state);
-        String textures = "{\"profileName\":\"SecretPlayer\",\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + picture + "\"}}}";
+        String textures =
+                "{\"profileName\":\"SecretPlayer\",\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/"
+                        + picture + "\"}}}";
         String value = Base64.getEncoder().encodeToString(textures.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        Map<String, Object> profile = Map.of("name", "SecretPlayer", "id", new int[]{1, 2, 3, 4}, "properties", List.of(Map.of("name", "textures", "value", value, "signature", "SecretSignature")));
-        heads.computeIfAbsent((z >> 4) * 32 + (x >> 4), k -> new ArrayList<>()).add(Map.of("id", "minecraft:skull", "x", regionX * 512 + x, "y", y, "z", regionZ * 512 + z, "profile", profile));
+        Map<String, Object> profile = Map.of(
+                "name",
+                "SecretPlayer",
+                "id",
+                new int[] {1, 2, 3, 4},
+                "properties",
+                List.of(Map.of("name", "textures", "value", value, "signature", "SecretSignature")));
+        heads.computeIfAbsent((z >> 4) * 32 + (x >> 4), k -> new ArrayList<>())
+                .add(Map.of(
+                        "id",
+                        "minecraft:skull",
+                        "x",
+                        regionX * 512 + x,
+                        "y",
+                        y,
+                        "z",
+                        regionZ * 512 + z,
+                        "profile",
+                        profile));
     }
 
     public String get(int x, int y, int z) {

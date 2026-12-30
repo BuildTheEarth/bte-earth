@@ -8,17 +8,18 @@ Done: projection, test world, converter, globe, claims and roads layers, tile an
 
 Measured on the generated test world (4 threads, one 512 x 512 block region each):
 
-| Area | MB/km2, all levels | Core-seconds/km2 |
-| --- | --- | --- |
-| City | 23.3 | 72 |
-| Suburb | 11.9 | 68 |
-| Forest | 18.9 | 89 |
-| Flat | 3.9 | 47 |
+| Area   | MB/km2, all levels | Core-seconds/km2 |
+| ------ | ------------------ | ---------------- |
+| City   | 23.3               | 72               |
+| Suburb | 11.9               | 68               |
+| Forest | 18.9               | 89               |
+| Flat   | 3.9                | 47               |
 
 These include start-up. Converting all seven regions in one run took 33 core-seconds/km2.
 Real builds have interiors and more detailed blocks, so expect larger numbers.
 
 Not done:
+
 - 30 fps on a mid-range laptop is not measured; the development machine has no graphics card. A street view draws about 1.9 million triangles.
 - No real team world or height datapack has been tried.
 - Live refresh swaps only the changed cell (`tools/checks/check-refresh.mjs`, needs the dev server); not tried with a really re-converted world.
@@ -33,6 +34,7 @@ Done: plugin, upload service, chunk archive, job queue, incremental conversion, 
 - Seven regions synced and converted from scratch in under a minute.
 
 Not done:
+
 - Chunks from before Minecraft 1.18 are passed on with less stripping; this path has no test.
 
 Choice: browsers check the small manifest every 15 s instead of holding a connection open. It works through any CDN and needs no extra service.
@@ -46,9 +48,9 @@ Tested on Paper 1.21.8 (build 60) and 26.3 (build 278), with the generated Belgi
 - Tick times with 400 mobs, idle against re-sending about 4,100 chunks without speed limits (median of five 5 s samples):
 
 | Server | P50 idle / sync | P95 idle / sync | P99 idle / sync |
-| --- | --- | --- | --- |
-| 1.21.8 | 1.3 / 1.3 ms | 1.9 / 2.0 ms | 2.3 / 4.1 ms |
-| 26.3 | 1.2 / 1.2 ms | 1.8 / 1.9 ms | 2.6 / 5.6 ms |
+| ------ | --------------- | --------------- | --------------- |
+| 1.21.8 | 1.3 / 1.3 ms    | 1.9 / 2.0 ms    | 2.3 / 4.1 ms    |
+| 26.3   | 1.2 / 1.2 ms    | 1.8 / 1.9 ms    | 2.6 / 5.6 ms    |
 
 - Text in chests, signs, command blocks and entity names was in the server's files and not in the archive.
 - Edits made while the map was down arrive once it is back. An edit saved just before a killed server arrives after its restart.
@@ -77,12 +79,12 @@ Not tried: real players online, other plugins such as WorldEdit or Multiverse, a
 
 Everything ran on one machine with 4 cores, including the tools that made the load, so expect better numbers on real hardware. The planet-sized world had 20,000 cells of 4 x 4 km, made of copies of the test tiles.
 
-| | Before | After |
-| --- | --- | --- |
-| Opening the planet | 20,029 requests, 181 MB, 1,675 MB of memory | 177 requests, 2.8 MB, 19 MB of memory |
-| 400 visitors arriving at once (after: with nginx) | page complete after 6.9 s, slowest 5% 12.7 s | 1.5 s, slowest 5% 2.3 s |
-| 1,000 visitors arriving at once (with nginx) | not tried | 5.7 s, slowest 5% 9.3 s; no failures, 3,700 requests/s |
-| Finding overlaps after a world of 500,000 tiles moves | more than 45 s | 3 s |
+|                                                       | Before                                       | After                                                  |
+| ----------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| Opening the planet                                    | 20,029 requests, 181 MB, 1,675 MB of memory  | 177 requests, 2.8 MB, 19 MB of memory                  |
+| 400 visitors arriving at once (after: with nginx)     | page complete after 6.9 s, slowest 5% 12.7 s | 1.5 s, slowest 5% 2.3 s                                |
+| 1,000 visitors arriving at once (with nginx)          | not tried                                    | 5.7 s, slowest 5% 9.3 s; no failures, 3,700 requests/s |
+| Finding overlaps after a world of 500,000 tiles moves | more than 45 s                               | 3 s                                                    |
 
 - The world is published in groups of 32 x 32 cells. Browsers draw blocks within 12 km of the camera, and within 16 km from high up, so that they fill the screen until all of them give way to the picture on the ground at 10 to 11.5 km.
 - Seen from above, detail goes by the depth into the screen and not by the distance to the camera, and tiles that are about as near as the highest build all get the same (`select` in `apps/web/src/world.ts`). Otherwise the middle of the screen is sharper than the edges, with sharper patches around tall buildings. Looking to the side it goes by distance, or turning around would change everything. `node tools/checks/check-ui.mjs even` checks it.
@@ -209,11 +211,13 @@ Done: real Minecraft textures at every zoom level, the planet's ground, team are
 - A change showed in an open browser after 14.7 s with all of this running.
 
 Not done:
+
 - The unbuilt ground has no houses, and roads only as a layer: towns are grass with patches of stone.
 - Overlap was tested with two generated worlds, not two real ones.
 - Worlds shifted by part of a chunk are split at the nearest chunk, which can leave a gap or overlap narrower than a chunk at the border.
 
 Staff decisions needed (`tools/setup/area-overrides.json`). Until then the first name wins:
+
 - Afghanistan, Iran, Pakistan: Middle East or TeamCIS
 - Cyprus: Balkans or Türkiye
 - British Indian Ocean Territory: UK or South Asia

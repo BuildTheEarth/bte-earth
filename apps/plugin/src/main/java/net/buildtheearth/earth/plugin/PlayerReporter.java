@@ -1,6 +1,9 @@
 package net.buildtheearth.earth.plugin;
 
 import com.google.gson.*;
+import java.net.URL;
+import java.util.*;
+import java.util.concurrent.*;
 import net.buildtheearth.earth.sync.HttpUploader;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
@@ -9,10 +12,6 @@ import org.bukkit.event.player.*;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
-
-import java.net.URL;
-import java.util.*;
-import java.util.concurrent.*;
 
 /**
  * Sends where players are to the map, a little later than it happened. Newer positions never leave the server.
@@ -75,10 +74,16 @@ final class PlayerReporter implements Listener {
 
     /** Runs on the player's own thread, as Folia needs. */
     private void follow(Player player) {
-        player.getScheduler().runAtFixedRate(plugin, task -> {
-            if (stopped) task.cancel();
-            else look(player);
-        }, null, LOOK_TICKS, LOOK_TICKS);
+        player.getScheduler()
+                .runAtFixedRate(
+                        plugin,
+                        task -> {
+                            if (stopped) task.cancel();
+                            else look(player);
+                        },
+                        null,
+                        LOOK_TICKS,
+                        LOOK_TICKS);
     }
 
     private void look(Player player) {
@@ -93,15 +98,21 @@ final class PlayerReporter implements Listener {
         if (!data.has(told) || data.has(invited)) {
             data.remove(invited);
             data.set(told, PersistentDataType.BYTE, (byte) 1);
-            player.sendMessage("Your position on this server is shown on the public BTE Earth map. Use /bteearth hide if you do not want that.");
+            player.sendMessage(
+                    "Your position on this server is shown on the public BTE Earth map. Use /bteearth hide if you do not want that.");
         }
-        Track track = tracks.computeIfAbsent(player.getUniqueId(), id -> new Track(player.getName(), skin(player), new ConcurrentLinkedDeque<>()));
+        Track track = tracks.computeIfAbsent(
+                player.getUniqueId(), id -> new Track(player.getName(), skin(player), new ConcurrentLinkedDeque<>()));
         track.seen.add(new Seen(System.currentTimeMillis(), world, l.getX(), l.getY(), l.getZ()));
     }
 
     private boolean visible(Player player) {
-        return !isHidden(player) && player.getGameMode() != GameMode.SPECTATOR && !player.isInvisible() && player.isVisibleByDefault()
-                && player.getMetadata("vanished").stream().noneMatch(MetadataValue::asBoolean); // set by the common vanish plugins
+        return !isHidden(player)
+                && player.getGameMode() != GameMode.SPECTATOR
+                && !player.isInvisible()
+                && player.isVisibleByDefault()
+                && player.getMetadata("vanished").stream()
+                        .noneMatch(MetadataValue::asBoolean); // set by the common vanish plugins
     }
 
     boolean isHidden(Player player) {
@@ -155,7 +166,8 @@ final class PlayerReporter implements Listener {
         } catch (Exception e) {
             if (stopped) return;
             // the map forgets players by itself, so a missed update needs no repair
-            if (!failing) plugin.getLogger().warning("Players are not shown on the map for now: " + SyncThread.reason(e));
+            if (!failing)
+                plugin.getLogger().warning("Players are not shown on the map for now: " + SyncThread.reason(e));
             failing = true;
         }
     }

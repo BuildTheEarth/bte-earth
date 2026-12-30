@@ -1,11 +1,10 @@
 package net.buildtheearth.earth.worker;
 
-import java.io.IOException;
 import de.bluecolored.bluemap.core.world.BlockState;
 import de.bluecolored.bluemap.core.world.Chunk;
 import de.bluecolored.bluemap.core.world.block.Block;
 import de.bluecolored.bluemap.core.world.block.BlockNeighborhood;
-
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -16,6 +15,7 @@ final class TileMesher {
     static final int SIZE = 128;
     /** Extra blocks around the tile that are searched for ways into enclosed spaces. */
     private static final int MARGIN = 16;
+
     private static final int WIDTH = SIZE + 2 * MARGIN;
 
     record Result(MeshBuffer mesh, int baseY, CellGrid halfGrid) {}
@@ -25,6 +25,7 @@ final class TileMesher {
      * A tile with something near the top of the world needs five times as much as others, too much for every core at once.
      */
     private static final int ROOM = (int) Math.max(1, Runtime.getRuntime().maxMemory() * 6 / 10 >> 20);
+
     private static final Semaphore room = new Semaphore(ROOM, true);
     /** Taller tiles do not leave their buffers for the next one. */
     private static final int USUAL_HEIGHT = 512;
@@ -41,11 +42,13 @@ final class TileMesher {
     private final Chunk[] chunks = new Chunk[(WIDTH / 16) * (WIDTH / 16)];
     /** Block type ids, 0 = not read yet. Buried blocks are never read. */
     private int[] blocks;
+
     private boolean[] open;
     /** Lowest block of each column that is reachable from the sky. */
     private final int[] lowest = new int[WIDTH * WIDTH];
     /** Where the plain air above each column starts. */
     private final int[] sky = new int[WIDTH * WIDTH];
+
     private final FaceMerger merger = new FaceMerger();
     private BlockState lastState;
     private BlockTypes.Type lastType;
@@ -94,43 +97,54 @@ final class TileMesher {
         merger.start(SIZE, height, looks);
         MeshBuffer out = new MeshBuffer();
         CellGrid grid = new CellGrid(SIZE, height, baseY);
-        BlockNeighborhood surroundings = new BlockNeighborhood(new Block(world.world, 0, 0, 0), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType());
+        BlockNeighborhood surroundings = new BlockNeighborhood(
+                new Block(world.world, 0, 0, 0), world.resources, BlockWorld.SETTINGS, world.world.getDimensionType());
 
-        for (int z = 0; z < SIZE; z++) for (int x = 0; x < SIZE; x++) {
-            Chunk chunk = chunkAt(x + MARGIN, z + MARGIN);
-            // everything below the first block that touches open space is buried
-            int column = (z + MARGIN) * WIDTH + x + MARGIN;
-            int start = Math.max(0, Math.min(lowest[column] - 1, Math.min(Math.min(lowest[column - 1], lowest[column + 1]), Math.min(lowest[column - WIDTH], lowest[column + WIDTH]))));
-            for (int y = 0; y < start; y++) grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
-            for (int y = start; y < sky[column]; y++) {
-                int i = index(x + MARGIN, y, z + MARGIN);
-                if (!touchesOpenSpace(i, y)) {
-                    grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
-                    continue;
+        for (int z = 0; z < SIZE; z++)
+            for (int x = 0; x < SIZE; x++) {
+                Chunk chunk = chunkAt(x + MARGIN, z + MARGIN);
+                // everything below the first block that touches open space is buried
+                int column = (z + MARGIN) * WIDTH + x + MARGIN;
+                int start = Math.max(
+                        0,
+                        Math.min(
+                                lowest[column] - 1,
+                                Math.min(
+                                        Math.min(lowest[column - 1], lowest[column + 1]),
+                                        Math.min(lowest[column - WIDTH], lowest[column + WIDTH]))));
+                for (int y = 0; y < start; y++) grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
+                for (int y = start; y < sky[column]; y++) {
+                    int i = index(x + MARGIN, y, z + MARGIN);
+                    if (!touchesOpenSpace(i, y)) {
+                        grid.cells[grid.index(x, y, z)] = CellGrid.HIDDEN;
+                        continue;
+                    }
+                    BlockTypes.Type type = type(x + MARGIN, y, z + MARGIN);
+                    if (type.kind == BlockTypes.AIR) continue;
+                    BlockTypes.Template template;
+                    String picture = type.head == null
+                            ? null
+                            : world.heads.picture(type.head, chunk, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
+                    if (picture != null) {
+                        out.addHead(x, y, z, type.head.turn(), picture);
+                        continue; // never solid, so there is nothing to see from afar
+                    }
+                    if (type.liquid) {
+                        moveTo(surroundings, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
+                        template = types.draw(surroundings);
+                    } else {
+                        template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
+                    }
+                    place(type, template, x, y, z, i, merger, out);
+                    BlockTypes.Type liquid = liquidFromAfar(type, template, i);
+                    if (liquid != null) {
+                        long look = liquid.template(chunk.getBiome(x & 15, baseY + y, z & 15))
+                                .look();
+                        grid.cells[grid.index(x, y, z)] = liquid.isLava() ? look : CellGrid.water(look);
+                    } else if (template.solid() || type.kind == BlockTypes.OPAQUE)
+                        grid.cells[grid.index(x, y, z)] = template.look();
                 }
-                BlockTypes.Type type = type(x + MARGIN, y, z + MARGIN);
-                if (type.kind == BlockTypes.AIR) continue;
-                BlockTypes.Template template;
-                String picture = type.head == null ? null : world.heads.picture(type.head, chunk, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
-                if (picture != null) {
-                    out.addHead(x, y, z, type.head.turn(), picture);
-                    continue; // never solid, so there is nothing to see from afar
-                }
-                if (type.liquid) {
-                    moveTo(surroundings, minX + MARGIN + x, baseY + y, minZ + MARGIN + z);
-                    template = types.draw(surroundings);
-                } else {
-                    template = type.template(chunk.getBiome(x & 15, baseY + y, z & 15));
-                }
-                place(type, template, x, y, z, i, merger, out);
-                BlockTypes.Type liquid = liquidFromAfar(type, template, i);
-                if (liquid != null) {
-                    long look = liquid.template(chunk.getBiome(x & 15, baseY + y, z & 15)).look();
-                    grid.cells[grid.index(x, y, z)] = liquid.isLava() ? look : CellGrid.water(look);
-                }
-                else if (template.solid() || type.kind == BlockTypes.OPAQUE) grid.cells[grid.index(x, y, z)] = template.look();
             }
-        }
         merger.emit(out);
         return new Result(out, baseY, grid.half());
     }
@@ -153,16 +167,29 @@ final class TileMesher {
         BlockTypes.Type water = types.of(BlockState.WATER);
         if (type.alwaysWet) return water;
         int row = WIDTH * height;
-        for (int n : new int[]{i - height, i + height, i - row, i + row}) if (blocks[n] != 0 && types.get(blocks[n]).state.isWater()) return water;
+        for (int n : new int[] {i - height, i + height, i - row, i + row})
+            if (blocks[n] != 0 && types.get(blocks[n]).state.isWater()) return water;
         return null;
     }
 
-    private void place(BlockTypes.Type type, BlockTypes.Template template, int x, int y, int z, int i, FaceMerger merger, MeshBuffer out) {
+    private void place(
+            BlockTypes.Type type,
+            BlockTypes.Template template,
+            int x,
+            int y,
+            int z,
+            int i,
+            FaceMerger merger,
+            MeshBuffer out) {
         for (BlockTypes.Face f : template.faces()) {
             if (f.side() >= 0 && isHidden(type, x, y, z, i, f.side())) continue;
             if (f.look() >= 0) {
                 int axis = f.axis();
-                merger.add(f.offset16() + 16 * (axis == 0 ? x : axis == 1 ? y : z), axis == 0 ? z : x, axis == 1 ? z : y, f.look());
+                merger.add(
+                        f.offset16() + 16 * (axis == 0 ? x : axis == 1 ? y : z),
+                        axis == 0 ? z : x,
+                        axis == 1 ? z : y,
+                        f.look());
                 continue;
             }
             float dx = x, dz = z;
@@ -190,7 +217,8 @@ final class TileMesher {
         if (ny >= height) return false;
         int n = i + d * (axis == 0 ? height : axis == 1 ? 1 : WIDTH * height);
         if (!open[n]) {
-            // where two tiles meet, one of them may be shown in less detail: the edge must not have a gap below its top block
+            // where two tiles meet, one of them may be shown in less detail: the edge must not have a gap below its top
+            // block
             boolean edge = axis == 0 ? (d < 0 ? x == 0 : x == SIZE - 1) : axis == 2 && (d < 0 ? z == 0 : z == SIZE - 1);
             return !edge || type.kind != BlockTypes.OPAQUE;
         }
@@ -201,16 +229,19 @@ final class TileMesher {
     private boolean loadChunks() throws IOException {
         boolean any = false;
         int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, n = WIDTH / 16;
-        for (int cz = 0; cz < n; cz++) for (int cx = 0; cx < n; cx++) {
-            Chunk c = world.world.getChunk((minX >> 4) + cx, (minZ >> 4) + cz);
-            if (c.isGenerated() && hidden.test((minX >> 4) + cx, (minZ >> 4) + cz)) c = Chunk.EMPTY_CHUNK;
-            chunks[cz * n + cx] = c;
-            if (c == Chunk.ERRORED_CHUNK && world.strict) throw new IllegalStateException("Cannot read chunk " + ((minX >> 4) + cx) + ", " + ((minZ >> 4) + cz));
-            if (!c.isGenerated()) continue;
-            any |= cx >= MARGIN / 16 && cz >= MARGIN / 16 && cx < n - MARGIN / 16 && cz < n - MARGIN / 16;
-            min = Math.min(min, c.getMinY(0, 0));
-            max = Math.max(max, topBlock(c));
-        }
+        for (int cz = 0; cz < n; cz++)
+            for (int cx = 0; cx < n; cx++) {
+                Chunk c = world.world.getChunk((minX >> 4) + cx, (minZ >> 4) + cz);
+                if (c.isGenerated() && hidden.test((minX >> 4) + cx, (minZ >> 4) + cz)) c = Chunk.EMPTY_CHUNK;
+                chunks[cz * n + cx] = c;
+                if (c == Chunk.ERRORED_CHUNK && world.strict)
+                    throw new IllegalStateException(
+                            "Cannot read chunk " + ((minX >> 4) + cx) + ", " + ((minZ >> 4) + cz));
+                if (!c.isGenerated()) continue;
+                any |= cx >= MARGIN / 16 && cz >= MARGIN / 16 && cx < n - MARGIN / 16 && cz < n - MARGIN / 16;
+                min = Math.min(min, c.getMinY(0, 0));
+                max = Math.max(max, topBlock(c));
+            }
         if (!any) return false;
         baseY = Math.floorDiv(min, 16) * 16;
         height = Math.floorDiv(max - baseY, 16) * 16 + 32; // always leaves open air on top
@@ -231,7 +262,8 @@ final class TileMesher {
     private static int topBlock(Chunk c) {
         int top = c.getMinY(0, 0);
         for (int y = c.getMaxY(0, 0); y > top; y--)
-            for (int i = 0; i < 256; i++) if (!c.getBlockState(i & 15, y, i >> 4).isAir()) return y;
+            for (int i = 0; i < 256; i++)
+                if (!c.getBlockState(i & 15, y, i >> 4).isAir()) return y;
         return top;
     }
 
@@ -265,22 +297,24 @@ final class TileMesher {
     private void findOpenSpace() {
         stackSize = 0;
         // straight down from the sky, which is nearly all of it
-        for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++) {
-            int i = index(x, 0, z), y = height;
-            while (y > 0 && type(x, y - 1, z).kind == BlockTypes.AIR) open[i + --y] = true;
-            sky[z * WIDTH + x] = y;
-            while (y > 0 && type(x, y - 1, z).kind != BlockTypes.OPAQUE) open[i + --y] = true;
-            lowest[z * WIDTH + x] = y;
-        }
+        for (int z = 0; z < WIDTH; z++)
+            for (int x = 0; x < WIDTH; x++) {
+                int i = index(x, 0, z), y = height;
+                while (y > 0 && type(x, y - 1, z).kind == BlockTypes.AIR) open[i + --y] = true;
+                sky[z * WIDTH + x] = y;
+                while (y > 0 && type(x, y - 1, z).kind != BlockTypes.OPAQUE) open[i + --y] = true;
+                lowest[z * WIDTH + x] = y;
+            }
         // then sideways, below the edges of roofs
         int[] edge = lowest.clone();
-        for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++) {
-            int low = edge[z * WIDTH + x];
-            if (x > 0) for (int y = low; y < edge[z * WIDTH + x - 1]; y++) visit(x - 1, y, z);
-            if (x < WIDTH - 1) for (int y = low; y < edge[z * WIDTH + x + 1]; y++) visit(x + 1, y, z);
-            if (z > 0) for (int y = low; y < edge[(z - 1) * WIDTH + x]; y++) visit(x, y, z - 1);
-            if (z < WIDTH - 1) for (int y = low; y < edge[(z + 1) * WIDTH + x]; y++) visit(x, y, z + 1);
-        }
+        for (int z = 0; z < WIDTH; z++)
+            for (int x = 0; x < WIDTH; x++) {
+                int low = edge[z * WIDTH + x];
+                if (x > 0) for (int y = low; y < edge[z * WIDTH + x - 1]; y++) visit(x - 1, y, z);
+                if (x < WIDTH - 1) for (int y = low; y < edge[z * WIDTH + x + 1]; y++) visit(x + 1, y, z);
+                if (z > 0) for (int y = low; y < edge[(z - 1) * WIDTH + x]; y++) visit(x, y, z - 1);
+                if (z < WIDTH - 1) for (int y = low; y < edge[(z + 1) * WIDTH + x]; y++) visit(x, y, z + 1);
+            }
         while (stackSize > 0) {
             int i = stack[--stackSize], y = i % height, x = i / height % WIDTH, z = i / height / WIDTH;
             if (y > 0) visit(x, y - 1, z);
@@ -303,7 +337,12 @@ final class TileMesher {
 
     private boolean touchesOpenSpace(int i, int y) {
         int row = WIDTH * height;
-        return open[i] || (y > 0 && open[i - 1]) || (y < height - 1 && open[i + 1])
-                || open[i - height] || open[i + height] || open[i - row] || open[i + row];
+        return open[i]
+                || (y > 0 && open[i - 1])
+                || (y < height - 1 && open[i + 1])
+                || open[i - height]
+                || open[i + height]
+                || open[i - row]
+                || open[i + row];
     }
 }

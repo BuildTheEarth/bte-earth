@@ -1,11 +1,10 @@
 package net.buildtheearth.earth.projection;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
 
 class BteProjectionTest {
     /** reference.csv was generated with the independent npm package bte-projection 1.3.2. */

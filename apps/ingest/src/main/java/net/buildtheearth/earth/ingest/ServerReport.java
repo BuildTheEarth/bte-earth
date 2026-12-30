@@ -1,7 +1,6 @@
 package net.buildtheearth.earth.ingest;
 
 import com.google.gson.*;
-
 import java.io.IOException;
 import java.util.*;
 
@@ -16,10 +15,17 @@ record ServerReport(String plugin, String game, String problem, List<World> worl
             List<World> worlds = new ArrayList<>();
             for (JsonElement e : o.getAsJsonArray("worlds")) {
                 JsonObject w = e.getAsJsonObject();
-                worlds.add(new World(text(w, "name", 100), Math.max(0, w.get("waiting").getAsInt()), Math.max(0, w.get("unreadable").getAsInt())));
+                worlds.add(new World(
+                        text(w, "name", 100),
+                        Math.max(0, w.get("waiting").getAsInt()),
+                        Math.max(0, w.get("unreadable").getAsInt())));
             }
             return new ServerReport(text(o, "plugin", 30), text(o, "game", 30), text(o, "problem", 200), worlds);
-        } catch (JsonParseException | IllegalStateException | NullPointerException | UnsupportedOperationException | NumberFormatException e) {
+        } catch (JsonParseException
+                | IllegalStateException
+                | NullPointerException
+                | UnsupportedOperationException
+                | NumberFormatException e) {
             throw new IOException("Bad status");
         }
     }

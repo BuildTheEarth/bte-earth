@@ -2,12 +2,6 @@ package net.buildtheearth.earth.ingest;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import net.buildtheearth.earth.store.Archive;
-import net.buildtheearth.earth.store.Database;
-import net.buildtheearth.earth.store.Metrics;
-import net.buildtheearth.earth.sync.ChunkBatch;
-import net.buildtheearth.earth.sync.ChunkStripper;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -17,6 +11,11 @@ import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.*;
+import net.buildtheearth.earth.store.Archive;
+import net.buildtheearth.earth.store.Database;
+import net.buildtheearth.earth.store.Metrics;
+import net.buildtheearth.earth.sync.ChunkBatch;
+import net.buildtheearth.earth.sync.ChunkStripper;
 
 /**
  * Receives chunks from the plugins.
@@ -28,7 +27,12 @@ import java.util.regex.*;
  */
 public final class IngestServer implements AutoCloseable {
     private static final Pattern PATH = Pattern.compile("/v1/worlds/([^/]{1,300})(/chunks)?");
-    private static final int MAX_BODY = 64 << 20, MAX_PLAYERS_BODY = 1 << 20, MAX_WARPS_BODY = 4 << 20, MAX_STATUS_BODY = 1 << 16, MAX_OFFSET = 60_000_000, MAX_UPLOADS = 4;
+    private static final int MAX_BODY = 64 << 20,
+            MAX_PLAYERS_BODY = 1 << 20,
+            MAX_WARPS_BODY = 4 << 20,
+            MAX_STATUS_BODY = 1 << 16,
+            MAX_OFFSET = 60_000_000,
+            MAX_UPLOADS = 4;
 
     private final Database database;
     private final Archive archive;
@@ -37,14 +41,22 @@ public final class IngestServer implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     /** Unpacked batches are large, so only a few are handled at once. */
     private final Semaphore uploads = new Semaphore(MAX_UPLOADS, true);
+
     private final ChunkStripper check = new ChunkStripper(name -> false);
     private final Map<Integer, String> names = new ConcurrentHashMap<>();
     final Metrics metrics = new Metrics()
-            .counter("bteearth_ingest_requests_total", "Requests from plugins and the web server, by what they are for", true)
+            .counter(
+                    "bteearth_ingest_requests_total",
+                    "Requests from plugins and the web server, by what they are for",
+                    true)
             .counter("bteearth_upload_bytes_total", "Compressed size of the chunks that arrived", true)
-            .counter("bteearth_upload_chunks_total", "Chunks that arrived; live ones are edits by players, the others a first upload", true)
+            .counter(
+                    "bteearth_upload_chunks_total",
+                    "Chunks that arrived; live ones are edits by players, the others a first upload",
+                    true)
             .counter("bteearth_uploads_total", "Uploads that were stored", false)
-            .counter("bteearth_upload_seconds_total", "Time spent on those uploads, including waiting for a turn", false)
+            .counter(
+                    "bteearth_upload_seconds_total", "Time spent on those uploads, including waiting for a turn", false)
             .gauge("bteearth_uploads_running", "Uploads being handled now, at most 4")
             .gauge("bteearth_players", "Players that a server shows on the map");
 
@@ -62,7 +74,8 @@ public final class IngestServer implements AutoCloseable {
         this.archive = archive;
         metrics.source(page -> {
             page.add("bteearth_uploads_running", MAX_UPLOADS - uploads.availablePermits());
-            for (var p : players.count(System.currentTimeMillis()).entrySet()) page.add("bteearth_players", p.getValue(), "server", name(p.getKey()));
+            for (var p : players.count(System.currentTimeMillis()).entrySet())
+                page.add("bteearth_players", p.getValue(), "server", name(p.getKey()));
         });
         this.http = HttpServer.create(address, 1024);
         http.createContext("/", this::handle);
@@ -79,11 +92,13 @@ public final class IngestServer implements AutoCloseable {
         String answer = "";
         try {
             if (e.getRequestURI().getPath().equals("/health")) status = 200;
-            else if (e.getRequestURI().getPath().equals("/v1/players") && e.getRequestMethod().equals("GET")) {
+            else if (e.getRequestURI().getPath().equals("/v1/players")
+                    && e.getRequestMethod().equals("GET")) {
                 status = 200;
                 answer = players.list(System.currentTimeMillis());
                 e.getResponseHeaders().set("Content-Type", "application/json");
-            } else if (e.getRequestURI().getPath().equals("/v1/warps") && e.getRequestMethod().equals("GET")) {
+            } else if (e.getRequestURI().getPath().equals("/v1/warps")
+                    && e.getRequestMethod().equals("GET")) {
                 status = 200;
                 answer = Warps.list(database);
                 e.getResponseHeaders().set("Content-Type", "application/json");
@@ -97,7 +112,13 @@ public final class IngestServer implements AutoCloseable {
             status = 500;
             answer = "Internal error, try again later";
         }
-        metrics.add("bteearth_ingest_requests_total", 1, "kind", kind(e.getRequestURI().getRawPath()), "status", "" + status);
+        metrics.add(
+                "bteearth_ingest_requests_total",
+                1,
+                "kind",
+                kind(e.getRequestURI().getRawPath()),
+                "status",
+                "" + status);
         byte[] body = answer.getBytes(StandardCharsets.UTF_8);
         try (e) {
             e.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
@@ -136,7 +157,10 @@ public final class IngestServer implements AutoCloseable {
             byte[] body = e.getRequestBody().readNBytes(MAX_STATUS_BODY + 1);
             if (body.length > MAX_STATUS_BODY) throw new Refused(413, "Status is too long");
             try {
-                database.setReport(server, ServerReport.parse(new String(body, StandardCharsets.UTF_8)).toJson());
+                database.setReport(
+                        server,
+                        ServerReport.parse(new String(body, StandardCharsets.UTF_8))
+                                .toJson());
             } catch (IOException x) {
                 throw new Refused(400, x.getMessage());
             }
@@ -158,7 +182,11 @@ public final class IngestServer implements AutoCloseable {
             byte[] body = e.getRequestBody().readNBytes(MAX_PLAYERS_BODY + 1);
             if (body.length > MAX_PLAYERS_BODY) throw new Refused(413, "Too many players");
             try {
-                players.replace(server, new String(body, StandardCharsets.UTF_8), world -> database.findWorld(server, world), System.currentTimeMillis());
+                players.replace(
+                        server,
+                        new String(body, StandardCharsets.UTF_8),
+                        world -> database.findWorld(server, world),
+                        System.currentTimeMillis());
             } catch (IOException x) {
                 throw new Refused(400, x.getMessage());
             }
@@ -172,11 +200,13 @@ public final class IngestServer implements AutoCloseable {
         } catch (IllegalArgumentException x) {
             throw new Refused(400, "Bad world name");
         }
-        if (name.isBlank() || name.length() > 100 || name.chars().anyMatch(Character::isISOControl)) throw new Refused(400, "Bad world name");
-        if (e.getRequestURI().getRawQuery() != null) for (String p : e.getRequestURI().getRawQuery().split("&")) {
-            String[] kv = p.split("=", 2);
-            if (kv.length == 2) query.put(kv[0], kv[1]);
-        }
+        if (name.isBlank() || name.length() > 100 || name.chars().anyMatch(Character::isISOControl))
+            throw new Refused(400, "Bad world name");
+        if (e.getRequestURI().getRawQuery() != null)
+            for (String p : e.getRequestURI().getRawQuery().split("&")) {
+                String[] kv = p.split("=", 2);
+                if (kv.length == 2) query.put(kv[0], kv[1]);
+            }
 
         String action = e.getRequestMethod() + (m.group(2) == null ? "" : m.group(2));
         switch (action) {
@@ -208,7 +238,8 @@ public final class IngestServer implements AutoCloseable {
                 if (body.length > MAX_BODY) throw new Refused(413, "Batch is too large");
                 size = body.length;
                 for (var u : ChunkBatch.decode(new java.io.ByteArrayInputStream(body))) {
-                    if (Math.abs((long) u.x()) > MAX_OFFSET / 16 || Math.abs((long) u.z()) > MAX_OFFSET / 16) throw new IOException("Chunk is outside the world");
+                    if (Math.abs((long) u.x()) > MAX_OFFSET / 16 || Math.abs((long) u.z()) > MAX_OFFSET / 16)
+                        throw new IOException("Chunk is outside the world");
                     // Also makes sure that nothing but blocks and biomes is ever stored.
                     byte[] clean = u.nbt() == null ? null : check.strip(u.nbt(), u.x(), u.z());
                     if (u.nbt() != null && clean == null) throw new IOException("Chunk is not finished");

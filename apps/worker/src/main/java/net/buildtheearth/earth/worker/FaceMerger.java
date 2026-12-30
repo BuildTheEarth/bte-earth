@@ -54,6 +54,7 @@ final class FaceMerger {
     private final ArrayDeque<int[]> spare = new ArrayDeque<>();
     /** Most numbers in all spare ones together: about 32 MB, which covers most tiles that are not very tall. */
     private static final int MOST_SPARE = 8 << 20;
+
     private int spareSize;
     /** The first layer of each plane by side and offset, where nearly all faces go. The same grids as in the map. */
     private final Grid[][] first = new Grid[6][0];
@@ -109,25 +110,32 @@ final class FaceMerger {
     void emit(MeshBuffer out) {
         // neighbouring planes in order: similar vertices next to each other compress far better
         var order = new ArrayList<>(planes.entrySet());
-        order.sort(Comparator.comparing(Map.Entry::getKey, Comparator.comparingInt(Plane::axis).thenComparing(Plane::positive).thenComparingInt(Plane::offset16).thenComparingInt(Plane::layer)));
+        order.sort(Comparator.comparing(
+                Map.Entry::getKey,
+                Comparator.comparingInt(Plane::axis)
+                        .thenComparing(Plane::positive)
+                        .thenComparingInt(Plane::offset16)
+                        .thenComparingInt(Plane::layer)));
         for (var e : order) {
             int[] grid = e.getValue().faces;
             int rows = e.getValue().last + 1;
-            for (int b = e.getValue().first; b < rows; b++) for (int a = 0; a < size; ) {
-                int id = grid[b * size + a];
-                if (id == 0) {
-                    a++;
-                    continue;
+            for (int b = e.getValue().first; b < rows; b++)
+                for (int a = 0; a < size; ) {
+                    int id = grid[b * size + a];
+                    if (id == 0) {
+                        a++;
+                        continue;
+                    }
+                    int w = 1, h = 1;
+                    // the file has one byte for each side
+                    while (a + w < size && grid[b * size + a + w] == id) w++;
+                    grow:
+                    for (; b + h < rows && h < 256; h++)
+                        for (int i = 0; i < w; i++) if (grid[(b + h) * size + a + i] != id) break grow;
+                    for (int j = 0; j < h; j++) Arrays.fill(grid, (b + j) * size + a, (b + j) * size + a + w, 0);
+                    out.add(e.getKey().offset16, a, b, w, h, looks.get(id));
+                    a += w;
                 }
-                int w = 1, h = 1;
-                // the file has one byte for each side
-                while (a + w < size && grid[b * size + a + w] == id) w++;
-                grow:
-                for (; b + h < rows && h < 256; h++) for (int i = 0; i < w; i++) if (grid[(b + h) * size + a + i] != id) break grow;
-                for (int j = 0; j < h; j++) Arrays.fill(grid, (b + j) * size + a, (b + j) * size + a + w, 0);
-                out.add(e.getKey().offset16, a, b, w, h, looks.get(id));
-                a += w;
-            }
             if (spareSize + grid.length <= MOST_SPARE) {
                 spare.push(grid); // everything in it was erased on the way
                 spareSize += grid.length;
