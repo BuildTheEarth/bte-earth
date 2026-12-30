@@ -77,7 +77,7 @@ Only the database and `archive` in the data folder can't be made again. `tiles`,
 docker compose run --rm --entrypoint node web tools/setup/build-areas.mjs
 ```
 
-Load it with `set-areas` as above and restart `web`. Only what changed is converted again.
+Load it with `set-areas` as above. Only what changed is converted again.
 
 Two teams claim some countries. Until staff decide, the first one is used: the Middle East or TeamCIS for Afghanistan, Iran and Pakistan, the Balkans or Türkiye for Cyprus, and the UK or South Asia for the British Indian Ocean Territory.
 
