@@ -9,10 +9,10 @@ import {
 	type ImageryProvider,
 	type Viewer,
 } from 'cesium'
-import type { Group, Manifest } from './world'
-import type { Job } from './ground.worker'
+import type { Group, Manifest } from '../world/nodes'
+import type { Job } from '../ground/jobs'
 import { paperAt, type Style } from './generated'
-import { pool } from './jobs'
+import { pool } from '../ground/pool'
 import { SoftGlobe } from './soft'
 
 const SIZE = 256

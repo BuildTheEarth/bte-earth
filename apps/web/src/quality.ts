@@ -1,5 +1,5 @@
 import type { Viewer } from 'cesium'
-import type { MinecraftWorld } from './world'
+import type { MinecraftWorld } from './world/world'
 
 /** Phones have less memory and slower graphics than computers. */
 export const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820

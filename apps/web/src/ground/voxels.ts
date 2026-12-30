@@ -1,6 +1,6 @@
 // Builds the ground between the builds out of blocks, in the same form as the converted worlds.
-import { frameOf } from './frame'
-import { QUAD_BYTES, RECT_BYTES, SIDES, type Mesh } from './mesh'
+import { frameOf } from '../world/frame'
+import { QUAD_BYTES, RECT_BYTES, SIDES, type Mesh } from '../world/mesh'
 
 export interface Look {
 	readonly texture: number

@@ -12,6 +12,7 @@ const open = async (options, hash, builds = false, lookup = 0) => {
 	await context.route('**/api/players', (r) =>
 		r.fulfill({ json: { players: [{ name: 'Kaat', skin: '', lon: 4.3528, lat: 50.8485, height: 60 }] } }),
 	)
+	await context.route('**/api/warps', (r) => r.fulfill({ json: { warps: [] } }))
 	await context.route('**/api/showcase', (r) =>
 		r.fulfill({
 			json: {

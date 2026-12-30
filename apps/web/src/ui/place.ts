@@ -1,8 +1,8 @@
 import { Cartesian3, Cartographic, Color, PointPrimitiveCollection, type PointPrimitive, type Scene } from 'cesium'
-import { behindPlanet } from './horizon'
+import { behindPlanet } from '../globe/horizon'
 import { icon } from './icons'
-import { pool } from './jobs'
-import type { MinecraftWorld } from './world'
+import { pool } from '../ground/pool'
+import type { MinecraftWorld } from '../world/world'
 
 export interface Place {
 	lon: number

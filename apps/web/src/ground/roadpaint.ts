@@ -1,4 +1,4 @@
-import './node-buffer'
+import '../node-buffer'
 import { BTE_PROJECTION } from 'bte-projection'
 
 /** A line in a map tile, in 1/4096 of its width. */
