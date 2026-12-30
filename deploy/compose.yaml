@@ -1,4 +1,4 @@
-# The whole live system from ready-made images. README.md, "Run it with Docker", explains the settings in .env.
+# The whole live system from ready-made images. See docs/self-hosting.md, and .env.example for the settings in .env.
 name: bte-earth
 
 x-service: &service
