@@ -37,11 +37,11 @@ It prints what to put in the plugin's `config.yml`. An ordinary new world works.
 ### Convert a real world
 
 ```bash
-./gradlew :worker:installDist
+./gradlew :converter:installDist
 ```
 
 ```bash
-apps/worker/build/install/worker/bin/worker PATH/TO/WORLD data/tiles data/minecraft/client-26.3.jar
+apps/converter/build/install/converter/bin/converter PATH/TO/WORLD data/tiles data/minecraft/client-26.3.jar
 ```
 
 Put resource packs before the client, the most important first. `--region X,Z` converts a single region file.
@@ -90,7 +90,7 @@ npx playwright install chromium
 
 - **Tiles look different after your change?** Raise `RENDERER_VERSION` in `LiveConverter`. Every map then converts itself again.
 - **Changed what the web server sends for ground, borders, roads or names?** Change its address too: browsers keep the old files for a month.
-- **A new source of data?** Add it to `apps/web/src/ui/credits.ts` and [THIRD_PARTY.md](../THIRD_PARTY.md).
+- **A new source of data?** Add it to `apps/frontend/src/ui/credits.ts` and [THIRD_PARTY.md](../THIRD_PARTY.md).
 - **Another plugin with warps?** Implement `WarpSource` like `EssentialsWarps`, and add it to `WarpReporter.find`. The rest works without changes.
 - `testworld sync` stands in for a Minecraft server with the plugin:
 

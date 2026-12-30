@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { QUAD_BYTES, readTile, RECT_BYTES, SIDES } from '../../apps/web/src/world/mesh.ts'
+import { QUAD_BYTES, readTile, RECT_BYTES, SIDES } from '../../apps/frontend/src/world/mesh.ts'
 
 const dir = process.argv[2] ?? fileURLToPath(new URL('../../data/tiles/', import.meta.url))
 const SIZE = 128

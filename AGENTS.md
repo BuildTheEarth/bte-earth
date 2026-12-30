@@ -6,9 +6,9 @@ BTE Earth is a public 3D globe of what BuildTheEarth teams built in Minecraft. R
 
 | Path                                                          | What                                                                                                 |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `apps/web/src`                                                | The map. `globe/` planet and camera, `world/` builds, `ground/` background threads, `layers/`, `ui/` |
+| `apps/frontend/src`                                           | The map. `globe/` planet and camera, `world/` builds, `ground/` background threads, `layers/`, `ui/` |
 | `apps/api/src`                                                | Web server. `app.ts` has all addresses, `server.ts` starts it                                        |
-| `apps/plugin`, `apps/ingest`, `apps/worker`                   | Java: Paper plugin, upload service, converter                                                        |
+| `apps/plugin`, `apps/receiver`, `apps/converter`              | Java: Paper plugin, upload service, converter                                                        |
 | `packages/projection`, `packages/sync`, `packages/store`      | Shared Java code                                                                                     |
 | `tools/setup`, `tools/dev`, `tools/checks`, `tools/testworld` | Scripts for servers and for development                                                              |
 
@@ -41,7 +41,7 @@ Run the commands above for what you touched. For anything that can be seen, also
 
 ## Git
 
-- Titles are conventional commits with an emoji, such as `fix(web): 🐛 Keep the camera above the ground`.
+- Titles are conventional commits with an emoji, such as `fix(frontend): 🐛 Keep the camera above the ground`.
 - Don't add yourself as author or co-author, and don't sign commits, pull requests or issues.
 - One pull request per change, as a draft, with the template filled in. A person reviews and merges it.
 - Never push to `main`, publish a release or delete a branch unless asked.

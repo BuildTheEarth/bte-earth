@@ -23,7 +23,7 @@ Use the issue forms. New issues get `needs-triage`. To work on one, comment or a
   ```
 
 - **type**: `feat` ⭐, `fix` 🐛, `perf` ⚡, `refactor` ♻️, `docs` 📝, `style` 🎨, `test` ✅, `ci` 💚, `chore` 🔧
-- **scope**: `web`, `api`, `plugin`, `ingest`, `worker`, the name of a package, `tools`, or `mono` for several
+- **scope**: `frontend`, `api`, `plugin`, `receiver`, `converter`, the name of a package, `tools`, or `mono` for several
 - Example: `feat(plugin): ⭐ Show warps of EssentialsX`
 
 ## Pull requests
