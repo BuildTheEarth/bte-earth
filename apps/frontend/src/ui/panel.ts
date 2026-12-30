@@ -38,7 +38,7 @@ export class Sheet {
 		button.ariaLabel = button.title = label
 		button.setAttribute('aria-controls', sheet.id)
 		button.append(picture)
-		button.onclick = () => this.open(sheet.hidden)
+		button.onclick = () => this.open(Boolean(sheet.hidden))
 		// choosing something on the map puts the sheet away
 		addEventListener('pointerdown', (event) => {
 			if (!sheet.hidden && !(event.target as Element).closest(`#${sheet.id}, #controls`)) this.open(false)
