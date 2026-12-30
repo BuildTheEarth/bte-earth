@@ -57,12 +57,12 @@ Merging changes nothing for running maps. A maintainer publishes a version with 
 
 Each part has its own version, and is only released when it changed:
 
-| Part        | What people get | Made from                                  |
-| ----------- | --------------- | ------------------------------------------ |
-| `frontend`  | image           | `apps/frontend`, `apps/api`, `tools/setup` |
-| `receiver`  | image           | `apps/receiver`, `packages`                |
-| `converter` | image           | `apps/converter`, `packages`               |
-| `plugin`    | `BteEarth.jar`  | `apps/plugin`, `packages/sync`             |
+| Part        | What people get | Made from                                                 |
+| ----------- | --------------- | --------------------------------------------------------- |
+| `frontend`  | image           | `apps/frontend`, `apps/api`, `tools/setup`                |
+| `receiver`  | image           | `apps/receiver`, `packages`, `gradle/libs.versions.toml`  |
+| `converter` | image           | `apps/converter`, `packages`, `gradle/libs.versions.toml` |
+| `plugin`    | `BteEarth.jar`  | `apps/plugin`, `packages/sync`                            |
 
 Versions are plain numbers such as `1.2.3` and follow [Semantic Versioning](https://semver.org). Only the Git tag has the name of the part in front, as in `converter-1.2.3`, because a tag can exist only once.
 
