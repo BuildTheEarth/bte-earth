@@ -43,5 +43,5 @@ Run the commands above for what you touched. For anything that can be seen, also
 
 - Titles are conventional commits with an emoji, such as `fix(frontend): 🐛 Keep the camera above the ground`.
 - Don't add yourself as author or co-author, and don't sign commits, pull requests or issues.
-- One pull request per change, as a draft, with the template filled in. A person reviews and merges it.
+- One pull request per change, as a draft, with the template filled in. A person reviews and merges it, always with "Squash and merge".
 - Never push to `main`, publish a release or delete a branch unless asked.

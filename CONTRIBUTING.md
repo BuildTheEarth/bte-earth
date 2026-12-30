@@ -31,6 +31,7 @@ Use the issue forms. New issues get `needs-triage`. To work on one, comment or a
 1. Keep it to one thing, and open it as a draft while you're still working on it.
 2. Fill in the template. Say how a reviewer can check it, with a screenshot of anything that can be seen.
 3. CI must pass. It checks formatting, types, tests and the images.
+4. We merge with **Squash and merge**, so a pull request becomes one commit with its title. That is why the title has to be a conventional commit too.
 
 Titles of commits end up in the release notes, so write them for the people who use that part.
 
