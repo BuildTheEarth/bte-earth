@@ -1,6 +1,23 @@
+# JDK and Gradle
 .gradle/
 build/
+
+# Node
 node_modules/
 dist/
+
+# Worlds, tiles, downloads and Minecraft files
 /data/
+
+# Settings and secrets
+.env
+.env.*
+!.env.example
+
+# Logs, editors and systems
 *.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.claude/settings.local.json

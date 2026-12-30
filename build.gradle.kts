@@ -1,18 +1,20 @@
+val catalog = the<VersionCatalogsExtension>().named("libs")
+
 subprojects {
     apply(plugin = "java-library")
-    group = "net.bteearth"
+    group = "net.buildtheearth.earth"
 
     repositories {
         mavenCentral()
-        maven("https://repo.bluecolored.de/releases")
+        maven("https://repo.bluecolored.de/releases") { content { includeGroupAndSubgroups("de.bluecolored") } }
     }
     extensions.configure<JavaPluginExtension> {
         toolchain.languageVersion = JavaLanguageVersion.of(25)
     }
     dependencies {
-        "testImplementation"(platform("org.junit:junit-bom:6.1.3"))
-        "testImplementation"("org.junit.jupiter:junit-jupiter")
-        "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+        "testImplementation"(platform(catalog.findLibrary("junit-bom").get()))
+        "testImplementation"(catalog.findLibrary("junit-jupiter").get())
+        "testRuntimeOnly"(catalog.findLibrary("junit-launcher").get())
     }
     tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
     tasks.withType<Test> { useJUnitPlatform() }
