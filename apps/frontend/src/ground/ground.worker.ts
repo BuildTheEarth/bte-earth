@@ -4,6 +4,7 @@ import { BTE_PROJECTION } from 'bte-projection'
 import type { Colour } from './far'
 import type { Style } from '../globe/generated'
 import { roadImage, roadSquare } from './roadpaint'
+import { pack, parts } from '../world/chunks'
 import { levelQuads, readTile } from '../world/mesh'
 import { buildGround, CELLS, noise, smooth, type GroundTile } from './voxels'
 import { blockGrid, buildsIn, CELL, GROUP, groups, hasChunks, outline, readGroup, setBuilds, square } from './builds'
@@ -344,7 +345,9 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
 		case 'ground': {
 			await prepared
 			const result = await ground(job.x, job.z, job.level, job.style)
-			return [result, result?.mesh ? [result.mesh.rects, result.mesh.quads] : []]
+			if (!result?.mesh) return [result && { ...result, mesh: undefined }, []]
+			const mesh = pack(result.mesh)
+			return [{ ...result, mesh }, parts(mesh)]
 		}
 		case 'outline':
 			return [await outline(job.uri), []]
@@ -362,10 +365,8 @@ async function run(job: Job): Promise<[Results[Job['kind']], Transferable[]]> {
 				mesh.quads,
 				mesh.quadCounts.reduce((a, b) => a + b, 0),
 			)
-			return [
-				mesh,
-				[mesh.rects, mesh.quads, mesh.flats.buffer as ArrayBuffer, ...(mesh.heads ? [mesh.heads] : [])],
-			]
+			const packed = pack(mesh)
+			return [packed, parts(packed)]
 		}
 		case 'heads': {
 			const pictures = await (await get(job.url)).arrayBuffer()

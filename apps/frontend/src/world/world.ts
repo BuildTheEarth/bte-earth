@@ -11,6 +11,7 @@ import type { Untyped } from '../cesium-private'
 import '../node-buffer'
 import { BTE_PROJECTION } from 'bte-projection'
 import { BlockLook, coverGlobe, GpuTile, Item, type Clip } from './blocks'
+import { Culling } from './culling'
 import { seconds } from '../ui/controls'
 import { frameOf, inverse } from './frame'
 import type { Style } from '../globe/generated'
@@ -54,6 +55,7 @@ export class MinecraftWorld {
 	private manifest?: Manifest
 	private readonly groups = new Map<string, Promise<Listed[]>>()
 	private readonly look = new BlockLook()
+	readonly culling: Culling
 	private texturesUri = ''
 	private listing = 0
 	private running?: Promise<void>
@@ -87,6 +89,7 @@ export class MinecraftWorld {
 
 	constructor(private readonly scene: Scene) {
 		scene.primitives.add(this)
+		this.culling = new Culling(scene)
 	}
 
 	isDestroyed() {
@@ -169,6 +172,11 @@ export class MinecraftWorld {
 	/** How many files are still being loaded for the current view. */
 	waiting(): number {
 		return this.listing + this.missing + this.uploads.length
+	}
+
+	/** Whether what is drawn is about to change, even if the camera stands still. */
+	get busy(): boolean {
+		return this.dirty || this.waiting() > 0 || this.changes.size > 0
 	}
 
 	/** What is drawn at the moment, for the checks. */
@@ -552,9 +560,7 @@ export class MinecraftWorld {
 							cell.z >> 12,
 							priority,
 						)
-						.then((mesh) =>
-							done(new GpuTile(mesh, mesh.rects, mesh.quads, TILE), node.lo!, node.hi!, false),
-						)
+						.then((mesh) => done(new GpuTile(mesh, TILE), node.lo!, node.hi!, false))
 				: pool
 						.run(
 							{
@@ -570,13 +576,7 @@ export class MinecraftWorld {
 						)
 						.then((r) => {
 							if (!r) done(undefined, 0, 0, true)
-							else
-								done(
-									r.mesh ? new GpuTile(r.mesh, r.mesh.rects, r.mesh.quads, TILE) : undefined,
-									r.lo,
-									r.hi,
-									r.flat,
-								)
+							else done(r.mesh ? new GpuTile(r.mesh, TILE) : undefined, r.lo, r.hi, r.flat)
 						})
 		work.catch((error) => {
 			console.error(error)
@@ -810,7 +810,7 @@ export class MinecraftWorld {
 		for (let sent = 0; this.uploads.length && sent < UPLOAD_BYTES;) {
 			const { node, tile, name } = this.uploads.shift()!
 			if (this.cells.get(node.cell.id) !== node.cell || !node.name) continue
-			tile.upload(context)
+			tile.upload(context, this.look.shared!)
 			tile.uploadRoads(context, -Infinity)
 			sent += tile.bytes
 			this.bytes += tile.bytes
@@ -903,9 +903,10 @@ export class MinecraftWorld {
 				}
 			}
 		if (this.items.size) frameState.commandList.push(coverGlobe)
+		this.culling.start()
 		const draw = ({ item }: Drawn) => {
 			const p = item.tile.toLocal(position.x, position.y, position.z)
-			item.draw(frameState, this.look, new Cartesian3(p[0], p[1], p[2]))
+			item.draw(frameState, this.look, this.culling, new Cartesian3(p[0], p[1], p[2]), now)
 		}
 		this.items.forEach(draw)
 		for (const { leaving } of this.changes.values()) leaving.forEach(draw)

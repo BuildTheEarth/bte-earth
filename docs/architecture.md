@@ -80,7 +80,9 @@ It fills everything that the worlds leave open, also inside a tile: the pictures
 - Every place goes straight to the detail it needs, nearest first. Until that has arrived, the best known version is shown.
 - Finer blocks first take the shape of the coarser ones they replace, and then grow into their own.
 - `globe/soft.ts` fades pictures on the globe and uses private parts of Cesium. **Check it after every update of Cesium.**
-- Detail drops when the map runs below 24 fps.
+- Background threads sort the faces of a tile into chunks of 32 blocks and by direction (`world/chunks.ts`). Each frame draws only what faces the camera, is in view and is not hidden behind something else. The depth of the picture before tells what is hidden (`world/culling.ts`), which uses private parts of Cesium too.
+- `pace.ts` draws the map only while something changes, and then no more often than takes half of the graphics card's time, but at least 60 times per second. While nothing happens it draws once per second. **Something new that moves by itself has to be part of `busy` in `main.ts`.**
+- `quality.ts` lowers sharpness and then detail when the map runs below 40 fps or takes the graphics card more than 20 ms, and brings them back when there is room.
 
 ## Measured
 
