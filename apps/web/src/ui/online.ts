@@ -1,8 +1,8 @@
-import type { PlayersLayer } from './players'
+import type { PlayersLayer } from '../layers/players'
 import { icon } from './icons'
 import { Sheet } from './panel'
 
-const FLAGS = import.meta.glob<string>('../../../node_modules/flag-icons/flags/4x3/??.svg', {
+const FLAGS = import.meta.glob<string>('../../../../node_modules/flag-icons/flags/4x3/??.svg', {
 	query: '?url&no-inline',
 	import: 'default',
 	eager: true,
@@ -136,7 +136,7 @@ export class OnlineList {
 		if (known.country !== country) {
 			known.country = country
 			known.where.textContent = place
-			const flag = country && FLAGS[`../../../node_modules/flag-icons/flags/4x3/${country.toLowerCase()}.svg`]
+			const flag = country && FLAGS[`../../../../node_modules/flag-icons/flags/4x3/${country.toLowerCase()}.svg`]
 			known.flag.hidden = !flag
 			if (flag) known.flag.src = flag
 		}

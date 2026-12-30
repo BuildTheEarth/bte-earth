@@ -1,5 +1,5 @@
-import { squaresOf, type Box } from '../../api/src/squares'
-import type { IconName } from './icons'
+import { squaresOf, type Box } from '../../../api/src/squares'
+import type { IconName } from '../ui/icons'
 import {
 	Cartesian2,
 	Cartesian3,

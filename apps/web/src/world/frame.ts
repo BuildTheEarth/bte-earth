@@ -1,4 +1,4 @@
-import './node-buffer'
+import '../node-buffer'
 import { BTE_PROJECTION } from 'bte-projection'
 
 const A = 6378137

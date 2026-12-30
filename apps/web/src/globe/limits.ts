@@ -1,5 +1,5 @@
 import { Cartesian3, Cartographic, Math as CesiumMath, type Viewer } from 'cesium'
-import type { MinecraftWorld } from './world'
+import type { MinecraftWorld } from '../world/world'
 
 const RADIUS = 6_371_000
 const NEARLY_POLE = 84
