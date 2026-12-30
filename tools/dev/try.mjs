@@ -1,6 +1,6 @@
 // Shows the map on your own computer with one command. Steps that were done before are skipped.
 //   node tools/dev/try.mjs --accept-eula          the generated test world
-//   node tools/dev/try.mjs --accept-eula --live   your own Minecraft server, through the plugin; needs PostgreSQL, see README.md
+//   node tools/dev/try.mjs --accept-eula --live   your own Minecraft server, through the plugin; needs PostgreSQL, see docs/development.md
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -173,7 +173,7 @@ if (live) {
 		const token = /bte_[0-9a-f]+/.exec(r.stdout)?.[0]
 		if (!token)
 			stop(
-				`${r.stderr}\nPostgreSQL cannot be used at ${database.replace(/password=[^&]*/, 'password=...')}. README.md shows how to start it.`,
+				`${r.stderr}\nPostgreSQL cannot be used at ${database.replace(/password=[^&]*/, 'password=...')}. docs/development.md shows how to start it.`,
 			)
 		fs.writeFileSync(tokenFile, token)
 	}
