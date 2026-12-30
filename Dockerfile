@@ -1,7 +1,7 @@
 # The three services of the map, each its own image: docker build --target web|ingest|worker .
 # Everything they keep is in /app/data. Minecraft's textures are not included; "setup" in deploy/compose.yaml downloads them.
 
-FROM --platform=$BUILDPLATFORM node:22-slim AS web-build
+FROM --platform=$BUILDPLATFORM node:26-slim AS web-build
 WORKDIR /app
 COPY package*.json ./
 COPY apps/api/package.json apps/api/
@@ -25,7 +25,7 @@ COPY apps/worker apps/worker
 COPY tools/testworld tools/testworld
 RUN ./gradlew --no-daemon -q :ingest:installDist :worker:installDist && mkdir data
 
-FROM node:22-slim AS web
+FROM node:26-slim AS web
 WORKDIR /app
 COPY package.json ./
 COPY --from=web-build /app/node_modules node_modules
