@@ -6,7 +6,8 @@ set -euo pipefail
 part=$1 version=$2 image=$3
 case "$part" in
 	frontend) paths=(apps/frontend apps/api tools/setup) ;;
-	receiver | converter) paths=("apps/$part" packages) ;;
+	# the versions of the Java libraries that are in these images; the plugin has none
+	receiver | converter) paths=("apps/$part" packages gradle/libs.versions.toml) ;;
 	plugin) paths=(apps/plugin packages/sync) ;;
 esac
 
