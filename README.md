@@ -7,7 +7,7 @@
 
 _Everything BuildTheEarth teams have built in Minecraft, in 3D and at its real place on the globe._
 
-[![CI](https://github.com/kyanvde/bte-earth/actions/workflows/ci.yml/badge.svg)](https://github.com/kyanvde/bte-earth/actions/workflows/ci.yml)
+[![CI](https://github.com/BuildTheEarth/bte-earth/actions/workflows/ci.yml/badge.svg)](https://github.com/BuildTheEarth/bte-earth/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![chat](https://img.shields.io/discord/690908396404080650.svg?color=768AD4&label=discord&logo=discord&logoColor=white)](https://discord.gg/ck8ykqgyu5)
 
@@ -33,7 +33,7 @@ Want your builds on the map? Ask the BTE staff for a token and follow the [plugi
 You need [Java 25](https://adoptium.net) and [Node](https://nodejs.org) 22.18 or newer. This builds everything and starts the map with a small generated city. It downloads the official Minecraft client for its textures, so read the [EULA](https://www.minecraft.net/eula) first.
 
 ```bash
-git clone https://github.com/kyanvde/bte-earth.git
+git clone https://github.com/BuildTheEarth/bte-earth.git
 ```
 
 ```bash

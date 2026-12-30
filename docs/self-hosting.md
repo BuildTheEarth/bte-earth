@@ -100,7 +100,7 @@ The monitor checks everything once a minute, tells a Discord channel what broke 
 It's part of the `receiver` image and needs the database. Run it on another machine if you can, or it goes down together with the rest:
 
 ```bash
-docker run -d --name bte-earth-monitor --restart unless-stopped --env-file monitor.env ghcr.io/kyanvde/bte-earth/receiver monitor
+docker run -d --name bte-earth-monitor --restart unless-stopped --env-file monitor.env ghcr.io/buildtheearth/bte-earth/receiver monitor
 ```
 
 `monitor.env` holds the [settings of the monitor](configuration.md#monitor-receiver-monitor). For graphs, set `METRICS_PORT` and point Prometheus at it.

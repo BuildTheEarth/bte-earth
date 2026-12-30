@@ -18,7 +18,7 @@ services:
   # the map itself
   frontend:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/frontend:${FRONTEND_VERSION:-latest}
+    image: ghcr.io/buildtheearth/bte-earth/frontend:${FRONTEND_VERSION:-latest}
     environment:
       PLAYERS_URL: 'http://receiver:8080/v1/players'
       GEOCODER_URL: '${GEOCODER_URL-https://nominatim.openstreetmap.org}' # empty: no search for streets and addresses, and no outlines
@@ -28,7 +28,7 @@ services:
   # receives chunks from the plugins
   receiver:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/receiver:${RECEIVER_VERSION:-latest}
+    image: ghcr.io/buildtheearth/bte-earth/receiver:${RECEIVER_VERSION:-latest}
     environment: *database
     depends_on: { db: { condition: service_healthy } }
     ports: ['127.0.0.1:${RECEIVER_PORT:-8090}:8080']
@@ -36,14 +36,14 @@ services:
   # turns chunks into the map
   converter:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/converter:${CONVERTER_VERSION:-latest}
+    image: ghcr.io/buildtheearth/bte-earth/converter:${CONVERTER_VERSION:-latest}
     environment: *database
     depends_on: { db: { condition: service_healthy } }
 
   # once, before the first start: docker compose run --rm setup
   setup:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/frontend:${FRONTEND_VERSION:-latest}
+    image: ghcr.io/buildtheearth/bte-earth/frontend:${FRONTEND_VERSION:-latest}
     restart: 'no'
     profiles: [setup]
     environment: { MINECRAFT_EULA: '${MINECRAFT_EULA:-}' }
