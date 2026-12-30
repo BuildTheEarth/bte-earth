@@ -33,6 +33,8 @@ description: Run the BTE Earth map and check a change in a real browser. Use aft
 
    The numbers are longitude, latitude, height, heading and pitch. The last two are the size; larger ones can take over a minute without a graphics card.
 
+   For pictures that show the project, such as in the README, use the live map at https://bte-earth.kyanvde.be: it has real builds. Leave players out of them.
+
 4. **Stop the map** that you started.
 
 If a check fails, run it alone before you blame the change or the machine, and find out which it is.

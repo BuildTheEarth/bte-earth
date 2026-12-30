@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping out! If you are unsure about anything, ask on [Discord](https://go.buildtheearth.net/dc) first. To run the code, see [development](docs/development.md).
+Thanks for helping out! If you are unsure about anything, ask on [Discord](https://discord.gg/ck8ykqgyu5) first. To run the code, see [development](docs/development.md).
 
 ## Issues
 
