@@ -1,19 +1,20 @@
 package net.buildtheearth.earth.worker;
 
-import net.buildtheearth.earth.worker.TileFiles.Cell;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.nio.file.*;
 import java.util.*;
-
-import static org.junit.jupiter.api.Assertions.*;
+import javax.imageio.ImageIO;
+import net.buildtheearth.earth.worker.TileFiles.Cell;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class FarPicturesTest {
-    @TempDir Path folder;
+    @TempDir
+    Path folder;
+
     private final Map<String, byte[]> written = new HashMap<>();
     private final FarPictures far = new FarPictures(Path.of("/"), new FarPictures.Writer() {
         @Override

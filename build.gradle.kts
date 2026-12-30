@@ -1,3 +1,9 @@
+plugins {
+    alias(libs.plugins.spotless)
+}
+
+repositories { mavenCentral() }
+
 val catalog = the<VersionCatalogsExtension>().named("libs")
 
 subprojects {
@@ -18,4 +24,15 @@ subprojects {
     }
     tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
     tasks.withType<Test> { useJUnitPlatform() }
+}
+
+spotless {
+    java {
+        target("apps/*/src/**/*.java", "packages/*/src/**/*.java", "tools/testworld/src/**/*.java")
+        // copied from Terra++
+        targetExclude("packages/projection/src/main/java/**/*Dy*maxionProjection.java", "packages/projection/src/main/java/**/MathUtils.java")
+        palantirJavaFormat(libs.versions.palantir.get())
+        removeUnusedImports()
+        formatAnnotations()
+    }
 }

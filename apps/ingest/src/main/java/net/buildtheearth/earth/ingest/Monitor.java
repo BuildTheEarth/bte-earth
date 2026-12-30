@@ -1,8 +1,6 @@
 package net.buildtheearth.earth.ingest;
 
 import com.google.gson.*;
-import net.buildtheearth.earth.store.Database;
-
 import java.io.IOException;
 import java.net.*;
 import java.net.http.*;
@@ -11,6 +9,7 @@ import java.sql.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import net.buildtheearth.earth.store.Database;
 
 /**
  * Checks every minute whether the whole map works, tells Discord when something breaks and when it works again,
@@ -23,8 +22,13 @@ import java.util.concurrent.TimeUnit;
 final class Monitor {
     /** A problem must be seen, or be gone, this many times in a row before anyone is told. */
     static final int ROUNDS = 2;
+
     private static final Duration REMIND = Duration.ofHours(24);
-    private static final int SILENT_MINUTES = 15, WAITING_MINUTES = 10, WORKER_MINUTES = 3, MAX_ATTEMPTS = 8, MESSAGE_LENGTH = 1900;
+    private static final int SILENT_MINUTES = 15,
+            WAITING_MINUTES = 10,
+            WORKER_MINUTES = 3,
+            MAX_ATTEMPTS = 8,
+            MESSAGE_LENGTH = 1900;
     /** Results of checks that need the database start with this. While it is down they are unknown, not solved. */
     private static final String DATA = "data/", WEB = "web/", SERVER = DATA + "server/";
 
@@ -35,12 +39,21 @@ final class Monitor {
     record Disk(String folder, long free, long total) {}
 
     /** Everything the status page shows. */
-    record State(Instant time, Map<String, Alert> alerts, List<Server> servers, long waiting, long live, long failed, Instant worker, List<Disk> disks) {}
+    record State(
+            Instant time,
+            Map<String, Alert> alerts,
+            List<Server> servers,
+            long waiting,
+            long live,
+            long failed,
+            Instant worker,
+            List<Disk> disks) {}
 
     private final Database database;
     private final String ingestUrl, webUrl, webhook, pingUrl;
     private final List<Path> folders;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private final Map<String, Alert> alerts = new TreeMap<>();
     private final Map<String, Integer> seen = new HashMap<>(), gone = new HashMap<>();
@@ -53,21 +66,29 @@ final class Monitor {
 
     Monitor(Database database, Map<String, String> settings) {
         this.database = database;
-        this.ingestUrl = settings.getOrDefault("INGEST_URL", "http://127.0.0.1:8080").replaceAll("/+$", "");
+        this.ingestUrl =
+                settings.getOrDefault("INGEST_URL", "http://127.0.0.1:8080").replaceAll("/+$", "");
         this.webUrl = settings.getOrDefault("WEB_URL", "").replaceAll("/+$", "");
         this.webhook = settings.getOrDefault("DISCORD_WEBHOOK", "");
         this.pingUrl = settings.getOrDefault("PING_URL", "");
-        this.folders = List.of("ARCHIVE_DIR", "TILES_DIR", "WORK_DIR").stream().filter(settings::containsKey).map(k -> Path.of(settings.get(k)).toAbsolutePath()).toList();
+        this.folders = List.of("ARCHIVE_DIR", "TILES_DIR", "WORK_DIR").stream()
+                .filter(settings::containsKey)
+                .map(k -> Path.of(settings.get(k)).toAbsolutePath())
+                .toList();
     }
 
     static void start(Database database, Map<String, String> settings) throws Exception {
         String password = settings.getOrDefault("STATUS_PASSWORD", "");
         if (password.isBlank()) throw new IllegalArgumentException("STATUS_PASSWORD is not set");
         Monitor monitor = new Monitor(database, settings);
-        var address = new InetSocketAddress(settings.getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(settings.getOrDefault("PORT", "8081")));
+        var address = new InetSocketAddress(
+                settings.getOrDefault("HOST", "127.0.0.1"), Integer.parseInt(settings.getOrDefault("PORT", "8081")));
         new StatusPage(address, password, () -> monitor.state);
         System.out.println("Status page on " + address);
-        for (String name : List.of("WEB_URL", "DISCORD_WEBHOOK")) if (settings.getOrDefault(name, "").isBlank()) System.out.println("Without " + name + (name.startsWith("WEB") ? " the website is not checked" : " nobody is told about problems"));
+        for (String name : List.of("WEB_URL", "DISCORD_WEBHOOK"))
+            if (settings.getOrDefault(name, "").isBlank())
+                System.out.println("Without " + name
+                        + (name.startsWith("WEB") ? " the website is not checked" : " nobody is told about problems"));
         while (true) {
             long start = System.nanoTime();
             try {
@@ -95,41 +116,61 @@ final class Monitor {
         save();
         send();
         state = new State(now, new TreeMap<>(alerts), servers, waiting, live, failed, worker, disks);
-        if (!pingUrl.isEmpty()) try {
-            get(pingUrl, 10);
-        } catch (IOException e) {
-            System.err.println("Ping failed: " + reason(e));
-        }
+        if (!pingUrl.isEmpty())
+            try {
+                get(pingUrl, 10);
+            } catch (IOException e) {
+                System.err.println("Ping failed: " + reason(e));
+            }
     }
 
     private void checkData(Map<String, String> problems, Set<String> unknown) {
-        try (Connection c = database.transaction(); Statement s = c.createStatement()) {
+        try (Connection c = database.transaction();
+                Statement s = c.createStatement()) {
             if (!loaded) {
                 try (ResultSet r = s.executeQuery("select key, message, since, told from alerts")) {
-                    while (r.next()) alerts.putIfAbsent(r.getString(1), new Alert(r.getString(2), r.getTimestamp(3).toInstant(), r.getTimestamp(4).toInstant()));
+                    while (r.next())
+                        alerts.putIfAbsent(
+                                r.getString(1),
+                                new Alert(
+                                        r.getString(2),
+                                        r.getTimestamp(3).toInstant(),
+                                        r.getTimestamp(4).toInstant()));
                 }
                 loaded = true;
             }
-            try (ResultSet r = s.executeQuery("select count(*), count(*) filter (where live), count(*) filter (where attempts >= " + MAX_ATTEMPTS + "), "
-                    + "extract(epoch from now() - min(ready_at) filter (where live and attempts < " + MAX_ATTEMPTS + ")) / 60, max(error) filter (where attempts >= " + MAX_ATTEMPTS + ") from dirty_tiles")) {
+            try (ResultSet r = s.executeQuery(
+                    "select count(*), count(*) filter (where live), count(*) filter (where attempts >= " + MAX_ATTEMPTS
+                            + "), " + "extract(epoch from now() - min(ready_at) filter (where live and attempts < "
+                            + MAX_ATTEMPTS + ")) / 60, max(error) filter (where attempts >= " + MAX_ATTEMPTS
+                            + ") from dirty_tiles")) {
                 r.next();
                 waiting = r.getLong(1);
                 live = r.getLong(2);
                 failed = r.getLong(3);
-                if (r.getDouble(4) > WAITING_MINUTES) problems.put(DATA + "queue", "New changes take more than " + WAITING_MINUTES + " minutes to show on the map");
-                if (failed > 0) problems.put(DATA + "failed", failed + " map tiles cannot be converted: " + shorten(r.getString(5)));
+                if (r.getDouble(4) > WAITING_MINUTES)
+                    problems.put(
+                            DATA + "queue",
+                            "New changes take more than " + WAITING_MINUTES + " minutes to show on the map");
+                if (failed > 0)
+                    problems.put(
+                            DATA + "failed", failed + " map tiles cannot be converted: " + shorten(r.getString(5)));
             }
             worker = null;
-            try (ResultSet r = s.executeQuery("select seen, problem, seen < now() - interval '" + WORKER_MINUTES + " minutes' from services where name = 'worker'")) {
+            try (ResultSet r = s.executeQuery("select seen, problem, seen < now() - interval '" + WORKER_MINUTES
+                    + " minutes' from services where name = 'worker'")) {
                 if (!r.next()) problems.put(DATA + "worker", "The converter has never run");
                 else {
                     worker = r.getTimestamp(1).toInstant();
-                    if (r.getBoolean(3)) problems.put(DATA + "worker", "The converter has stopped, so the map no longer changes");
-                    else if (!r.getString(2).isEmpty()) problems.put(DATA + "worker", "The converter is stuck: " + shorten(r.getString(2)));
+                    if (r.getBoolean(3))
+                        problems.put(DATA + "worker", "The converter has stopped, so the map no longer changes");
+                    else if (!r.getString(2).isEmpty())
+                        problems.put(DATA + "worker", "The converter is stuck: " + shorten(r.getString(2)));
                 }
             }
             List<Server> found = new ArrayList<>();
-            try (ResultSet r = s.executeQuery("select id, name, last_seen, report, last_seen < now() - interval '" + SILENT_MINUTES + " minutes' from servers where not revoked order by name")) {
+            try (ResultSet r = s.executeQuery("select id, name, last_seen, report, last_seen < now() - interval '"
+                    + SILENT_MINUTES + " minutes' from servers where not revoked order by name")) {
                 while (r.next()) {
                     String name = r.getString(2), key = SERVER + r.getInt(1);
                     ServerReport report = null;
@@ -138,12 +179,19 @@ final class Monitor {
                     } catch (IOException e) {
                         // written by a newer version of the upload service
                     }
-                    found.add(new Server(name, r.getTimestamp(3) == null ? null : r.getTimestamp(3).toInstant(), report));
-                    if (r.getBoolean(5)) problems.put(key, name + " has been silent for more than " + SILENT_MINUTES + " minutes");
+                    found.add(new Server(
+                            name,
+                            r.getTimestamp(3) == null ? null : r.getTimestamp(3).toInstant(),
+                            report));
+                    if (r.getBoolean(5))
+                        problems.put(key, name + " has been silent for more than " + SILENT_MINUTES + " minutes");
                     else if (report != null) {
-                        int unreadable = report.worlds().stream().mapToInt(ServerReport.World::unreadable).sum();
+                        int unreadable = report.worlds().stream()
+                                .mapToInt(ServerReport.World::unreadable)
+                                .sum();
                         if (!report.problem().isEmpty()) problems.put(key, name + " cannot sync: " + report.problem());
-                        else if (unreadable > 0) problems.put(key, name + " has " + unreadable + " chunks that its plugin cannot read");
+                        else if (unreadable > 0)
+                            problems.put(key, name + " has " + unreadable + " chunks that its plugin cannot read");
                     }
                 }
             }
@@ -159,8 +207,11 @@ final class Monitor {
             get(webUrl + "/", 20);
             int n = 0;
             // named after their text without numbers, which count up while a problem lasts
-            for (JsonElement p : JsonParser.parseString(get(webUrl + "/api/health", 45)).getAsJsonObject().getAsJsonArray("problems"))
-                if (n++ < 20) problems.put(WEB + p.getAsString().replaceAll("\\d+", "#"), "Website: " + shorten(p.getAsString()));
+            for (JsonElement p : JsonParser.parseString(get(webUrl + "/api/health", 45))
+                    .getAsJsonObject()
+                    .getAsJsonArray("problems"))
+                if (n++ < 20)
+                    problems.put(WEB + p.getAsString().replaceAll("\\d+", "#"), "Website: " + shorten(p.getAsString()));
         } catch (IOException | JsonParseException | IllegalStateException | NullPointerException e) {
             problems.put("website", "The website does not work: " + reason(e));
             unknown.add(WEB);
@@ -175,7 +226,10 @@ final class Monitor {
                 Disk d = new Disk(folder.toString(), store.getUsableSpace(), store.getTotalSpace());
                 disks.add(d);
                 // a tenth of a large disk is still a lot, so a fixed amount is enough there
-                if (d.free < Math.min(d.total / 10, 100L << 30)) problems.put("disk/" + folder, "The disk of " + folder + " is almost full: " + StatusPage.size(d.free) + " left");
+                if (d.free < Math.min(d.total / 10, 100L << 30))
+                    problems.put(
+                            "disk/" + folder,
+                            "The disk of " + folder + " is almost full: " + StatusPage.size(d.free) + " left");
             } catch (IOException e) {
                 problems.put("disk/" + folder, "The folder " + folder + " cannot be used: " + reason(e));
             }
@@ -193,7 +247,8 @@ final class Monitor {
                 if (seen.merge(key, 1, Integer::sum) < ROUNDS) continue;
                 tell("🔴 " + message);
                 alerts.put(key, new Alert(message, now, now));
-            } else if (!key.startsWith(SERVER) && Duration.between(alert.told, now).compareTo(REMIND) >= 0) {
+            } else if (!key.startsWith(SERVER)
+                    && Duration.between(alert.told, now).compareTo(REMIND) >= 0) {
                 // a server that a team switched off is not worth a message every day
                 tell("🔴 Still not solved: " + message);
                 alerts.put(key, new Alert(message, alert.since, now));
@@ -214,10 +269,17 @@ final class Monitor {
     /** Remembers alerts, so that a restart does not announce them again. */
     private void save() {
         if (!unsaved || !loaded) return;
-        try (Connection c = database.transaction(); var clear = c.createStatement(); var s = c.prepareStatement("insert into alerts values (?, ?, ?, ?)")) {
+        try (Connection c = database.transaction();
+                var clear = c.createStatement();
+                var s = c.prepareStatement("insert into alerts values (?, ?, ?, ?)")) {
             clear.executeUpdate("delete from alerts");
             for (var a : alerts.entrySet()) {
-                Database.set(s, a.getKey(), a.getValue().message, Timestamp.from(a.getValue().since), Timestamp.from(a.getValue().told));
+                Database.set(
+                        s,
+                        a.getKey(),
+                        a.getValue().message,
+                        Timestamp.from(a.getValue().since),
+                        Timestamp.from(a.getValue().told));
                 s.executeUpdate();
             }
             c.commit();
@@ -243,15 +305,22 @@ final class Monitor {
                 text.append(lines++ == 0 ? "" : "\n").append(safe);
             }
             JsonObject body = new JsonObject(), mentions = new JsonObject();
-            body.addProperty("content", text.length() > MESSAGE_LENGTH ? text.substring(0, MESSAGE_LENGTH) : text.toString());
+            body.addProperty(
+                    "content", text.length() > MESSAGE_LENGTH ? text.substring(0, MESSAGE_LENGTH) : text.toString());
             mentions.add("parse", new JsonArray()); // a server called @everyone must not call everyone
             body.add("allowed_mentions", mentions);
             try {
-                var r = http.send(HttpRequest.newBuilder(URI.create(webhook)).timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.discarding());
+                var r = http.send(
+                        HttpRequest.newBuilder(URI.create(webhook))
+                                .timeout(Duration.ofSeconds(15))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                                .build(),
+                        HttpResponse.BodyHandlers.discarding());
                 if (r.statusCode() / 100 != 2) throw new IOException("status " + r.statusCode());
             } catch (IOException e) {
-                System.err.println("Discord did not accept a message, trying again: " + reason(e)); // without the address, which is a secret
+                System.err.println("Discord did not accept a message, trying again: "
+                        + reason(e)); // without the address, which is a secret
                 return;
             }
             unsent.subList(0, lines).clear();
@@ -259,7 +328,11 @@ final class Monitor {
     }
 
     private String get(String url, int seconds) throws IOException, InterruptedException {
-        var r = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(seconds)).build(), HttpResponse.BodyHandlers.ofString());
+        var r = http.send(
+                HttpRequest.newBuilder(URI.create(url))
+                        .timeout(Duration.ofSeconds(seconds))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
         if (r.statusCode() / 100 != 2) throw new IOException("it answers " + r.statusCode());
         return r.body();
     }

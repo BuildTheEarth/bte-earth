@@ -1,10 +1,9 @@
 package net.buildtheearth.earth.plugin;
 
 import com.earth2me.essentials.IEssentials;
+import java.util.*;
 import org.bukkit.Location;
 import org.bukkit.plugin.Plugin;
-
-import java.util.*;
 
 /** The warps of EssentialsX. Only load this class if that plugin is there. */
 final class EssentialsWarps implements WarpSource {

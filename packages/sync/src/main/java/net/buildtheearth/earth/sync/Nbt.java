@@ -110,7 +110,10 @@ public final class Nbt {
             case Long l -> out.writeLong(l);
             case Float f -> out.writeFloat(f);
             case Double d -> out.writeDouble(d);
-            case byte[] b -> { out.writeInt(b.length); out.write(b); }
+            case byte[] b -> {
+                out.writeInt(b.length);
+                out.write(b);
+            }
             case String s -> out.writeUTF(s);
             case List<?> l -> {
                 out.writeByte(l.isEmpty() ? 0 : type(l.getFirst()));
@@ -125,8 +128,14 @@ public final class Nbt {
                 }
                 out.writeByte(0);
             }
-            case int[] a -> { out.writeInt(a.length); for (int i : a) out.writeInt(i); }
-            case long[] a -> { out.writeInt(a.length); for (long l : a) out.writeLong(l); }
+            case int[] a -> {
+                out.writeInt(a.length);
+                for (int i : a) out.writeInt(i);
+            }
+            case long[] a -> {
+                out.writeInt(a.length);
+                for (long l : a) out.writeLong(l);
+            }
             default -> throw new IllegalArgumentException();
         }
     }

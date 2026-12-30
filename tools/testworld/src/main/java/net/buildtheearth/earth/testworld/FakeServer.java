@@ -1,15 +1,15 @@
 package net.buildtheearth.earth.testworld;
 
-import net.buildtheearth.earth.sync.*;
-
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.Pattern;
+import net.buildtheearth.earth.sync.*;
 
 /** Stands in for a Minecraft server with the plugin, to try the whole system without one. */
 final class FakeServer {
-    private static final Pattern SEE_THROUGH = Pattern.compile("air|water|lava|glass|leaves|slab|stairs|fence|wall|door|grass$|fern|flower|poppy|dandelion|torch|rail|carpet|sign|pane|bush|sapling|vine|snow$|path|farmland");
+    private static final Pattern SEE_THROUGH = Pattern.compile(
+            "air|water|lava|glass|leaves|slab|stairs|fence|wall|door|grass$|fern|flower|poppy|dandelion|torch|rail|carpet|sign|pane|bush|sapling|vine|snow$|path|farmland");
 
     private FakeServer() {}
 
@@ -21,10 +21,18 @@ final class FakeServer {
         try (HttpUploader uploader = new HttpUploader(url, token, new RateLimiter(0))) {
             uploader.register("world", 0, 0, 0);
             var stripper = new ChunkStripper(FakeServer::solid);
-            var sync = new WorldSync("world", world.resolve("region"), state, stripper, uploader, new RateLimiter(0), System.err::println);
+            var sync = new WorldSync(
+                    "world",
+                    world.resolve("region"),
+                    state,
+                    stripper,
+                    uploader,
+                    new RateLimiter(0),
+                    System.err::println);
             while (true) {
                 var p = sync.pass(5000);
-                if (p.uploaded() > 0) System.out.println(p.uploaded() + " chunks sent, " + p.waiting() + " region files waiting");
+                if (p.uploaded() > 0)
+                    System.out.println(p.uploaded() + " chunks sent, " + p.waiting() + " region files waiting");
                 if (p.waiting() == 0) Thread.sleep(5000);
             }
         }
@@ -37,15 +45,20 @@ final class FakeServer {
         int[] timestamps = new int[RegionFile.CHUNKS];
         int chunk = (x >> 4 & 31) + 32 * (z >> 4 & 31);
         try (RegionFile region = new RegionFile(file)) {
-            for (int c = 0; c < RegionFile.CHUNKS; c++) if (region.has(c)) {
-                packed[c] = region.packed(c);
-                timestamps[c] = region.timestamp(c);
-            }
+            for (int c = 0; c < RegionFile.CHUNKS; c++)
+                if (region.has(c)) {
+                    packed[c] = region.packed(c);
+                    timestamps[c] = region.timestamp(c);
+                }
             Map<String, Object> nbt = Nbt.read(region.chunk(chunk));
             for (Object o : (List<?>) nbt.get("sections")) {
-                @SuppressWarnings("unchecked") var section = (Map<String, Object>) o;
+                @SuppressWarnings("unchecked")
+                var section = (Map<String, Object>) o;
                 int y = (Byte) section.get("Y");
-                if (y >= 4 && y < 11) section.put("block_states", Map.of("palette", List.of(Map.of("Name", build ? "minecraft:bricks" : "minecraft:air"))));
+                if (y >= 4 && y < 11)
+                    section.put(
+                            "block_states",
+                            Map.of("palette", List.of(Map.of("Name", build ? "minecraft:bricks" : "minecraft:air"))));
             }
             packed[chunk] = RegionFile.pack(Nbt.write(nbt));
             timestamps[chunk] = (int) (System.currentTimeMillis() / 1000);

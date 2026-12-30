@@ -1,14 +1,13 @@
 package net.buildtheearth.earth.plugin;
 
 import com.google.gson.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.logging.Level;
 import net.buildtheearth.earth.sync.HttpUploader;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
-
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.logging.Level;
 
 /** Sends the warps in the listed worlds to the map: when they change, and now and then in case the map lost them. */
 final class WarpReporter {
@@ -27,11 +26,17 @@ final class WarpReporter {
     private volatile boolean stopped;
     /** Only used by the sending thread. */
     private String sent;
+
     private long sentAt;
     private boolean failing;
 
     /** @param sources where to look; without any, the map forgets this server's warps */
-    WarpReporter(Plugin plugin, List<WarpSource> sources, Set<String> worlds, Collection<String> hidden, HttpUploader uploader) {
+    WarpReporter(
+            Plugin plugin,
+            List<WarpSource> sources,
+            Set<String> worlds,
+            Collection<String> hidden,
+            HttpUploader uploader) {
         this.plugin = plugin;
         this.sources = sources;
         this.worlds = Set.copyOf(worlds);
@@ -48,10 +53,16 @@ final class WarpReporter {
     }
 
     void start() {
-        plugin.getServer().getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
-            if (stopped) task.cancel();
-            else look();
-        }, FIRST_TICKS, LOOK_TICKS);
+        plugin.getServer()
+                .getGlobalRegionScheduler()
+                .runAtFixedRate(
+                        plugin,
+                        task -> {
+                            if (stopped) task.cancel();
+                            else look();
+                        },
+                        FIRST_TICKS,
+                        LOOK_TICKS);
     }
 
     void stop() {
@@ -75,19 +86,23 @@ final class WarpReporter {
 
     JsonArray collect() throws Exception {
         JsonArray out = new JsonArray();
-        for (WarpSource source : sources) for (WarpSource.Warp w : source.warps()) {
-            Location at = w.at();
-            if (hidden.contains(w.name()) || at == null || !at.isWorldLoaded() || !worlds.contains(at.getWorld().getName())) continue;
-            JsonObject o = new JsonObject();
-            o.addProperty("name", w.name());
-            o.addProperty("source", source.id());
-            o.addProperty("command", w.command());
-            o.addProperty("world", at.getWorld().getName());
-            o.addProperty("x", Math.round(at.getX() * 10) / 10.0);
-            o.addProperty("y", Math.round(at.getY() * 10) / 10.0);
-            o.addProperty("z", Math.round(at.getZ() * 10) / 10.0);
-            out.add(o);
-        }
+        for (WarpSource source : sources)
+            for (WarpSource.Warp w : source.warps()) {
+                Location at = w.at();
+                if (hidden.contains(w.name())
+                        || at == null
+                        || !at.isWorldLoaded()
+                        || !worlds.contains(at.getWorld().getName())) continue;
+                JsonObject o = new JsonObject();
+                o.addProperty("name", w.name());
+                o.addProperty("source", source.id());
+                o.addProperty("command", w.command());
+                o.addProperty("world", at.getWorld().getName());
+                o.addProperty("x", Math.round(at.getX() * 10) / 10.0);
+                o.addProperty("y", Math.round(at.getY() * 10) / 10.0);
+                o.addProperty("z", Math.round(at.getZ() * 10) / 10.0);
+                out.add(o);
+            }
         return out;
     }
 
@@ -101,7 +116,10 @@ final class WarpReporter {
             failing = false;
         } catch (Exception e) {
             if (stopped) return;
-            if (!failing) plugin.getLogger().warning("The warps could not be sent to the map, trying again every minute: " + SyncThread.reason(e));
+            if (!failing)
+                plugin.getLogger()
+                        .warning("The warps could not be sent to the map, trying again every minute: "
+                                + SyncThread.reason(e));
             failing = true;
         }
     }

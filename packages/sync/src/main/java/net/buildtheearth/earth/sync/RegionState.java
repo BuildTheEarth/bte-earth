@@ -1,10 +1,10 @@
 package net.buildtheearth.earth.sync;
 
 import java.io.*;
+import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /** What the map already has of one region file. Saved only after the upload was confirmed. */
@@ -14,6 +14,7 @@ final class RegionState {
 
     /** Of the region file when it was last fully handled, 0 if something still has to be retried. */
     long modified, size;
+
     final int[] saved = new int[RegionFile.CHUNKS];
     /** Hash of the uploaded chunk, 0 = not on the map. */
     final long[] hashes = new long[RegionFile.CHUNKS];
@@ -44,7 +45,9 @@ final class RegionState {
     static long[] fileInfo(Path file) {
         try (var in = new DataInputStream(Files.newInputStream(file))) {
             int version = in.readInt();
-            return version == VERSION ? new long[]{in.readLong(), in.readLong()} : version >= 1 && version < VERSION ? new long[]{-1, -1} : new long[2];
+            return version == VERSION
+                    ? new long[] {in.readLong(), in.readLong()}
+                    : version >= 1 && version < VERSION ? new long[] {-1, -1} : new long[2];
         } catch (IOException e) {
             return new long[2];
         }
@@ -66,7 +69,8 @@ final class RegionState {
 
     static long hash(byte[] data) {
         try {
-            long h = ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(data)).getLong();
+            long h = ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(data))
+                    .getLong();
             return h == 0 ? 1 : h;
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);

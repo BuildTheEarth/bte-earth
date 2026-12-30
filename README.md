@@ -2,18 +2,18 @@
 
 A 3D globe showing everything built by BuildTheEarth teams. Minecraft servers send their saved chunks through a plugin, a worker turns them into 3D tiles, and the globe shows them at their real place on Earth. For now it is tested with a **generated test world** made from map data, not a team's world.
 
-| Folder | What it does |
-| --- | --- |
-| `apps/web/` | The globe (CesiumJS), with toggleable layers; draws the planet between the builds as blocks |
-| `apps/api/` | Web server for the page, the tiles, the planet's ground data and the layers |
-| `apps/plugin/` | The Paper plugin that teams install |
-| `apps/ingest/` | Receives chunks from the plugins |
-| `apps/worker/` | Converts chunks into 3D tiles |
-| `packages/projection/` | BTE coordinates to real-world coordinates and back |
-| `packages/sync/` | Finds, strips and uploads changed chunks; shared by the plugin and the services |
-| `packages/store/` | PostgreSQL job queue and the chunk archive |
-| `tools/setup/` | Downloads Minecraft's textures and team borders for a new installation |
-| `tools/dev/`, `tools/checks/`, `tools/testworld/` | Everything for development: one-command start, checks, a generated Minecraft world |
+| Folder                                            | What it does                                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/web/`                                       | The globe (CesiumJS), with toggleable layers; draws the planet between the builds as blocks |
+| `apps/api/`                                       | Web server for the page, the tiles, the planet's ground data and the layers                 |
+| `apps/plugin/`                                    | The Paper plugin that teams install                                                         |
+| `apps/ingest/`                                    | Receives chunks from the plugins                                                            |
+| `apps/worker/`                                    | Converts chunks into 3D tiles                                                               |
+| `packages/projection/`                            | BTE coordinates to real-world coordinates and back                                          |
+| `packages/sync/`                                  | Finds, strips and uploads changed chunks; shared by the plugin and the services             |
+| `packages/store/`                                 | PostgreSQL job queue and the chunk archive                                                  |
+| `tools/setup/`                                    | Downloads Minecraft's textures and team borders for a new installation                      |
+| `tools/dev/`, `tools/checks/`, `tools/testworld/` | Everything for development: one-command start, checks, a generated Minecraft world          |
 
 ## Try it on your own computer
 
@@ -30,6 +30,7 @@ To see your own building appear on the map, start a database with [Docker](https
 ```bash
 docker run -d --name bte-earth-db -e POSTGRES_USER=bte -e POSTGRES_PASSWORD=bte -p 127.0.0.1:5433:5432 postgres:16
 ```
+
 ```bash
 node tools/dev/try.mjs --accept-eula --live
 ```
@@ -43,14 +44,17 @@ Needs Java 25 (set `JAVA_HOME` to it) and Node 22.18 or newer.
 ```bash
 npm install && node tools/dev/fetch-fixtures.mjs 20261223
 ```
+
 ```bash
 ./gradlew :testworld:installDist :worker:installDist && tools/testworld/build/install/testworld/bin/testworld data/fixtures data/testworld
 ```
+
 The look of the blocks comes from the official Minecraft client. This downloads it from Mojang into the ignored `data/` folder; it must never be added to the repository. Read the [EULA](https://www.minecraft.net/eula) first.
 
 ```bash
 node tools/setup/fetch-minecraft.mjs --accept-eula
 ```
+
 ```bash
 apps/worker/build/install/worker/bin/worker data/testworld/world data/tiles data/minecraft/client-26.3.jar
 ```
@@ -60,11 +64,13 @@ Prepare the zoomed-out view of the planet once. This reads a small part of about
 ```bash
 npm run overview --workspace apps/api
 ```
+
 Prepare the list of towns for search. Run it again now and then for newer data:
 
 ```bash
 npm run places --workspace apps/api
 ```
+
 ```bash
 npm run dev
 ```
@@ -96,9 +102,11 @@ VERSION=0.1.0
 ```bash
 docker compose run --rm setup
 ```
+
 ```bash
 docker compose up -d
 ```
+
 ```bash
 docker compose exec ingest ingest/bin/ingest set-areas data/areas.geojson
 ```
@@ -115,11 +123,11 @@ The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xm
 
 ### Versions
 
-| Number | Goes up for | How |
-| --- | --- | --- |
-| **0**.1.0 | A change that needs work by hand on the server | `RELEASE` in the workflow |
-| 0.**1**.0 | A new feature | `RELEASE` in the workflow |
-| 0.1.**0** | Everything else | by itself, with every push to `main` |
+| Number    | Goes up for                                    | How                                  |
+| --------- | ---------------------------------------------- | ------------------------------------ |
+| **0**.1.0 | A change that needs work by hand on the server | `RELEASE` in the workflow            |
+| 0.**1**.0 | A new feature                                  | `RELEASE` in the workflow            |
+| 0.1.**0** | Everything else                                | by itself, with every push to `main` |
 
 `RELEASE` is in `.github/workflows/images.yml`. The last number starts at 0 again when it changes. Changes to only `.md` files give no new version. Every published version is also a [release](https://github.com/kyanvde/bte-earth/releases) in this repository, with the plugin `BteEarth.jar` that belongs to it. The plugin also has a version of its own, in `apps/plugin/src/main/resources/plugin.yml`: raise it by hand whenever `plugin` or `sync` changes, because that is the one that servers show.
 
@@ -127,21 +135,23 @@ The converter may use 6 GB of memory and the upload service 2 GB; `JAVA_OPTS=-Xm
 
 Needs PostgreSQL 16. The upload service and the worker share a database, and both need the archive folder.
 
-| Variable | Used by | Meaning |
-| --- | --- | --- |
-| `DATABASE_URL` | both | such as `jdbc:postgresql://127.0.0.1/bte?user=bte&password=...` |
-| `ARCHIVE_DIR` | both | uploaded chunks, kept as normal Minecraft worlds |
-| `TILES_DIR` | worker | finished tiles, to be served to browsers (`data/tiles` for the dev server) |
-| `WORK_DIR` | worker | intermediate data that saves work on later changes |
-| `HOST`, `PORT` | ingest | default `127.0.0.1` and `8080`; put a proxy with HTTPS in front |
-| `THREADS` | worker | default: all cores |
+| Variable       | Used by | Meaning                                                                    |
+| -------------- | ------- | -------------------------------------------------------------------------- |
+| `DATABASE_URL` | both    | such as `jdbc:postgresql://127.0.0.1/bte?user=bte&password=...`            |
+| `ARCHIVE_DIR`  | both    | uploaded chunks, kept as normal Minecraft worlds                           |
+| `TILES_DIR`    | worker  | finished tiles, to be served to browsers (`data/tiles` for the dev server) |
+| `WORK_DIR`     | worker  | intermediate data that saves work on later changes                         |
+| `HOST`, `PORT` | ingest  | default `127.0.0.1` and `8080`; put a proxy with HTTPS in front            |
+| `THREADS`      | worker  | default: all cores                                                         |
 
 ```bash
 ./gradlew :ingest:installDist :worker:installDist :plugin:jar
 ```
+
 ```bash
 apps/ingest/build/install/ingest/bin/ingest
 ```
+
 ```bash
 apps/worker/build/install/worker/bin/worker serve RESOURCE_PACK...
 ```
@@ -153,9 +163,11 @@ Where worlds overlap, each chunk comes from the team that owns the land. If that
 ```bash
 node tools/setup/build-areas.mjs
 ```
+
 ```bash
 apps/ingest/build/install/ingest/bin/ingest set-areas data/areas.geojson
 ```
+
 ```bash
 apps/ingest/build/install/ingest/bin/ingest set-team SERVER_NAME TEAM_ID
 ```
@@ -179,6 +191,7 @@ tools/testworld/build/install/testworld/bin/testworld sync data/testworld/world 
 ```bash
 npm run build
 ```
+
 ```bash
 TILES_DIR=data/tiles CACHE_DIR=data/cache WEB_DIR=apps/web/dist node apps/api/src/server.ts
 ```
@@ -229,16 +242,16 @@ The monitor looks at everything once a minute, tells a Discord channel when some
 STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/webhooks/... apps/ingest/build/install/ingest/bin/ingest monitor
 ```
 
-| Variable | Meaning |
-| --- | --- |
-| `DATABASE_URL` | the same as for the other services |
-| `STATUS_PASSWORD` | required; the status page accepts any user name with it |
-| `HOST`, `PORT` | of the status page, default `127.0.0.1` and `8081`; put a proxy with HTTPS in front |
-| `INGEST_URL` | the upload service, default `http://127.0.0.1:8080` |
-| `WEB_URL` | the website; without it the website is not checked |
-| `DISCORD_WEBHOOK` | made in the channel's settings under Integrations; without it problems only show on the page. Keep it secret |
-| `ARCHIVE_DIR`, `TILES_DIR`, `WORK_DIR` | folders whose disk space is watched |
-| `PING_URL` | called after every round, for a service such as healthchecks.io that warns when the monitor itself stops |
+| Variable                               | Meaning                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                         | the same as for the other services                                                                           |
+| `STATUS_PASSWORD`                      | required; the status page accepts any user name with it                                                      |
+| `HOST`, `PORT`                         | of the status page, default `127.0.0.1` and `8081`; put a proxy with HTTPS in front                          |
+| `INGEST_URL`                           | the upload service, default `http://127.0.0.1:8080`                                                          |
+| `WEB_URL`                              | the website; without it the website is not checked                                                           |
+| `DISCORD_WEBHOOK`                      | made in the channel's settings under Integrations; without it problems only show on the page. Keep it secret |
+| `ARCHIVE_DIR`, `TILES_DIR`, `WORK_DIR` | folders whose disk space is watched                                                                          |
+| `PING_URL`                             | called after every round, for a service such as healthchecks.io that warns when the monitor itself stops     |
 
 - It reports: a service, the website or the database that does not answer; a converter that stopped or is stuck; recent edits that wait longer than 10 minutes; tiles that failed 8 times; a team server that is silent for 15 minutes, cannot sync or has unreadable chunks; a disk with less than 10% or 100 GB free, whichever is smaller; claims or teams that could not be refreshed for a day; and missing search, area or overview files.
 - A problem must last two rounds before it is announced. Unsolved ones are repeated daily, except silent or failing team servers.
@@ -249,11 +262,11 @@ STATUS_PASSWORD=... WEB_URL=https://... DISCORD_WEBHOOK=https://discord.com/api/
 
 With `METRICS_PORT` set, the web server, the upload service and the converter each serve `/metrics` for [Prometheus](https://prometheus.io) on that port, on the same `HOST`. Without it they serve and count nothing. **Keep the port private**: the numbers include the names of servers and worlds.
 
-| Service | Numbers |
-| --- | --- |
-| web | requests, bytes and waiting times by kind (`page`, `builds`, `ground`, ...), size of the cache, age of the BTE API's data, number of problems in `/api/health` |
-| ingest | the queue, failed tiles, the converter's heartbeat, uploads, every server and world, players per server, sizes of the database and data folders |
-| worker | converted tiles, how long that took, failures |
+| Service | Numbers                                                                                                                                                        |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| web     | requests, bytes and waiting times by kind (`page`, `builds`, `ground`, ...), size of the cache, age of the BTE API's data, number of problems in `/api/health` |
+| ingest  | the queue, failed tiles, the converter's heartbeat, uploads, every server and world, players per server, sizes of the database and data folders                |
+| worker  | converted tiles, how long that took, failures                                                                                                                  |
 
 Every number explains itself in a `# HELP` line. Both Java services also show their memory. The converter shows nothing until it has read its textures.
 
@@ -262,9 +275,11 @@ Every number explains itself in a `# HELP` line. Both Java services also show th
 ```bash
 ./gradlew test
 ```
+
 ```bash
 npm test
 ```
+
 ```bash
 node tools/checks/check-tiles.mjs && node tools/checks/check-position.mjs
 ```
@@ -280,12 +295,15 @@ Only run these against servers you own.
 ```bash
 node tools/checks/load-visitors.mjs http://127.0.0.1:8080 400 30
 ```
+
 ```bash
 node tools/checks/check-scale.mjs http://127.0.0.1:8080
 ```
+
 ```bash
 node tools/checks/check-loading.mjs http://127.0.0.1:8080 50 40
 ```
+
 ```bash
 tools/testworld/build/install/testworld/bin/testworld load data/testworld/world http://127.0.0.1:8080 30 FILE_WITH_ONE_TOKEN_PER_LINE
 ```

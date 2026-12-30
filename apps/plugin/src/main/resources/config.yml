@@ -1,6 +1,6 @@
 # Address of the map and this server's own token. BTE staff give you both.
-url: ""
-token: ""
+url: ''
+token: ''
 
 # Worlds to publish. Lobbies and plot worlds that are not listed are never read.
 # x, y and z say where block 0, 0, 0 of the world lies on the BTE grid.
