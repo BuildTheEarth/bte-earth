@@ -33,8 +33,10 @@ final class LiveConverter implements AutoCloseable {
     /** Raise this when finished tiles look different, so that every map is converted again. 5: grass blocks have both layers of their sides. 6: water from afar. 7: blended colours from afar. */
     private static final String RENDERER_VERSION = "7";
 
-    private final Path tilesFolder, work;
+    private final Path work;
     private final TileFiles files;
+    private final ReplacedFiles replaced;
+    private final Publisher publisher;
     private final ExecutorService pool;
     private final Map<Integer, BlockWorld> worlds = new HashMap<>();
     private Areas areas;
@@ -47,8 +49,6 @@ final class LiveConverter implements AutoCloseable {
             .counter("bteearth_conversion_seconds_total", "Time that those steps took", false)
             .counter("bteearth_conversion_failures_total", "Steps that failed", false);
     private long nextCleanUp = System.nanoTime();
-    /** One connection for {@link #keepFile}, which runs for every file: opening one each time takes longer than the question. */
-    private Connection keeper;
 
     private record Change(Key key, long number) {}
 
@@ -57,14 +57,15 @@ final class LiveConverter implements AutoCloseable {
         this.database = database;
         this.archive = archive;
         this.resources = resources;
-        this.tilesFolder = tilesFolder;
         this.work = work;
-        this.files = new TileFiles(resources, tilesFolder, this::keepFile);
+        this.replaced = new ReplacedFiles(database, tilesFolder);
+        this.files = new TileFiles(resources, tilesFolder, replaced::keep);
+        this.publisher = new Publisher(database, files);
         this.pool = Executors.newFixedThreadPool(threads);
         convertOldCells();
         convertOldMeshes();
         drawOldGroups();
-        publishManifest(true); // in case the last run stopped just before this
+        publisher.publishManifest(true); // in case the last run stopped just before this
     }
 
     /** @return false when nothing is waiting */
@@ -139,7 +140,7 @@ final class LiveConverter implements AutoCloseable {
                     changes.getFirst().key.z() * TileMesher.SIZE,
                     (System.nanoTime() - start) / 1e9);
         }
-        publishManifest(false);
+        publisher.publishManifest(false);
         return true;
     }
 
@@ -188,7 +189,7 @@ final class LiveConverter implements AutoCloseable {
                 }
             }
             Tile t = made.get(k);
-            if (uri != null && (t == null || !t.uri().equals(uri))) discard(c, uri);
+            if (uri != null && (t == null || !t.uri().equals(uri))) ReplacedFiles.discard(c, uri);
             if (t == null) {
                 try (var s =
                         c.prepareStatement("delete from tiles where world_id = ? and level = ? and x = ? and z = ?")) {
@@ -213,11 +214,12 @@ final class LiveConverter implements AutoCloseable {
             }
             s.executeBatch();
         }
-        publishCell(
+        publisher.publishCell(
                 c,
                 info.id(),
                 Math.floorDiv(top.x(), TileFiles.PER_CELL),
                 Math.floorDiv(top.z(), TileFiles.PER_CELL),
+                k -> CellGrid.load(gridFile(info.id(), k), resources.atlas.average),
                 offset);
     }
 
@@ -299,88 +301,6 @@ final class LiveConverter implements AutoCloseable {
         }
     }
 
-    // --- publishing ---
-
-    private void publishCell(Connection c, int world, int cx, int cz, Offset offset) throws SQLException, IOException {
-        String id = world + "_" + cx + "_" + cz;
-        Database.lock(c, "cell:" + id);
-        Map<Key, Tile> tiles = new HashMap<>();
-        for (int level = 0; level <= TOP; level++) {
-            int n = TileFiles.CELL / (TileMesher.SIZE << level);
-            try (var s = c.prepareStatement(
-                    "select x, z, uri, lo, hi from tiles where world_id = ? and level = ? and x between ? and ? and z between ? and ?")) {
-                Database.set(s, world, level, cx * n, cx * n + n - 1, cz * n, cz * n + n - 1);
-                try (ResultSet r = s.executeQuery()) {
-                    while (r.next())
-                        tiles.put(
-                                new Key(level, r.getInt(1), r.getInt(2)),
-                                new Tile(r.getString(3), r.getDouble(4), r.getDouble(5)));
-                }
-            }
-        }
-        Cell cell = files.writeCell(
-                id, cx, cz, tiles, k -> CellGrid.load(gridFile(world, k), resources.atlas.average), offset);
-        SortedSet<List<Integer>> groups = new TreeSet<>(Comparator.<List<Integer>>comparingInt(List::getFirst)
-                .thenComparingInt(List::getLast)); // a fixed order avoids deadlocks
-        try (var s = c.prepareStatement("select uri, map, group_x, group_z from cells where id = ?")) {
-            Database.set(s, id);
-            try (ResultSet r = s.executeQuery()) {
-                if (r.next()) {
-                    if (cell == null || !r.getString(1).equals(cell.uri())) discard(c, r.getString(1));
-                    if (cell == null || !r.getString(2).equals(cell.map())) discard(c, r.getString(2));
-                    groups.add(List.of(r.getInt(3), r.getInt(4)));
-                }
-            }
-        }
-        if (cell == null) {
-            try (var s = c.prepareStatement("delete from cells where id = ?")) {
-                Database.set(s, id);
-                s.executeUpdate();
-            }
-        } else {
-            try (var s = c.prepareStatement(
-                    "insert into cells (id, uri, map, lon, lat, origin_x, origin_z, group_x, group_z, view, footprint, top, lo, hi, frame) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set "
-                            + "uri = excluded.uri, map = excluded.map, lon = excluded.lon, lat = excluded.lat, origin_x = excluded.origin_x, origin_z = excluded.origin_z, group_x = excluded.group_x, group_z = excluded.group_z, view = excluded.view, footprint = excluded.footprint, top = excluded.top, lo = excluded.lo, hi = excluded.hi, frame = excluded.frame")) {
-                Database.set(
-                        s,
-                        id,
-                        cell.uri(),
-                        cell.map(),
-                        cell.lon(),
-                        cell.lat(),
-                        cell.x(),
-                        cell.z(),
-                        cell.groupX(),
-                        cell.groupZ(),
-                        cell.view(),
-                        cell.footprint(),
-                        cell.root().tile(),
-                        cell.root().lo(),
-                        cell.root().hi(),
-                        cell.root().frame());
-                s.executeUpdate();
-            }
-            groups.add(List.of(cell.groupX(), cell.groupZ()));
-        }
-        try (var s = c.prepareStatement(
-                "insert into groups (x, z, changed) values (?, ?, true) on conflict (x, z) do update set changed = true")) {
-            for (List<Integer> g : groups) {
-                Database.set(s, g.getFirst(), g.getLast());
-                s.executeUpdate();
-            }
-        }
-    }
-
-    private static List<String> texts(ResultSet r, int column) throws SQLException {
-        Array values = r.getArray(column);
-        return values == null ? List.of() : List.of((String[]) values.getArray());
-    }
-
-    private static double[] numbers(ResultSet r, int column) throws SQLException {
-        Double[] values = (Double[]) r.getArray(column).getArray();
-        return Arrays.stream(values).mapToDouble(Double::doubleValue).toArray();
-    }
-
     /** Everything is made again if the files are from before the format with version 4. */
     private void convertOldCells() throws SQLException, IOException {
         try (Connection c = database.transaction();
@@ -433,178 +353,21 @@ final class LiveConverter implements AutoCloseable {
         }
     }
 
-    private static List<Cell> cells(Connection c, String where, Object... values) throws SQLException {
-        List<Cell> cells = new ArrayList<>();
-        try (var s = c.prepareStatement(
-                "select id, uri, map, lon, lat, origin_x, origin_z, view, footprint, top, lo, hi, frame from cells "
-                        + where + " order by id")) {
-            Database.set(s, values);
-            try (ResultSet r = s.executeQuery()) {
-                while (r.next())
-                    cells.add(new Cell(
-                            r.getString(1),
-                            r.getString(2),
-                            r.getString(3),
-                            r.getDouble(4),
-                            r.getDouble(5),
-                            r.getInt(6),
-                            r.getInt(7),
-                            r.getBytes(8),
-                            r.getBytes(9),
-                            new Root(r.getString(10), r.getInt(11), r.getInt(12), numbers(r, 13))));
-            }
-        }
-        return cells;
-    }
-
-    /** Writes the groups that changed and the list of groups. The colours for the whole planet follow every ten minutes. */
-    private void publishManifest(boolean overviewToo) throws SQLException, IOException {
-        try (Connection c = database.transaction()) {
-            Database.lock(c, "manifest");
-            record Old(int x, int z, String uri, List<String> pictures) {}
-            List<Old> changed = new ArrayList<>();
-            try (var s = c.createStatement();
-                    ResultSet r = s.executeQuery(
-                            "update groups set changed = false where changed returning x, z, uri, pictures")) {
-                while (r.next()) changed.add(new Old(r.getInt(1), r.getInt(2), r.getString(3), texts(r, 4)));
-            }
-            for (Old old : changed) {
-                List<Cell> cells = cells(c, "where group_x = ? and group_z = ?", old.x, old.z);
-                Group g = cells.isEmpty() ? null : files.writeGroup(cells);
-                if (old.uri != null && (g == null || !old.uri.equals(g.uri()))) discard(c, old.uri);
-                for (String picture : old.pictures)
-                    if (g == null || !g.pictures().contains(picture)) discard(c, picture);
-                try (var s = c.prepareStatement(
-                        g == null
-                                ? "delete from groups where x = ? and z = ?"
-                                : "update groups set uri = ?, lon = ?, lat = ?, radius = ?, pictures = ? where x = ? and z = ?")) {
-                    if (g == null) Database.set(s, old.x, old.z);
-                    else
-                        Database.set(
-                                s,
-                                g.uri(),
-                                g.lon(),
-                                g.lat(),
-                                g.radius(),
-                                g.pictures().toArray(String[]::new),
-                                old.x,
-                                old.z);
-                    s.executeUpdate();
-                }
-            }
-            String overview = null;
-            boolean recent = false;
-            try (var s = c.createStatement();
-                    ResultSet r = s.executeQuery("select uri, made > now() - interval '10 minutes' from overview")) {
-                if (r.next()) {
-                    overview = r.getString(1);
-                    recent = r.getBoolean(2);
-                }
-            }
-            if (overviewToo || !recent) {
-                String made = files.writeOverview(cells(c, ""));
-                if (overview != null && !overview.equals(made)) discard(c, overview);
-                try (var s = c.createStatement()) {
-                    s.executeUpdate("delete from overview");
-                }
-                try (var s = c.prepareStatement("insert into overview values (?, now())")) {
-                    Database.set(s, overview = made);
-                    s.executeUpdate();
-                }
-            }
-            List<Group> groups = new ArrayList<>();
-            try (var s = c.createStatement();
-                    ResultSet r = s.executeQuery(
-                            "select x, z, uri, lon, lat, radius, pictures from groups where uri is not null order by x, z")) {
-                while (r.next())
-                    groups.add(new Group(
-                            r.getInt(1),
-                            r.getInt(2),
-                            r.getString(3),
-                            r.getDouble(4),
-                            r.getDouble(5),
-                            r.getDouble(6),
-                            texts(r, 7)));
-            }
-            files.writeManifest(groups, overview);
-            c.commit();
-        }
-    }
-
-    // --- replaced files ---
-
-    private static void discard(Connection c, String uri) throws SQLException {
-        try (var s = c.prepareStatement(
-                "insert into garbage (uri) values (?) on conflict (uri) do update set since = now()")) {
-            Database.set(s, uri);
-            s.executeUpdate();
-        }
-    }
-
-    /** A replaced tile can come back, for example when a change is undone. */
-    private synchronized void keepFile(String uri) throws IOException {
-        try {
-            try {
-                keepFile(keeper(), uri);
-            } catch (SQLException e) {
-                closeKeeper(); // it may have been closed since the last time, for example when the database restarted
-                keepFile(keeper(), uri);
-            }
-        } catch (SQLException e) {
-            closeKeeper();
-            throw new IOException(e);
-        }
-    }
-
-    private static void keepFile(Connection c, String uri) throws SQLException {
-        try (var s = c.prepareStatement("delete from garbage where uri = ?")) {
-            Database.set(s, uri);
-            s.executeUpdate();
-        }
-        c.commit();
-    }
-
-    private Connection keeper() throws SQLException {
-        if (keeper == null) keeper = database.transaction();
-        return keeper;
-    }
-
-    private synchronized void closeKeeper() {
-        try (Connection c = keeper) {
-            keeper = null;
-        } catch (SQLException e) {
-            // it was broken already
-        }
-    }
-
     /** Deletes files that were replaced more than a day ago. Does something at most every ten minutes. */
     void cleanUp() throws SQLException, IOException {
         if (System.nanoTime() - nextCleanUp < 0) return;
         nextCleanUp = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
-        publishManifest(false);
+        publisher.publishManifest(false);
         cleanUp(24 * 60);
     }
 
     void cleanUp(int minutes) throws SQLException, IOException {
-        try (Connection c = database.transaction()) {
-            List<String> old = new ArrayList<>();
-            // Identical tiles share a file, so it goes only when nothing uses it any more.
-            try (var s = c.prepareStatement(
-                    "delete from garbage where since <= now() - ? * interval '1 minute' returning uri, "
-                            + "exists (select 1 from tiles t where t.uri = garbage.uri) or exists (select 1 from cells x where garbage.uri in (x.uri, x.map)) or exists (select 1 from groups g where g.uri = garbage.uri or garbage.uri = any(g.pictures)) or exists (select 1 from overview o where o.uri = garbage.uri)")) {
-                Database.set(s, minutes);
-                try (ResultSet r = s.executeQuery()) {
-                    while (r.next()) if (!r.getBoolean(2)) old.add(r.getString(1));
-                }
-            }
-            for (String uri : old) Files.deleteIfExists(tilesFolder.resolve(uri));
-            c.commit();
-        }
+        replaced.delete(minutes);
     }
 
     @Override
     public void close() {
         pool.shutdownNow();
-        closeKeeper();
+        replaced.close();
     }
 }

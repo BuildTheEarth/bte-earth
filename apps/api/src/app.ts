@@ -1,150 +1,19 @@
 import fs from 'node:fs'
-import fsp from 'node:fs/promises'
-import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { pipeline } from 'node:stream/promises'
-import { promisify } from 'node:util'
-import { gzip } from 'node:zlib'
+import path from 'node:path'
 import { contains, flatten, TeamAreas } from './areas.ts'
-import { MAX_BORDER_LEVEL, packBorders } from './borders.ts'
+import { readFeatures } from './features.ts'
 import { download, FileCache } from './files.ts'
-import { Countries } from './countries.ts'
-import { answerName, Busy, Geocoder } from './geocoder.ts'
-import { HEAD_BYTES, headNames, headOf, limiter } from './heads.ts'
+import { answerName, Busy, type Geocoder } from './geocoder.ts'
+import { headPictures } from './head-pictures.ts'
+import { accepts, DAY, fail, FOREVER, MONTH, pack, sendFile, sendJson } from './http.ts'
 import { Land, landName } from './land.ts'
 import { MAX_LEVEL } from './landcover.ts'
-import { MAX_ROAD_LEVEL, packNames, packPlaces, packRoads, packSpots } from './roads.ts'
+import { liveLists } from './live.ts'
+import { MAPS, mapTileSource } from './map-tiles.ts'
 import { indexClaims, loadPlaces, readClaims, search, type Claim, type Result, type SearchIndex } from './search.ts'
 import { convertedLand, showcase } from './showcase.ts'
 import { boxOfSquare, type Box } from './squares.ts'
-
-const TYPES: Record<string, string> = {
-	'.html': 'text/html',
-	'.json': 'application/json',
-	'.geojson': 'application/json',
-	'.png': 'image/png',
-	'.tile': 'application/octet-stream',
-	'.js': 'text/javascript',
-	'.css': 'text/css',
-	'.wasm': 'application/wasm',
-	'.xml': 'text/xml',
-	'.jpg': 'image/jpeg',
-	'.svg': 'image/svg+xml',
-}
-const FOREVER = 'public, max-age=31536000, immutable'
-const DAY = 'public, max-age=86400'
-/** For data that almost never changes. When its form changes, its address has to change as well, as browsers keep the old one. */
-const MONTH = 'public, max-age=2592000'
-
-const SMALLER = new Set(['.html', '.json', '.js', '.css', '.svg', '.xml', '.bin', '.wasm'])
-const MAX_PACKED_FILE = 20 << 20
-const MAX_PACKED = 200 << 20
-const pack = promisify(gzip)
-
-/** Compressed copies of files that are asked for often, the most recently used last. */
-const packed = new Map<string, { etag: string; data: Promise<Buffer>; size: number }>()
-let packedSize = 0
-
-function packFile(file: string, etag: string, size: number): Promise<Buffer> {
-	let entry = packed.get(file)
-	if (entry) packed.delete(file)
-	if (entry?.etag !== etag) {
-		if (entry) packedSize -= entry.size
-		const made = (entry = {
-			etag,
-			size: 0,
-			data: fsp.readFile(file).then((data) => pack(data, { level: size > 1 << 20 ? 6 : 9 })),
-		})
-		made.data.then(
-			(data) => {
-				if (packed.get(file) === made) packedSize += made.size = data.length
-				for (const [name, old] of packed) {
-					if (packedSize <= MAX_PACKED) break
-					packed.delete(name)
-					packedSize -= old.size
-				}
-			},
-			() => packed.get(file) === made && packed.delete(file),
-		)
-	}
-	packed.set(file, entry)
-	return entry.data
-}
-
-const accepts = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))
-
-/** Answers with a file. Browsers that already have this version only hear that. */
-async function sendFile(
-	req: IncomingMessage,
-	res: ServerResponse,
-	base: string,
-	url: string,
-	headers: Record<string, string> = {},
-) {
-	let name: string
-	try {
-		name = decodeURIComponent(url.split('?')[0])
-	} catch {
-		return fail(res, 400)
-	}
-	if (name.includes('\0')) return fail(res, 400)
-	const file = path.normalize(path.join(base, name))
-	if (!file.startsWith(base + path.sep)) return fail(res, 404)
-	const handle = await fsp.open(file).catch((error) => {
-		if (['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG'].includes(error.code)) return undefined
-		throw error
-	})
-	if (!handle) return fail(res, 404)
-	try {
-		const info = await handle.stat()
-		if (!info.isFile()) return fail(res, 404)
-		const type = path.extname(file)
-		const smaller =
-			!headers['Content-Encoding'] && SMALLER.has(type) && info.size > 1000 && info.size < MAX_PACKED_FILE
-		const etag = `W/"${Math.floor(info.mtimeMs / 1000).toString(36)}-${info.size.toString(36)}"`
-		const all: Record<string, string | number> = {
-			'Content-Type': TYPES[type] ?? 'application/octet-stream',
-			ETag: etag,
-			...(smaller && { Vary: 'Accept-Encoding' }),
-			...headers,
-		}
-		if (req.headers['if-none-match'] === etag) {
-			res.writeHead(304, all)
-			return void res.end()
-		}
-		if (smaller && accepts(req)) {
-			const data = await packFile(file, etag, info.size)
-			res.writeHead(200, { ...all, 'Content-Encoding': 'gzip', 'Content-Length': data.length })
-			return void res.end(data)
-		}
-		res.writeHead(200, { ...all, 'Content-Length': info.size })
-		if (req.method === 'HEAD' || !info.size) return void res.end()
-		if (info.size < 1 << 20) return void res.end(await handle.readFile()) // much less work than a stream
-		// also closes the file when the visitor leaves halfway
-		await pipeline(handle.createReadStream({ autoClose: false, end: info.size - 1 }), res).catch((error) => {
-			if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error
-		})
-	} finally {
-		await handle.close()
-	}
-}
-
-/** Answers with text made for this visitor. */
-async function sendJson(req: IncomingMessage, res: ServerResponse, text: string, cache = 'no-cache') {
-	const headers = { 'Content-Type': 'application/json', 'Cache-Control': cache, Vary: 'Accept-Encoding' }
-	if (text.length < 1000 || !accepts(req)) {
-		res.writeHead(200, headers)
-		return void res.end(text)
-	}
-	const data = await pack(text, { level: 5 })
-	res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': data.length })
-	res.end(data)
-}
-
-function fail(res: ServerResponse, status: number, text = '') {
-	res.writeHead(status)
-	res.end(text)
-}
 
 /** Size of the squares in which claims are sent, as a level of map tiles: about 25 km. The page asks for the same. */
 const FEATURE_LEVEL = 10
@@ -155,34 +24,6 @@ interface ApiTeam {
 	name: string
 	ip?: string | null
 	version?: string | null
-}
-
-/** Points in lists of any depth, as in GeoJSON. */
-type Nested = number[] | Nested[]
-
-interface Feature {
-	type: 'Feature'
-	properties: Record<string, unknown>
-	geometry: { type: string; coordinates: Nested }
-}
-interface Indexed {
-	feature: Feature
-	box: Box
-}
-
-const isPoint = (c: Nested): c is number[] => typeof c[0] === 'number'
-
-function boxOf(feature: Feature): Indexed['box'] {
-	const box: Indexed['box'] = [Infinity, Infinity, -Infinity, -Infinity]
-	const visit = (c: Nested) => {
-		if (!isPoint(c)) return c.forEach(visit)
-		box[0] = Math.min(box[0], c[0])
-		box[1] = Math.min(box[1], c[1])
-		box[2] = Math.max(box[2], c[0])
-		box[3] = Math.max(box[3], c[1])
-	}
-	visit(feature.geometry.coordinates)
-	return box
 }
 
 export interface Folders {
@@ -206,48 +47,9 @@ export function createApp(folders: Folders) {
 	const land = new Land(files)
 	const cached = files.get.bind(files)
 	if (folders.cacheLimit) files.keepBelow(folders.cacheLimit)
-	const collections = new Map<string, { time: number; features: Indexed[] }>()
-
-	const mapTiles = new Map<string, Promise<Uint8Array>>()
-	/** A map tile with OpenStreetMap data, from the free service of OpenFreeMap. The last few are remembered, because several files are made from one. */
-	function mapTile(z: number, x: number, y: number): Promise<Uint8Array> {
-		const key = `${z}/${x}/${y}`
-		let tile = mapTiles.get(key)
-		if (!tile) {
-			mapTiles.set(
-				key,
-				(tile = (async () => {
-					// the address changes with every weekly version
-					const source = await cached('openfreemap.json', 24, () =>
-						download('https://tiles.openfreemap.org/planet'),
-					)
-					const {
-						tiles: [address],
-					} = JSON.parse(await fsp.readFile(path.join(folders.cache, source), 'utf8'))
-					return download(address.replace('{z}', z).replace('{x}', x).replace('{y}', y))
-				})()),
-			)
-			tile.catch(() => mapTiles.delete(key))
-			if (mapTiles.size > 30) mapTiles.delete(mapTiles.keys().next().value!)
-		}
-		return tile
-	}
-
-	/** What is sent of those map tiles. The number goes up when the form changes. */
-	const MAPS: Record<
-		string,
-		{ folder: string; deepest: number; pack: (tile: Uint8Array, z: number, x: number, y: number) => Uint8Array }
-	> = {
-		borders: {
-			folder: 'borders-1',
-			deepest: MAX_BORDER_LEVEL,
-			pack: (tile, z, x, y) => packBorders(z, x, y, tile),
-		},
-		roads: { folder: 'roads-1', deepest: MAX_ROAD_LEVEL, pack: packRoads },
-		names: { folder: 'names-1', deepest: MAX_ROAD_LEVEL, pack: packNames },
-		places: { folder: 'places-1', deepest: MAX_ROAD_LEVEL, pack: packPlaces },
-		spots: { folder: 'spots-1', deepest: MAX_ROAD_LEVEL, pack: packSpots },
-	}
+	const mapTile = mapTileSource(files, folders.cache)
+	const live = liveLists(folders.players)
+	const { heads, downloadSkin } = headPictures(files, folders)
 
 	/** Squares that a visitor will ask for when zooming in, the newest last. */
 	const ahead: [number, number, number][] = []
@@ -366,125 +168,6 @@ export function createApp(folders: Folders) {
 		return shown.results
 	}
 
-	let players = {
-		time: 0,
-		text: '{"players":[]}',
-		packed: undefined as Promise<Buffer> | undefined,
-		skins: new Set<string>(),
-	}
-	let asking: Promise<void> | undefined
-	let countries: Countries | undefined
-
-	/** The players online now. However many visitors ask, the upload service is asked at most once per second. */
-	async function online() {
-		if (folders.players && Date.now() - players.time > 1000) {
-			asking ??= download(folders.players)
-				.then((data) => {
-					const list: { skin: string; lon: number; lat: number }[] = JSON.parse(
-						Buffer.from(data).toString(),
-					).players
-					if (list.length) countries ??= new Countries()
-					const text = JSON.stringify({
-						players: list.map((p) => ({ ...p, country: countries!.at(p.lon, p.lat) })),
-					})
-					players = { time: Date.now(), text, packed: undefined, skins: new Set(list.map((p) => p.skin)) }
-				})
-				.finally(() => (asking = undefined))
-			await asking
-		}
-		return players
-	}
-
-	let warps = { time: 0, text: '{"warps":[]}', packed: undefined as Promise<Buffer> | undefined }
-	let askingWarps: Promise<void> | undefined
-
-	/** The warps of all servers. They seldom change, so the last known ones are fine while the upload service is away. */
-	async function allWarps() {
-		if (folders.players && Date.now() - warps.time > 60_000) {
-			askingWarps ??= download(new URL('warps', folders.players).href)
-				.then((data) => {
-					const text = Buffer.from(data).toString()
-					if (!Array.isArray(JSON.parse(text).warps)) throw new Error('This is not a list of warps')
-					warps = { time: Date.now(), text, packed: undefined }
-				})
-				.catch((error) => {
-					if (!warps.time) throw error
-					console.error(error)
-					warps.time = Date.now() - 50_000 // again in 10 seconds
-				})
-				.finally(() => (askingWarps = undefined))
-			await askingWarps
-		}
-		return warps
-	}
-
-	async function downloadSkin(hash: string): Promise<Uint8Array> {
-		const data = await download(`https://textures.minecraft.net/texture/${hash}`)
-		if (data.length > 200_000 || Buffer.from(data.subarray(1, 4)).toString() !== 'PNG')
-			throw new Error(`Skin ${hash} is not a small PNG`)
-		return data
-	}
-
-	const downloads = limiter(16)
-	const usualHead = () =>
-		fsp.readFile(path.join(folders.tiles, 'heads/player.bin')).catch(() => Buffer.alloc(HEAD_BYTES))
-	/** The heads in a converted tile, one picture after the other. The game's usual player stands in for pictures that cannot be had. */
-	async function heads(tile: string): Promise<{ data: Buffer; complete: boolean } | undefined> {
-		const file = await fsp
-			.readFile(path.join(folders.tiles, 'tiles', tile.slice(0, 3), `${tile}.tile`))
-			.catch(() => undefined)
-		const names = file && headNames(file)
-		if (!names?.length) return undefined
-		let failed = 0
-		const pictures = await Promise.all(
-			names.map(async (name) => {
-				try {
-					// the converter has those from the game, and gives them shorter names
-					const picture =
-						name.length === 20
-							? await fsp.readFile(path.join(folders.tiles, 'heads', `${name}.bin`))
-							: await fsp.readFile(
-									path.join(
-										folders.cache,
-										await cached(`heads-1/${name.slice(0, 2)}/${name}.bin`, 1e6, () =>
-											downloads(async () => {
-												try {
-													return headOf(await downloadSkin(name))
-												} catch (error) {
-													if (/: 404$/.test(String(error))) return usualHead() // does not exist any more
-													throw error
-												}
-											}),
-										),
-									),
-								)
-					if (picture.length === HEAD_BYTES) return picture
-				} catch (error) {
-					if (!failed) console.error(`Heads of tile ${tile}:`, error)
-				}
-				failed++
-				return usualHead()
-			}),
-		)
-		return { data: await pack(Buffer.concat(pictures)), complete: !failed }
-	}
-
-	function readFeatures(file: string): Indexed[] {
-		const time = fs.statSync(file).mtimeMs
-		let entry = collections.get(file)
-		if (entry?.time !== time) {
-			entry = {
-				time,
-				features: JSON.parse(fs.readFileSync(file, 'utf8')).features.map((feature: Feature) => ({
-					feature,
-					box: boxOf(feature),
-				})),
-			}
-			collections.set(file, entry)
-		}
-		return entry!.features
-	}
-
 	/** Sends the features that overlap a box as GeoJSON. */
 	function sendFeatures(req: IncomingMessage, res: ServerResponse, [w, s, e, n]: Box, file: string) {
 		const features = readFeatures(file)
@@ -599,7 +282,7 @@ export function createApp(folders: Folders) {
 			return true
 		}
 		if (p === '/api/players' || p === '/api/warps') {
-			const now = p === '/api/players' ? await online() : await allWarps()
+			const now = p === '/api/players' ? await live.players() : await live.warps()
 			const small = accepts(req) && now.text.length > 1000
 			const data = small ? await (now.packed ??= pack(now.text, { level: 5 })) : now.text // the same for everyone
 			res.writeHead(200, {
@@ -614,7 +297,7 @@ export function createApp(folders: Folders) {
 		const skin = /^\/api\/skin\/([0-9a-f]{1,64})$/.exec(p)?.[1]
 		if (skin) {
 			// only skins in use, so that nobody can fill the disk with others
-			if (!(await online()).skins.has(skin)) return (fail(res, 404), true)
+			if (!(await live.players()).skins.has(skin)) return (fail(res, 404), true)
 			await sendFile(
 				req,
 				res,
@@ -662,7 +345,7 @@ export function createApp(folders: Folders) {
 				)
 		}
 		if (!folders.players) problems.push('Players are not shown: PLAYERS_URL is not set')
-		else await online().catch(() => problems.push('The list of players cannot be read'))
+		else await live.players().catch(() => problems.push('The list of players cannot be read'))
 		return problems
 	}
 
@@ -680,5 +363,3 @@ export function createApp(folders: Folders) {
 		)
 	}
 }
-
-export { fail, sendFile, DAY, FOREVER }
