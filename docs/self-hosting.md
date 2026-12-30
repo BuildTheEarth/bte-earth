@@ -20,7 +20,7 @@ How to run your own map with Docker. You need a server with 10 GB of memory and 
 4. Load the areas of the build teams:
 
    ```bash
-   docker compose exec ingest ingest/bin/ingest set-areas data/areas.geojson
+   docker compose exec receiver receiver/bin/receiver set-areas data/areas.geojson
    ```
 
 The map is on `127.0.0.1:8080` and the upload service on `127.0.0.1:8090`.
@@ -34,13 +34,13 @@ For large worlds, bind the `data` volume to a folder on a big disk that user 100
 Each Minecraft server gets its own token, which is shown once. Running it again makes a new one, and the old one stops working.
 
 ```bash
-docker compose exec ingest ingest/bin/ingest add-server NAME
+docker compose exec receiver receiver/bin/receiver add-server NAME
 ```
 
 Link it to its team, so that its builds are shown on its own land where worlds overlap. `TEAM_ID` is the `id` in the [BTE API](https://api.buildtheearth.net/api/v1/buildteams).
 
 ```bash
-docker compose exec ingest ingest/bin/ingest set-team NAME TEAM_ID
+docker compose exec receiver receiver/bin/receiver set-team NAME TEAM_ID
 ```
 
 Then send the team the token, the address of the upload service and the [plugin guide](plugin.md).
@@ -53,7 +53,7 @@ Then send the team the token, the address of the upload service and the [plugin 
 
 ## Update
 
-Read the [release notes](../../../releases) first. Then set the new `VERSION` in `.env` and run:
+Look at [upgrading](upgrading.md) first. Then set the new `VERSION` in `.env` and run:
 
 ```bash
 docker compose pull
@@ -74,7 +74,7 @@ Only the database and `archive` in the data folder can't be made again. `tiles`,
 `setup` makes `areas.geojson` from the countries in the BTE API, with borders from OpenStreetMap. Where areas overlap the smallest wins. Exceptions are in [area-overrides.json](../tools/setup/area-overrides.json), including areas drawn by hand. To make the file again:
 
 ```bash
-docker compose run --rm --entrypoint node web tools/setup/build-areas.mjs
+docker compose run --rm --entrypoint node frontend tools/setup/build-areas.mjs
 ```
 
 Load it with `set-areas` as above. Only what changed is converted again.
@@ -86,7 +86,7 @@ Two teams claim some countries. Until staff decide, the first one is used: the M
 Make the ground around all builds and claims ahead of time. Otherwise the first visitor to a region waits for downloads. This can be stopped and started again.
 
 ```bash
-docker compose exec web node apps/api/src/prepare.ts
+docker compose exec frontend node apps/api/src/prepare.ts
 ```
 
 A CDN in front saves most of the traffic. Tell it to follow the `Cache-Control` headers and to cache `/tiles/`, `/land/` and `/api/`, as some only cache known file types.
@@ -95,12 +95,12 @@ A CDN in front saves most of the traffic. Tell it to follow the `Cache-Control` 
 
 The monitor checks everything once a minute, tells a Discord channel what broke and what works again, and has a status page for staff. It reports services that don't answer, a converter that is stuck, tiles that failed, silent team servers and full disks.
 
-It's part of the `ingest` image and needs the database. Run it on another machine if you can, or it goes down together with the rest:
+It's part of the `receiver` image and needs the database. Run it on another machine if you can, or it goes down together with the rest:
 
 ```bash
-docker run -d --name bte-earth-monitor --restart unless-stopped --env-file monitor.env ghcr.io/kyanvde/bte-earth/ingest monitor
+docker run -d --name bte-earth-monitor --restart unless-stopped --env-file monitor.env ghcr.io/kyanvde/bte-earth/receiver monitor
 ```
 
-`monitor.env` holds the [settings of the monitor](configuration.md#monitor-ingest-monitor). For graphs, set `METRICS_PORT` and point Prometheus at it.
+`monitor.env` holds the [settings of the monitor](configuration.md#monitor-receiver-monitor). For graphs, set `METRICS_PORT` and point Prometheus at it.
 
 `/api/health` on the map lists what visitors are missing, such as a search without towns.

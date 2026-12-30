@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-/** The upload format shared by the plugin and the ingest service. */
+/** The upload format shared by the plugin and the receiver service. */
 public final class ChunkBatch {
     private static final int MAGIC = 0x42544531; // "BTE1"
     /** Largest unpacked batch. The plugin starts a new batch well before this. */

@@ -40,16 +40,16 @@ git clone https://github.com/kyanvde/bte-earth.git
 cd bte-earth && npm run try -- --accept-eula
 ```
 
-| Folder                       | Description                                       | Stack                      |
-| ---------------------------- | ------------------------------------------------- | -------------------------- |
-| [`apps/web`](apps/web)       | The map                                           | TypeScript, CesiumJS, Vite |
-| [`apps/api`](apps/api)       | Web server for the page, the tiles and the layers | TypeScript, Node           |
-| [`apps/plugin`](apps/plugin) | Plugin for the teams' Minecraft servers           | Java, Paper                |
-| [`apps/ingest`](apps/ingest) | Receives chunks from the plugins                  | Java, PostgreSQL           |
-| [`apps/worker`](apps/worker) | Converts chunks into 3D tiles                     | Java, BlueMap              |
-| [`packages`](packages)       | Code shared by the Java apps                      | Java                       |
-| [`tools`](tools)             | Set-up, development and checks                    | JavaScript, Java           |
-| [`deploy`](deploy)           | Files to run it on a server                       | Docker, nginx              |
+| Folder                             | Description                                       | Stack                      |
+| ---------------------------------- | ------------------------------------------------- | -------------------------- |
+| [`apps/frontend`](apps/frontend)   | The map                                           | TypeScript, CesiumJS, Vite |
+| [`apps/api`](apps/api)             | Web server for the page, the tiles and the layers | TypeScript, Node           |
+| [`apps/plugin`](apps/plugin)       | Plugin for the teams' Minecraft servers           | Java, Paper                |
+| [`apps/receiver`](apps/receiver)   | Receives chunks from the plugins                  | Java, PostgreSQL           |
+| [`apps/converter`](apps/converter) | Converts chunks into 3D tiles                     | Java, BlueMap              |
+| [`packages`](packages)             | Code shared by the Java apps                      | Java                       |
+| [`tools`](tools)                   | Set-up, development and checks                    | JavaScript, Java           |
+| [`deploy`](deploy)                 | Files to run it on a server                       | Docker, nginx              |
 
 ## Documentation
 

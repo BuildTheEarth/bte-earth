@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib'
 
 const WIDE = 2048
 const HIGH = 1024
-const out = path.join(import.meta.dirname, '../../apps/web/public/clouds.png')
+const out = path.join(import.meta.dirname, '../../apps/frontend/public/clouds.png')
 
 let seed = 20260704
 const random = () => {

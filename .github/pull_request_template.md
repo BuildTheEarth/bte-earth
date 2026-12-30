@@ -12,7 +12,7 @@ Closes #
 
 ## Checklist
 
-- [ ] The title is a conventional commit, such as `fix(web): 🐛 Keep the camera above the ground`
+- [ ] The title is a conventional commit, such as `fix(frontend): 🐛 Keep the camera above the ground`
 - [ ] The change is about one thing
 - [ ] `npm run lint`, `npm run check`, `npm test` and `./gradlew spotlessCheck test` pass
 - [ ] If tiles look different: `RENDERER_VERSION` is raised

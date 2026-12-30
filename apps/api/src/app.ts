@@ -27,7 +27,7 @@ interface ApiTeam {
 }
 
 export interface Folders {
-	/** Converted worlds, written by the worker. */
+	/** Converted worlds, written by the converter. */
 	tiles: string
 	/** Downloaded data that can be fetched again. */
 	cache: string

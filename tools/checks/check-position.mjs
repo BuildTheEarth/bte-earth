@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { readTile, RECT_BYTES } from '../../apps/web/src/world/mesh.ts'
+import { readTile, RECT_BYTES } from '../../apps/frontend/src/world/mesh.ts'
 import bte from 'bte-projection'
 const { BTE_PROJECTION } = bte
 

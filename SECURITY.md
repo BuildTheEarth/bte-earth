@@ -6,4 +6,4 @@ Only the latest release gets fixes.
 
 ## If a token leaks
 
-The token of a Minecraft server only allows sending chunks, players and warps for that server. Replace it with `ingest add-server NAME`: the old one stops working at once. See [self-hosting](docs/self-hosting.md#team-servers).
+The token of a Minecraft server only allows sending chunks, players and warps for that server. Replace it with `receiver add-server NAME`: the old one stops working at once. See [self-hosting](docs/self-hosting.md#team-servers).

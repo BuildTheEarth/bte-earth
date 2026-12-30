@@ -10,7 +10,7 @@ import net.buildtheearth.earth.sync.RegionFile;
 
 /**
  * All uploaded chunks, kept as ordinary Minecraft worlds in FOLDER/WORLD_ID/region.
- * The worker reads them like any other world, and a better renderer can start over from them.
+ * The converter reads them like any other world, and a better renderer can start over from them.
  */
 public final class Archive {
     private final Path folder;

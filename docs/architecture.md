@@ -7,14 +7,14 @@ flowchart LR
     subgraph team [Minecraft server of a team]
         world[(Region files)] --> plugin
     end
-    plugin -- "chunks, players, warps" --> ingest
-    ingest --> archive[(Archive)]
-    ingest --> db[(PostgreSQL)]
-    db -- "changed tiles" --> worker
-    archive --> worker
-    worker --> tiles[(Tiles)]
+    plugin -- "chunks, players, warps" --> receiver
+    receiver --> archive[(Archive)]
+    receiver --> db[(PostgreSQL)]
+    db -- "changed tiles" --> converter
+    archive --> converter
+    converter --> tiles[(Tiles)]
     tiles --> api
-    ingest -- "players, warps" --> api
+    receiver -- "players, warps" --> api
     data([OpenStreetMap, elevation,<br>land cover, BTE API]) --> api
     api --> web[Map in the browser]
 ```
@@ -22,10 +22,10 @@ flowchart LR
 | Part                                            | Task                                                                                                                  |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | [`apps/plugin`](../apps/plugin)                 | Finds saved chunks that changed, strips them and uploads them. Reports players and warps.                             |
-| [`apps/ingest`](../apps/ingest)                 | Receives all that, keeps the chunks as normal Minecraft worlds and queues the tiles they belong to. Also the monitor. |
-| [`apps/worker`](../apps/worker)                 | Converts queued tiles into 3D tiles with six levels of detail.                                                        |
+| [`apps/receiver`](../apps/receiver)             | Receives all that, keeps the chunks as normal Minecraft worlds and queues the tiles they belong to. Also the monitor. |
+| [`apps/converter`](../apps/converter)           | Converts queued tiles into 3D tiles with six levels of detail.                                                        |
 | [`apps/api`](../apps/api)                       | Serves the page, the tiles, the ground between the builds, search and the layers.                                     |
-| [`apps/web`](../apps/web)                       | The map. CesiumJS draws the globe, our own renderer the blocks.                                                       |
+| [`apps/frontend`](../apps/frontend)             | The map. CesiumJS draws the globe, our own renderer the blocks.                                                       |
 | [`packages/projection`](../packages/projection) | BTE coordinates to real ones and back. From Terra++.                                                                  |
 | [`packages/sync`](../packages/sync)             | Reading, stripping and sending of chunks. No dependencies, because it runs inside Minecraft servers.                  |
 | [`packages/store`](../packages/store)           | Database, queue and archive.                                                                                          |
@@ -51,15 +51,15 @@ flowchart LR
 
 **Chunks are archived as normal worlds**, so everything can be converted again without asking the teams. That happens by itself when `RENDERER_VERSION` in `LiveConverter` goes up.
 
-**The database is the queue.** Several workers can share it. New edits go first, and a tile that fails is tried again later, up to 8 times, without holding up others.
+**The database is the queue.** Several converters can share it. New edits go first, and a tile that fails is tried again later, up to 8 times, without holding up others.
 
 **Overlaps are decided per chunk.** The team that owns the land is shown; if it has no chunk there, the next one is. A city beats its state, and a state its country.
 
-**BlueMap draws each kind of block once.** The worker reuses that result, merges neighbouring faces of the same block and leaves out what cannot be seen. That makes tiles small: about 7 MB/km² for the test city, with all levels.
+**BlueMap draws each kind of block once.** The converter reuses that result, merges neighbouring faces of the same block and leaves out what cannot be seen. That makes tiles small: about 7 MB/km² for the test city, with all levels.
 
 ## Tiles
 
-`TileWriter` describes the format, and `apps/web/src/world/mesh.ts` reads it.
+`TileWriter` describes the format, and `apps/frontend/src/world/mesh.ts` reads it.
 
 - Tiles hold shapes and numbers of textures. The textures themselves are one shared picture.
 - Names contain a hash of the content, so browsers and CDNs can keep them forever. Replaced files stay for a day, because open maps may still ask for them.
@@ -70,7 +70,7 @@ Open maps ask for the manifest every 15 seconds and load only what changed. That
 
 ## The ground between the builds
 
-The browser makes it, in background threads (`apps/web/src/ground`), from one small file per square with heights and land cover. There are two looks: a quiet paper map, which is the default, and Minecraft terrain.
+The browser makes it, in background threads (`apps/frontend/src/ground`), from one small file per square with heights and land cover. There are two looks: a quiet paper map, which is the default, and Minecraft terrain.
 
 It fills everything that the worlds leave open, also inside a tile: the pictures of cells tell where chunks are.
 

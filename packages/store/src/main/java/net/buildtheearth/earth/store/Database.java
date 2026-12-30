@@ -9,7 +9,7 @@ import java.util.*;
 /** Everything the services share through PostgreSQL. */
 public final class Database {
     public static final int TILE = 128;
-    /** The worker looks one chunk beyond a tile, so a chunk also affects tiles one chunk away. */
+    /** The converter looks one chunk beyond a tile, so a chunk also affects tiles one chunk away. */
     private static final int MARGIN = 16;
 
     private static final String SELECT_WORLD =

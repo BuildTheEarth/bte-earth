@@ -16,34 +16,34 @@ services:
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, bte], interval: 5s, retries: 20 }
 
   # the map itself
-  web:
+  frontend:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/web:${VERSION:-latest}
+    image: ghcr.io/kyanvde/bte-earth/frontend:${VERSION:-latest}
     environment:
-      PLAYERS_URL: 'http://ingest:8080/v1/players'
+      PLAYERS_URL: 'http://receiver:8080/v1/players'
       GEOCODER_URL: '${GEOCODER_URL-https://nominatim.openstreetmap.org}' # empty: no search for streets and addresses, and no outlines
       GEOCODER_AGENT: '${GEOCODER_AGENT:-minecraft-earth-map/1.0}'
-    ports: ['127.0.0.1:${WEB_PORT:-8080}:8080']
+    ports: ['127.0.0.1:${FRONTEND_PORT:-8080}:8080']
 
   # receives chunks from the plugins
-  ingest:
+  receiver:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/ingest:${VERSION:-latest}
+    image: ghcr.io/kyanvde/bte-earth/receiver:${VERSION:-latest}
     environment: *database
     depends_on: { db: { condition: service_healthy } }
-    ports: ['127.0.0.1:${INGEST_PORT:-8090}:8080']
+    ports: ['127.0.0.1:${RECEIVER_PORT:-8090}:8080']
 
   # turns chunks into the map
-  worker:
+  converter:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/worker:${VERSION:-latest}
+    image: ghcr.io/kyanvde/bte-earth/converter:${VERSION:-latest}
     environment: *database
     depends_on: { db: { condition: service_healthy } }
 
   # once, before the first start: docker compose run --rm setup
   setup:
     <<: *service
-    image: ghcr.io/kyanvde/bte-earth/web:${VERSION:-latest}
+    image: ghcr.io/kyanvde/bte-earth/frontend:${VERSION:-latest}
     restart: 'no'
     profiles: [setup]
     environment: { MINECRAFT_EULA: '${MINECRAFT_EULA:-}' }
