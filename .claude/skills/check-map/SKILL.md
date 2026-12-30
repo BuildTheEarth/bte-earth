@@ -1,6 +1,6 @@
 ---
 name: check-map
-description: Run the BTE Earth map and check a change in a real browser. Use after changing anything in apps/web, apps/api or the tile format, or when asked for a screenshot of the map.
+description: Run the BTE Earth map and check a change in a real browser. Use after changing anything in apps/frontend, apps/api or the tile format, or when asked for a screenshot of the map.
 ---
 
 # Check the map in a browser

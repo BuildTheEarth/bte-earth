@@ -19,7 +19,7 @@ create table if not exists worlds (
 
 create sequence if not exists change_number;
 
--- Which land belongs to which team. Replaced as a whole by "ingest set-areas".
+-- Which land belongs to which team. Replaced as a whole by "receiver set-areas".
 create table if not exists areas (
     id int primary key,
     team text not null,

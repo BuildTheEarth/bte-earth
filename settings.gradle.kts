@@ -1,7 +1,7 @@
 rootProject.name = "bte-earth"
 
 // Services and the plugin
-for (name in listOf("ingest", "plugin", "worker")) {
+for (name in listOf("converter", "plugin", "receiver")) {
     include(name)
     project(":$name").projectDir = file("apps/$name")
 }

@@ -10,7 +10,7 @@ import { add, cacheFacts, count, nothing, serveMetrics, type Counts } from './me
 const {
 	TILES_DIR,
 	CACHE_DIR,
-	WEB_DIR,
+	FRONTEND_DIR,
 	PLAYERS_URL,
 	AREAS_FILE,
 	PORT = '8080',
@@ -21,9 +21,9 @@ const {
 	GEOCODER_URL = 'https://nominatim.openstreetmap.org',
 	GEOCODER_AGENT = 'minecraft-earth-map/1.0',
 } = process.env
-if (!TILES_DIR || !CACHE_DIR || !WEB_DIR) {
+if (!TILES_DIR || !CACHE_DIR || !FRONTEND_DIR) {
 	console.error(
-		'Set TILES_DIR, CACHE_DIR and WEB_DIR (apps/web/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB, METRICS_PORT, GEOCODER_URL, GEOCODER_AGENT.',
+		'Set TILES_DIR, CACHE_DIR and FRONTEND_DIR (apps/frontend/dist after "npm run build"). Optional: PLAYERS_URL, AREAS_FILE, PORT, HOST, PROCESSES, CACHE_GB, METRICS_PORT, GEOCODER_URL, GEOCODER_AGENT.',
 	)
 	process.exit(2)
 }
@@ -87,7 +87,7 @@ function serve() {
 			? new Geocoder(GEOCODER_URL, GEOCODER_AGENT, 1100 * Math.max(1, Math.floor(Number(PROCESSES)) || 1))
 			: undefined,
 	})
-	const web = path.resolve(WEB_DIR!)
+	const web = path.resolve(FRONTEND_DIR!)
 	const counts = nothing()
 	if (METRICS_PORT) setInterval(() => process.send!(counts), 5000).unref()
 	const server = http.createServer({ keepAliveTimeout: 65_000 }, (req, res) => {

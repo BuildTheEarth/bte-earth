@@ -86,7 +86,7 @@ step(
 	() =>
 		run(
 			windows ? 'gradlew.bat' : './gradlew',
-			['-q', ':testworld:installDist', ':worker:installDist', ':ingest:installDist', ':plugin:jar'],
+			['-q', ':testworld:installDist', ':converter:installDist', ':receiver:installDist', ':plugin:jar'],
 			root,
 			windows,
 		),
@@ -103,7 +103,7 @@ if (!live) {
 	)
 	once('tiles-6', 'Converting it for the map', () => {
 		fs.rmSync(at('data/tiles'), { recursive: true, force: true }) // from an earlier version
-		run(java, program('worker', '4g', ['data/testworld/world', 'data/tiles', client()]))
+		run(java, program('converter', '4g', ['data/testworld/world', 'data/tiles', client()]))
 	})
 }
 for (const [file, script, title] of [
@@ -123,7 +123,12 @@ for (const [file, script, title] of [
 step(
 	'Building the page',
 	() => false,
-	() => run(process.execPath, [at('node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], at('apps/web')),
+	() =>
+		run(
+			process.execPath,
+			[at('node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'],
+			at('apps/frontend'),
+		),
 )
 
 const running = []
@@ -147,7 +152,7 @@ const web = {
 	TILES_DIR: at('data/tiles'),
 	CACHE_DIR: at('data/cache'),
 	AREAS_FILE: at('data/areas.geojson'),
-	WEB_DIR: at('apps/web/dist'),
+	FRONTEND_DIR: at('apps/frontend/dist'),
 	PORT: '5173',
 	HOST: 'localhost',
 	PROCESSES: '1',
@@ -165,7 +170,7 @@ if (live) {
 	const tokenFile = at('data/try/token')
 	// also shows whether the database can be reached; an existing token stays valid
 	if (!fs.existsSync(tokenFile)) {
-		const r = spawnSync(java, program('ingest', '512m', ['add-server', 'my-server']), {
+		const r = spawnSync(java, program('receiver', '512m', ['add-server', 'my-server']), {
 			cwd: root,
 			encoding: 'utf8',
 			env: { ...process.env, ...env },
@@ -177,8 +182,8 @@ if (live) {
 			)
 		fs.writeFileSync(tokenFile, token)
 	}
-	start(java, program('ingest', '1g', []), env)
-	start(java, program('worker', '4g', ['serve', client()]), env)
+	start(java, program('receiver', '1g', []), env)
+	start(java, program('converter', '4g', ['serve', client()]), env)
 	Object.assign(web, { TILES_DIR: env.TILES_DIR, PLAYERS_URL: 'http://127.0.0.1:8090/v1/players' })
 	console.log(`
 == Your Minecraft server

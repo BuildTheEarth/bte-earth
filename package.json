@@ -8,12 +8,12 @@
 	},
 	"workspaces": [
 		"apps/api",
-		"apps/web",
+		"apps/frontend",
 		"tools"
 	],
 	"scripts": {
-		"dev": "npm run dev --workspace apps/web",
-		"build": "npm run build --workspace apps/web",
+		"dev": "npm run dev --workspace apps/frontend",
+		"build": "npm run build --workspace apps/frontend",
 		"check": "npm run check --workspaces --if-present",
 		"test": "npm run test --workspace apps/api",
 		"try": "node tools/dev/try.mjs",

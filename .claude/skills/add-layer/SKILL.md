@@ -5,7 +5,7 @@ description: Add a layer or a new source of data to the BTE Earth map, such as e
 
 # Add a layer
 
-1. **Look at the closest one** in `apps/web/src/layers`: `warps.ts` for places with a name, `borders.ts` for lines, `players.ts` for things that move, `layers.ts` for shapes from GeoJSON.
+1. **Look at the closest one** in `apps/frontend/src/layers`: `warps.ts` for places with a name, `borders.ts` for lines, `players.ts` for things that move, `layers.ts` for shapes from GeoJSON.
 2. **Implement `Layer`** from `layers/layers.ts` and add it to the list in `main.ts`. The switch in the layers sheet and the part in links follow from that. Decide what old links that don't know the layer should do.
 3. **Serve the data from `apps/api`**, never straight from somebody else's server: add the address to `app.ts`, keep a copy with `FileCache` and send a fitting `Cache-Control`.
 4. **Names and signs go through `MapNames`**, so that they make room for each other.

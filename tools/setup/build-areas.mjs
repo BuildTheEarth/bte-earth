@@ -1,4 +1,4 @@
-// Makes the file with the area of every build team, for "ingest set-areas". Usage: node build-areas.mjs [OUT.geojson]
+// Makes the file with the area of every build team, for "receiver set-areas". Usage: node build-areas.mjs [OUT.geojson]
 // Borders: OpenStreetMap (ODbL). Which country belongs to which team: BTE API plus area-overrides.json.
 // "manual" in that file takes {"team": NAME, "name": TEXT, "polygon": [[lon, lat], ...]} and beats every border.
 import fs from 'node:fs'
