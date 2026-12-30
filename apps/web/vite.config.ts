@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
-import { createApp, sendFile } from '../api/src/app.ts'
+import { createApp } from '../api/src/app.ts'
 import { Geocoder } from '../api/src/geocoder.ts'
+import { sendFile } from '../api/src/http.ts'
 
 const root = import.meta.dirname
 const cesium = path.join(root, '../../node_modules/cesium/Build/Cesium')

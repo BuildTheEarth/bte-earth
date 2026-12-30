@@ -13,8 +13,8 @@ import {
 	VerticalOrigin,
 	type Viewer,
 } from 'cesium'
-import { behindPlanet } from './horizon'
-import { countryName } from './online'
+import { behindPlanet } from '../globe/horizon'
+import { countryName } from '../ui/online'
 import type { Layer } from './layers'
 
 interface Player {

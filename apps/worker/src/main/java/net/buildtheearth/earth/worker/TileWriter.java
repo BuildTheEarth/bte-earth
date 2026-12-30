@@ -8,7 +8,7 @@ import net.buildtheearth.earth.projection.BteProjection;
 import net.buildtheearth.earth.projection.OutOfBoundsException;
 
 /**
- * Writes a mesh in the map's own format, which apps/web/src/mesh.ts reads. Everything is little-endian:
+ * Writes a mesh in the map's own format, which apps/web/src/world/mesh.ts reads. Everything is little-endian:
  * <pre>
  * uint32    "BTE4", or "BTE5" if there are heads
  * uint32    number of quads of any shape: opaque, with holes, translucent

@@ -1,11 +1,11 @@
 import { Event, ImageryLayer, type ImageryProvider, type Viewer } from 'cesium'
-import { pool } from './jobs'
+import { pool } from '../ground/pool'
 import type { Layer } from './layers'
 import type { MapNames } from './names'
-import { PHONE } from './quality'
-import type { SoftGlobe } from './soft'
-import { tilingScheme } from './terrain'
-import type { MinecraftWorld } from './world'
+import { PHONE } from '../quality'
+import type { SoftGlobe } from '../globe/soft'
+import { tilingScheme } from '../globe/terrain'
+import type { MinecraftWorld } from '../world/world'
 
 /** Roads for the globe, where there are no blocks. */
 class RoadImagery {

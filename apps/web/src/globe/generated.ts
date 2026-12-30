@@ -1,8 +1,8 @@
-import type { Layer } from './layers'
+import type { Layer } from '../layers/layers'
 
 /**
  * Generated ground in the flat colours of a paper map, so that it is not taken for a build.
- * By land cover, as in ground.worker.ts.
+ * By land cover, as in ground/palette.ts.
  */
 export const SHADES: Record<string, number> = {
 	trees: 0xb4d8ae,

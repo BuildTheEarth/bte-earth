@@ -7,7 +7,7 @@ import {
 	RectangleGeometry,
 	type Viewer,
 } from 'cesium'
-import { seconds } from './controls'
+import { seconds } from '../ui/controls'
 
 const HEIGHT = 40_000
 const GONE = 3_000_000

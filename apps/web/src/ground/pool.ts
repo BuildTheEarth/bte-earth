@@ -1,4 +1,4 @@
-import type { Job, Reply, Results, Setup } from './ground.worker'
+import type { Job, Reply, Results, Setup } from './jobs'
 
 interface Waiting {
 	job: Job

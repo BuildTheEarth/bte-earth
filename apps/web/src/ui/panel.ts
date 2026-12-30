@@ -1,5 +1,5 @@
 import { icon } from './icons'
-import type { Layer } from './layers'
+import type { Layer } from '../layers/layers'
 
 /** Short messages at the bottom of the map. */
 export class Messages {

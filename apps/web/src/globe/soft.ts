@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium'
-import type { Untyped } from './cesium-private'
+import type { Untyped } from '../cesium-private'
 import type { ImageryLayer, Scene } from 'cesium'
-import { seconds } from './controls'
+import { seconds } from '../ui/controls'
 
 const { TileImagery } = Cesium as Untyped
 const FADE_MS = 350

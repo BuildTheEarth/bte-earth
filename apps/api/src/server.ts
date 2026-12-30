@@ -2,7 +2,8 @@
 import cluster from 'node:cluster'
 import http from 'node:http'
 import path from 'node:path'
-import { createApp, DAY, fail, FOREVER, sendFile } from './app.ts'
+import { createApp } from './app.ts'
+import { DAY, fail, FOREVER, sendFile } from './http.ts'
 import { Geocoder } from './geocoder.ts'
 import { add, cacheFacts, count, nothing, serveMetrics, type Counts } from './metrics.ts'
 
