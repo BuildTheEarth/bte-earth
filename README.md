@@ -9,14 +9,14 @@ _Everything BuildTheEarth teams have built in Minecraft, in 3D and at its real p
 
 [![CI](https://github.com/kyanvde/bte-earth/actions/workflows/ci.yml/badge.svg)](https://github.com/kyanvde/bte-earth/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![chat](https://img.shields.io/discord/706317564904472627.svg?color=768AD4&label=discord&logo=discord&logoColor=white)](https://discord.gg/buildtheearth)
+[![chat](https://img.shields.io/discord/690908396404080650.svg?color=768AD4&label=discord&logo=discord&logoColor=white)](https://discord.gg/ck8ykqgyu5)
 
 **[Open the map](https://bte-earth.kyanvde.be)**
 
 </div>
 <!-- markdownlint-restore -->
 
-![A Minecraft city on the map, with streets and warps](docs/images/city.jpg)
+![The centre of Sankt Vith in Belgium on the map, with claims, streets and a warp](docs/images/city.jpg)
 
 - **Every block in 3D**, from space down to street level, with Minecraft's own textures.
 - **Always up to date.** A plugin sends what teams build, and it's on the map within minutes.
