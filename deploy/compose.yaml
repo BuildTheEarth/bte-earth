@@ -1,0 +1,62 @@
+# The whole live system from ready-made images. See docs/self-hosting.md, and .env.example for the settings in .env.
+name: bte-earth
+
+x-service: &service
+  restart: unless-stopped
+  volumes: [data:/app/data]
+x-database: &database
+  DATABASE_URL: jdbc:postgresql://db/bte?user=bte&password=${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: bte, POSTGRES_PASSWORD: '${DB_PASSWORD}' }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, bte], interval: 5s, retries: 20 }
+
+  # the map itself
+  web:
+    <<: *service
+    image: ghcr.io/kyanvde/bte-earth/web:${VERSION:-latest}
+    environment:
+      PLAYERS_URL: 'http://ingest:8080/v1/players'
+      GEOCODER_URL: '${GEOCODER_URL-https://nominatim.openstreetmap.org}' # empty: no search for streets and addresses, and no outlines
+      GEOCODER_AGENT: '${GEOCODER_AGENT:-minecraft-earth-map/1.0}'
+    ports: ['127.0.0.1:${WEB_PORT:-8080}:8080']
+
+  # receives chunks from the plugins
+  ingest:
+    <<: *service
+    image: ghcr.io/kyanvde/bte-earth/ingest:${VERSION:-latest}
+    environment: *database
+    depends_on: { db: { condition: service_healthy } }
+    ports: ['127.0.0.1:${INGEST_PORT:-8090}:8080']
+
+  # turns chunks into the map
+  worker:
+    <<: *service
+    image: ghcr.io/kyanvde/bte-earth/worker:${VERSION:-latest}
+    environment: *database
+    depends_on: { db: { condition: service_healthy } }
+
+  # once, before the first start: docker compose run --rm setup
+  setup:
+    <<: *service
+    image: ghcr.io/kyanvde/bte-earth/web:${VERSION:-latest}
+    restart: 'no'
+    profiles: [setup]
+    environment: { MINECRAFT_EULA: '${MINECRAFT_EULA:-}' }
+    command:
+      - sh
+      - -ec
+      - |
+        [ "$$MINECRAFT_EULA" = true ] || { echo 'Read https://www.minecraft.net/eula and set MINECRAFT_EULA=true in .env if you accept it.'; exit 2; }
+        node tools/setup/fetch-minecraft.mjs --accept-eula
+        node apps/api/src/build-places.ts
+        node apps/api/src/build-overview.ts
+        node tools/setup/build-areas.mjs
+
+volumes:
+  data:
+  db:

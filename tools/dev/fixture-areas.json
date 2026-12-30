@@ -1,0 +1,6 @@
+[
+	{ "id": "city", "name": "Brussels centre", "lon": 4.3525, "lat": 50.8467, "regions": 2 },
+	{ "id": "suburb", "name": "Uccle", "lon": 4.337, "lat": 50.79, "regions": 1 },
+	{ "id": "forest", "name": "Sonian Forest", "lon": 4.42, "lat": 50.775, "regions": 1 },
+	{ "id": "flat", "name": "Coastal polder", "lon": 2.93, "lat": 51.17, "regions": 1 }
+]

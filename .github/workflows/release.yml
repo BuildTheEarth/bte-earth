@@ -1,0 +1,110 @@
+# Publishes one version of everything: the three images and the plugin. See "Releases" in CONTRIBUTING.md.
+name: Release
+
+run-name: Release ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, such as 1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  check:
+    name: Check the version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not a version such as 1.2.3"; exit 1; }
+          last=$(git tag --list 'v*' --sort=-version:refname | head -1)
+          newest=$(printf '%s\n' "${last#v}" "$VERSION" | sort -V | tail -1)
+          [[ "$newest" == "$VERSION" && "$last" != "v$VERSION" ]] || { echo "::error::$VERSION is not newer than $last"; exit 1; }
+
+  plugin:
+    name: Plugin
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - run: ./gradlew :sync:test :plugin:test :plugin:jar -Pversion="$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BteEarth
+          path: apps/plugin/build/libs/BteEarth.jar
+          if-no-files-found: error
+
+  images:
+    name: Image ${{ matrix.service }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: [web, ingest, worker]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}/${{ matrix.service }}
+          tags: |
+            type=raw,value=${{ inputs.version }},priority=1000
+            type=raw,value=latest
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.service }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # Only when the images and the plugin exist. If one failed, the same version can be tried again.
+  publish:
+    name: Publish
+    needs: [plugin, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: BteEarth
+      - run: gh release create "v$VERSION" BteEarth.jar --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
